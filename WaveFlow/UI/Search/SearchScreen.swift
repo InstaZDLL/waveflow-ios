@@ -30,7 +30,7 @@ struct SearchScreen: View {
             LibraryStateContainer(
                 library: store.library,
                 onRetry: { store.retry() },
-                onImport: requestImport,
+                onImport: { requestImport() },
             ) {
                 resultList(results)
             }

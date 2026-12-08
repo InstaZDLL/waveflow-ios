@@ -9,7 +9,10 @@ extension EnvironmentValues {
     @Entry var musicSource: Binding<MusicSource> = .constant(.local)
 }
 
-nonisolated extension View {
+// Pas `nonisolated` comme les autres extensions de `View` : celle-ci
+// construit un `ViewModifier`, isolé au main actor par sa conformance —
+// l'appeler depuis un contexte non isolé n'aurait pas de sens.
+extension View {
 
     /// Le sélecteur de source, en tête de barre de titre.
     ///
