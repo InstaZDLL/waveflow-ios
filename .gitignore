@@ -55,3 +55,9 @@ fastlane/test_output/
 .DS_Store
 .AppleDouble
 ._*
+
+# Claude Code — briefs de session et skills locales. Propres à la machine et à
+# la personne qui travaille, jamais au dépôt. Nommé `.claude/*` plutôt que
+# `.claude/` pour qu'un réglage qu'on voudrait un jour partager puisse être
+# ré-autorisé par un `!` sans toucher à cette règle.
+.claude/*
