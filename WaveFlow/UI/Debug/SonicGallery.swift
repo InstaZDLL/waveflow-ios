@@ -411,6 +411,7 @@ private struct PlayerPage: View {
 
     @Environment(PlaybackController.self) private var player
     @State private var showsQueue = false
+    @State private var showsPlayer = false
 
     var body: some View {
         Group {
@@ -429,7 +430,9 @@ private struct PlayerPage: View {
                     }
                     Tab("Recherche", systemImage: "magnifyingglass", role: .search) { Color.sonicCanvas }
                 }
-                .tabViewBottomAccessory { MiniPlayer {} }
+                // Comme dans `RootView` : un appui ouvre le lecteur.
+                .tabViewBottomAccessory { MiniPlayer { showsPlayer = true } }
+                .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
             } else {
                 NowPlayingScreen()
                     .sheet(isPresented: $showsQueue) { QueueSheet() }
