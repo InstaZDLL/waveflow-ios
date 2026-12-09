@@ -44,6 +44,15 @@ struct SonicTypographyTests {
         #expect(try opsz(53) == 40)
     }
 
+    /// Playfair porte lui aussi sa graisse sur l'axe : « Texte en gras »
+    /// passe le salut de 400 à 600. Le seul rôle à 400 ne prouve rien seul —
+    /// c'est le défaut de l'axe, qu'une police sans variation donne aussi.
+    @Test func greetingTakesBoldTextOnTheAxis() throws {
+        let font = SonicFonts.font(for: .greeting, size: 30, boldText: true)
+        #expect(CTFontCopyFamilyName(font) as String == "Playfair Display")
+        #expect(try axis(SonicFonts.weightAxis, of: font) == 600)
+    }
+
     /// « Texte en gras » épaissit le texte de Sonic comme celui du système.
     @Test func boldTextAddsWeight() throws {
         let font = SonicFonts.font(for: .body, size: 14, boldText: true)

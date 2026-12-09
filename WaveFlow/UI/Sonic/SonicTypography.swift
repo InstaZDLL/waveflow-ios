@@ -113,9 +113,6 @@ nonisolated enum SonicFonts {
     static let weightAxis = 0x7767_6874 // 'wght'
     static let opticalSizeAxis = 0x6F70_737A // 'opsz'
 
-    /// La plage de taille optique de DM Sans.
-    static let opticalSizeRange: ClosedRange<CGFloat> = 9...40
-
     /// Ce que « Texte en gras » (Réglages ▸ Accessibilité) ajoute à la graisse :
     /// le système passe son régulier (400) à son demi-gras (600). Une police
     /// embarquée ne le fait pas seule.
@@ -124,12 +121,13 @@ nonisolated enum SonicFonts {
     /// DM Sans à [size] points, graisse [weight] sur l'axe, taille optique
     /// réglée sur la taille affichée — ce que le navigateur fait seul sur le
     /// bureau (`font-optical-sizing: auto`), et qu'iOS ne fait pas pour une
-    /// police embarquée.
+    /// police embarquée. CoreText borne lui-même l'axe à la plage de la
+    /// police (9 à 40) : un titre agrandi par Dynamic Type au-delà de 40 pt
+    /// garde l'optique de 40 (`SonicTypographyTests` le vérifie).
     static func dmSans(size: CGFloat, weight: CGFloat, tabularDigits: Bool = false) -> CTFont {
-        let opsz = min(max(size, opticalSizeRange.lowerBound), opticalSizeRange.upperBound)
         var attributes: [CFString: Any] = [
             kCTFontNameAttribute: dmSans,
-            kCTFontVariationAttribute: [weightAxis: weight, opticalSizeAxis: opsz],
+            kCTFontVariationAttribute: [weightAxis: weight, opticalSizeAxis: size],
         ]
         // `tnum`, comme Android (`Type.kt`) : sans effet aujourd'hui, le DM
         // Sans variable n'a pas cette fonction et CoreText l'ignore en

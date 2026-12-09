@@ -276,10 +276,16 @@ nonisolated enum SonicSeed {
     /// que l'onde d'une pochette ou les initiales d'un artiste s'y lisent dans
     /// les deux apparences. Mêmes constantes qu'Android.
     static func tint(_ seed: String, dark: Bool) -> SonicRGB {
+        tint(hue: hue(seed), dark: dark)
+    }
+
+    /// La teinte d'un repli pour un angle donné — ce que [tint] tire d'une
+    /// graine. Séparée pour que les tests parcourent toutes les teintes.
+    static func tint(hue: Int, dark: Bool) -> SonicRGB {
         oklch(
             l: dark ? 0.36 : 0.88,
             c: dark ? 0.06 : 0.05,
-            h: Double(hue(seed)),
+            h: Double(hue),
         )
     }
 

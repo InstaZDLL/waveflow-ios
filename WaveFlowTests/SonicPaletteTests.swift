@@ -163,9 +163,9 @@ struct SonicSeedTests {
     /// L'encre des titres se lit sur un fond de repli, quelle que soit la
     /// teinte tirée : c'est sur eux que les initiales d'un artiste s'écrivent.
     @Test func inkReadsOnEveryTint() {
-        for hue in stride(from: 0, to: 360, by: 5) {
-            let dark = SonicSeed.oklch(l: 0.36, c: 0.06, h: Double(hue))
-            let light = SonicSeed.oklch(l: 0.88, c: 0.05, h: Double(hue))
+        for hue in 0..<360 {
+            let dark = SonicSeed.tint(hue: hue, dark: true)
+            let light = SonicSeed.tint(hue: hue, dark: false)
             #expect(SonicRGB.contrast(SonicPalette.dark.ink, dark) >= 4.5, "sombre, teinte \(hue)")
             #expect(SonicRGB.contrast(SonicPalette.light.ink, light) >= 4.5, "clair, teinte \(hue)")
         }
