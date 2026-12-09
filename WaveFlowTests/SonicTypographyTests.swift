@@ -125,10 +125,19 @@ struct SonicTypographyTests {
 
     /// La cellule est celle du chiffre le plus large : aucun ne déborde de la
     /// sienne, et le « 1 » n'impose pas sa maigreur aux autres.
+    ///
+    /// Mesuré par CoreText, comme la cellule : SwiftUI arrondit ses tailles
+    /// au pixel, et l'écart d'arrondi dépasserait la tolérance.
     @Test func digitCellIsTheWidestDigit() {
         let font = SonicFonts.font(for: .smallMeta, size: 13, boldText: false)
         let cell = SonicFonts.digitCell(of: font)
-        let widths = (0...9).map { width(of: Text("\($0)").font(Font(font))) }
+        let widths = (0...9).map { digit in
+            let line = CTLineCreateWithAttributedString(NSAttributedString(
+                string: "\(digit)",
+                attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font],
+            ))
+            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }
         #expect(abs(cell - (widths.max() ?? 0)) < 0.01)
         #expect(cell > (widths.min() ?? 0) + 1)
     }
