@@ -238,10 +238,20 @@ final class PlaybackController {
         )
     }
 
-    /// Le taux annoncé à `MPNowPlayingInfoCenter` : nul quand l'interface dit
-    /// « pause », pour que l'écran verrouillé ne dise pas « lecture » sur un
-    /// morceau illisible dont le taux voulu reste à 1.
-    private var nowPlayingRate: Float { isPlaying ? player.rate : 0 }
+    /// Le taux annoncé à `MPNowPlayingInfoCenter` : celui du lecteur quand il
+    /// avance vraiment, nul sinon.
+    ///
+    /// Le système extrapole le temps écoulé à partir de ce taux. Pendant une
+    /// attente, `rate` garde le taux voulu (1) alors que rien n'avance : le
+    /// compteur de l'écran verrouillé filerait pendant un chargement, et sur
+    /// un morceau illisible sans fin. L'écran de l'app, lui, montre
+    /// l'intention ([showsPlaying(_:waitingReason:itemFailed:)]) ; l'écran
+    /// verrouillé suit l'état réel, corrigé dès que la lecture reprend.
+    nonisolated static func announcedRate(_ status: AVPlayer.TimeControlStatus, rate: Float) -> Float {
+        status == .playing ? rate : 0
+    }
+
+    private var nowPlayingRate: Float { Self.announcedRate(player.timeControlStatus, rate: player.rate) }
 
     private func observePlayer() {
         timeObserver = player.addPeriodicTimeObserver(

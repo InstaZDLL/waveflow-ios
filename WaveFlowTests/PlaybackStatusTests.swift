@@ -38,4 +38,12 @@ struct PlaybackStatusTests {
             .waitingToPlayAtSpecifiedRate, waitingReason: .toMinimizeStalls, itemFailed: true,
         ))
     }
+
+    /// L'écran verrouillé extrapole le temps à partir du taux annoncé : il
+    /// n'avance que quand le lecteur avance vraiment.
+    @Test func onlyAnAdvancingPlayerAnnouncesItsRate() {
+        #expect(PlaybackController.announcedRate(.playing, rate: 1) == 1)
+        #expect(PlaybackController.announcedRate(.waitingToPlayAtSpecifiedRate, rate: 1) == 0)
+        #expect(PlaybackController.announcedRate(.paused, rate: 0) == 0)
+    }
 }
