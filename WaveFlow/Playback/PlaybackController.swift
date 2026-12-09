@@ -330,13 +330,14 @@ final class PlaybackController {
         return .success
     }
 
-    /// Reprise depuis un contrôle distant : la session peut avoir été
-    /// désactivée par une interruption (appel, autre app).
+    /// Recalcule l'état affiché à partir du lecteur, à chaque notification KVO.
     private func refreshPlayingState() {
         isPlaying = playerShowsPlaying
         updateNowPlayingPlaybackState()
     }
 
+    /// Reprise depuis un contrôle distant : la session peut avoir été
+    /// désactivée par une interruption (appel, autre app).
     private func resume() {
         activateSession()
         player.play()
