@@ -16,7 +16,9 @@ une part réelle du code.
 | `SwiftUI`, `AVFoundation`, `MediaPlayer`, `UIKit`, `CryptoKit`, `UniformTypeIdentifiers` | absent |
 
 Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `PlaylistRepository`,
-`InMemoryPlaylistRepository`, `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`),
+`InMemoryPlaylistRepository`, l'historique d'écoute hors SwiftData (`PlayHistoryRepository`,
+`InMemoryPlayHistoryRepository`, `PlayHistoryStore`), la suggestion du jour (`DailyDrawStorage`,
+`DailySuggestionStore`), `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`),
 la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), les libellés de la file
 (`UI/Player/QueueText.swift`) et les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
 `UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
@@ -38,6 +40,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Model/*.swift WaveFlow/Data/AppPaths.swift \
   WaveFlow/Data/MusicRepository.swift WaveFlow/Data/PlaylistRepository.swift \
   WaveFlow/Data/InMemoryPlaylistRepository.swift \
+  WaveFlow/Data/PlayHistoryRepository.swift WaveFlow/Data/InMemoryPlayHistoryRepository.swift \
   WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
   WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
   WaveFlow/UI/Player/QueueText.swift \
@@ -164,6 +167,19 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   `UIBackgroundModes: audio` maintient l'app en vie et `MPNowPlayingInfoCenter` /
   `MPRemoteCommandCenter` sont alimentés à la main — ils doivent rester cohérents avec l'état réel du
   lecteur après chaque commande.
+- *Les données de l'accueil* — la **date d'ajout** d'un morceau est l'`addedToDirectoryDate` de
+  son fichier, pas sa date de création, que `FileManager.copyItem` (et donc l'import) recopie de
+  l'original ; la copie de l'import, elle, est bien datée de son arrivée (mesuré sur APFS, test
+  à l'appui). Illisible, elle vaut `nil` et le morceau passe en fin de tri « ajout récent ». Une
+  restauration de sauvegarde ou une migration d'appareil peut donner la même date à toute la
+  bibliothèque : défaut connu, non corrigé.
+  L'**historique d'écoute** (une entrée par morceau : compte et dernière date) partage la base
+  SwiftData des playlists (`LocalDatabase`, fichier `Playlists.store` — ne pas le renommer, ce
+  serait perdre les playlists des installations existantes) et suit donc sa dégradation par
+  paliers. Une écoute, c'est 20 s du morceau parcourues en lecture, sauts exclus
+  (`ListeningTally`, le seuil d'Android). La **suggestion du jour** est l'algorithme d'Android
+  (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
+  règles S1–S26 de `../waveflow-android/docs/suggestion-du-jour.md`, sans la source serveur.
 - *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les
   écrans : poser `tabViewBottomAccessory` au premier morceau lancé change l'identité du `TabView` et
   jetterait l'état des vues filles. Même raison pour la sélection d'onglet ancrée dans `@State`, et
@@ -248,7 +264,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Seize suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-cinq suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
@@ -258,11 +274,19 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Seize suites tournen
 (la nappe du lecteur, lisible pour toute teinte), `QueueTextTests` (ce que le lecteur dit de
 la file, VoiceOver compris), `LibraryRulesTests`
 (tris permis par catégorie, choix gardé par catégorie, comptes, état de la pastille Playlists,
-grille d'albums, tri mémorisé tant que rien ne change) et
-`CollectionRulesTests` (la ligne « Album · 9 titres · 42 min », la pochette et le repli de l'en-tête).
+grille d'albums, tri mémorisé tant que rien ne change),
+`CollectionRulesTests` (la ligne « Album · 9 titres · 42 min », la pochette et le repli de l'en-tête),
+et celles des données de l'accueil : `RecentlyAddedTests`, `ListeningTallyTests` (ce qu'est une
+écoute), `ResumeTests` (« Reprendre » et « Écoutés récemment »),
+`InMemoryPlayHistoryRepositoryTests` (le contrat du dépôt d'historique), `PlayHistoryStoreTests`,
+`DailyDrawTests` (les vecteurs du bureau et l'épinglage), `DailySuggestionTests` (les trois
+sortes), `SuggestionLabelsTests` et `DailySuggestionStoreTests`. `SongFixture` est leur fabrique
+commune de morceaux.
 
-Dix exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
-`SwiftDataPlaylistRepositoryTests`, `PlaylistPersistenceTests`, `LibraryScannerTests`,
+Onze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+`SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
+`PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
+`LibraryScannerTests`,
 `PKCETests` (CryptoKit), `SonicTypographyTests` (CoreText et les polices de l'app hôte),
 `SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
 `ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
