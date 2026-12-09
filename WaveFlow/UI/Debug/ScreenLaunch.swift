@@ -8,8 +8,9 @@ import SwiftUI
 /// Cibles : `albums`, `artists`, `songs`, `playlists` (la pastille ouverte),
 /// `search:<requête>`, `album:<titre>`, `artist:<nom>`, `playlist:<nom>`.
 /// Une playlist absente est créée avec les quatre premiers titres de la
-/// bibliothèque (ou moins, s'il n'y en a pas autant) : le simulateur n'a pas
-/// d'autre moyen d'en avoir une. Une playlist existante s'ouvre telle quelle.
+/// bibliothèque (ou moins, s'il n'y en a pas autant, et vide si elle est
+/// vide) : le simulateur n'a pas d'autre moyen d'en avoir une. Une playlist
+/// existante s'ouvre telle quelle.
 ///
 /// **Debug uniquement**, comme la galerie : aucun geste de l'app ne pose cet
 /// argument.
@@ -60,9 +61,17 @@ private struct ScreenLaunchModifier: ViewModifier {
     @State private var createdPlaylist = false
 
     func body(content: Content) -> some View {
-        content.task(id: "\(store.library.songs.count)-\(playlists.playlists.map(\.songIds.count))") {
+        // Les fins de chargement font partie de la clé : une lecture qui
+        // s'achève vide ne change ni le nombre de titres ni les playlists,
+        // et la cible ne repasserait jamais.
+        content.task(id: launchKey) {
             apply()
         }
+    }
+
+    private var launchKey: String {
+        "\(store.library.isLoading)-\(store.library.songs.count)-"
+            + "\(playlists.isLoading)-\(playlists.playlists.map(\.songIds.count))"
     }
 
     private func apply() {
@@ -83,16 +92,19 @@ private struct ScreenLaunchModifier: ViewModifier {
             }
         case "playlist":
             category = .playlists
-            guard !playlists.isLoading else { return }
+            // Les deux lectures d'abord : décider avant la fin de celle des
+            // titres créerait une playlist vide dans une bibliothèque pleine.
+            guard !playlists.isLoading, !library.isLoading else { return }
             // La création ne prend qu'un titre : la playlist se complète aux
             // passages suivants, jusqu'à quatre titres — ou moins, si la
-            // bibliothèque n'en a pas autant.
+            // bibliothèque n'en a pas autant. Une bibliothèque vide donne
+            // une playlist vide, qui s'ouvre sur son état vide.
             let wanted = library.songs.prefix(4).map(\.id)
             guard let playlist = playlists.playlists.first(where: { $0.name == target.value }) else {
                 // La création est asynchrone : un passage qui la devance ne
                 // doit pas en lancer une seconde.
-                if !createdPlaylist, let first = library.songs.first {
-                    playlists.create(name: target.value, containing: first.id)
+                if !createdPlaylist {
+                    playlists.create(name: target.value, containing: library.songs.first?.id)
                     createdPlaylist = true
                 }
                 return
