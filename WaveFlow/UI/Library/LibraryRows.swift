@@ -3,9 +3,10 @@ import SwiftUI
 /// Une ligne de titre branchée sur le lecteur : `TrackRow`, le morceau courant
 /// lu ici.
 ///
-/// La lecture de `currentSong` vit dans la ligne et non dans l'écran : quand
-/// le morceau change, seules les lignes se réévaluent, pas la liste entière
-/// — ni son tri, recalculé dans le corps de l'écran.
+/// La lecture de `currentSong` vit dans la ligne et non dans l'écran : c'est
+/// la ligne qui suit le morceau courant. L'écran se relit quand même à chaque
+/// morceau, par `RootView` qui pose le mini-lecteur ; son tri, mémorisé
+/// (`SortMemo`), ne se refait pas pour autant.
 ///
 /// Le même menu ([menu]) sert au « ⋯ » et à l'appui long (`contextMenu`) :
 /// deux chemins vers les mêmes actions, comme le veut la spec iOS (§ 6).
@@ -105,5 +106,17 @@ extension View {
         listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
+    }
+}
+
+extension GeometryProxy {
+
+    /// La largeur offerte au contenu : celle de la vue, moins les marges de
+    /// sécurité latérales. En paysage, une `List` s'étend sous l'encoche et
+    /// le coin arrondi mais y retient ses lignes : compter ces marges
+    /// donnerait une colonne de trop à la grille d'albums, et des tuiles sous
+    /// leurs 150 pt.
+    var contentWidth: Double {
+        size.width - safeAreaInsets.leading - safeAreaInsets.trailing
     }
 }

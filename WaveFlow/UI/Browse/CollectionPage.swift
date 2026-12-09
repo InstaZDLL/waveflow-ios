@@ -32,11 +32,14 @@ struct CollectionPage<Rows: View>: View {
 
     @State private var scroll = ScrollCollapse()
     @State private var size = CGSize.zero
+    /// La largeur du contenu, marges de sécurité latérales retirées : celle
+    /// de la gouttière et de la pochette. La nappe, elle, prend toute la vue.
+    @State private var contentWidth = 0.0
     @State private var safeTop = 0.0
 
     var body: some View {
-        let gutter = SonicSpacing.gutter(forWidth: size.width)
-        let side = CollectionCollapse.coverSide(width: size.width, height: size.height)
+        let gutter = SonicSpacing.gutter(forWidth: contentWidth)
+        let side = CollectionCollapse.coverSide(width: contentWidth, height: size.height)
 
         List {
             CollectionHeader(
@@ -59,6 +62,7 @@ struct CollectionPage<Rows: View>: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onGeometryChange(for: Double.self) { $0.contentWidth } action: { contentWidth = $0 }
         .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
         .trackCollapse(scroll, over: side)
         // Sous la liste, par-dessus la toile que `sonicPage()` pose ensuite

@@ -20,29 +20,59 @@ struct LibraryScreen: View {
     @Binding var category: LibraryCategory
     @Binding var sortChoices: LibrarySortChoices
 
+    /// Morceau dont la feuille « ajouter à une playlist » est ouverte.
+    @State private var songToAdd: Song?
+    @State private var playlistEditor = PlaylistEditor()
+
+    var body: some View {
+        // La page est une vue à part, posée *dans* la pile : c'est là que
+        // `BrowseStack` met `openRoute`, que tuiles et lignes appellent.
+        BrowseStack(path: $path) {
+            LibraryPage(
+                category: $category,
+                sortChoices: $sortChoices,
+                songToAdd: $songToAdd,
+                playlistEditor: playlistEditor,
+            )
+        }
+        .sheet(item: $songToAdd) { AddToPlaylistSheet(song: $0) }
+        .playlistEditing(playlistEditor)
+    }
+}
+
+/// Le contenu de l'onglet, sous la pile.
+private struct LibraryPage: View {
+
+    @Binding var category: LibraryCategory
+    @Binding var sortChoices: LibrarySortChoices
+    @Binding var songToAdd: Song?
+    let playlistEditor: PlaylistEditor
+
     @Environment(LibraryStore.self) private var store
     @Environment(PlaylistStore.self) private var playlistStore
     @Environment(PlaybackController.self) private var player
     @Environment(\.requestImport) private var requestImport
+    @Environment(\.openRoute) private var openRoute
 
-    /// Morceau dont la feuille « ajouter à une playlist » est ouverte.
-    @State private var songToAdd: Song?
-    @State private var playlistEditor = PlaylistEditor()
     @State private var scroll = ScrollCollapse()
     @State private var width = 0.0
+    /// La hauteur du titre d'écran, marge du haut comprise : le nom entre
+    /// dans la barre une fois ce titre passé dessous. Mesurée, parce qu'elle
+    /// suit la taille du texte — plus de 70 pt, parfois deux lignes, aux
+    /// tailles d'accessibilité.
+    @State private var titleHeight = 48.0
+    @State private var albumSort = SortMemo<Album>()
+    @State private var artistSort = SortMemo<Artist>()
+    @State private var songSort = SortMemo<Song>()
 
     var body: some View {
-        BrowseStack(path: $path) {
-            list
-                .sonicPage()
-                .collapsingBarTitle("Bibliothèque", scroll: scroll)
-                .navigationTitle("Bibliothèque")
-                .navigationBarTitleDisplayMode(.inline)
-                .sourcePicker()
-                .toolbar { toolbar }
-        }
-        .sheet(item: $songToAdd) { AddToPlaylistSheet(song: $0) }
-        .playlistEditing(playlistEditor)
+        list
+            .sonicPage()
+            .collapsingBarTitle("Bibliothèque", scroll: scroll)
+            .navigationTitle("Bibliothèque")
+            .navigationBarTitleDisplayMode(.inline)
+            .sourcePicker()
+            .toolbar { toolbar }
     }
 
     private var gutter: CGFloat { SonicSpacing.gutter(forWidth: width) }
@@ -54,6 +84,7 @@ struct LibraryScreen: View {
                 .foregroundStyle(Color.sonicInk)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 8)
+                .onGeometryChange(for: Double.self) { $0.size.height } action: { titleHeight = $0 }
                 .padding(.horizontal, gutter)
                 .sonicListBlock()
 
@@ -61,11 +92,7 @@ struct LibraryScreen: View {
                 .padding(.vertical, 4)
                 .sonicListBlock()
 
-            if let count = countLabel(
-                of: category,
-                in: store.library,
-                playlistCount: playlistStore.isLoading ? nil : playlistStore.playlists.count,
-            ) {
+            if let count = countLabel(of: category, in: store.library, playlistCount: playlistCount) {
                 sortRow(count)
                     .padding(.horizontal, gutter)
                     .sonicListBlock()
@@ -75,10 +102,22 @@ struct LibraryScreen: View {
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
-        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Double.self) { $0.contentWidth } action: { width = $0 }
         // Le nom n'entre dans la barre qu'une fois le titre d'écran passé
         // dessous.
-        .trackCollapse(scroll, over: Self.titleHeight)
+        .trackCollapse(scroll, over: titleHeight)
+    }
+
+    /// Le compte des playlists, s'il y a lieu. Le stockage n'est lu que sous
+    /// leur pastille : ailleurs, ajouter un titre à une playlist ne relit
+    /// pas la page.
+    private var playlistCount: Int? {
+        guard category == .playlists else { return nil }
+        return PlaylistListing(
+            isLoading: playlistStore.isLoading,
+            errorMessage: playlistStore.errorMessage,
+            count: playlistStore.playlists.count,
+        ).count
     }
 
     // MARK: - Compte et tri
@@ -175,9 +214,12 @@ struct LibraryScreen: View {
             })
         } else {
             switch category {
-            case .albums: albumRows(library.albums.sorted(by: sortChoices[.albums] ?? .title))
-            case .artists: artistRows(library.artists.sorted(by: sortChoices[.artists] ?? .name))
-            case .songs: songRows(library.songs.sorted(by: sortChoices[.songs] ?? .title))
+            case .albums:
+                albumRows(albumSort.sorted(library.albums, by: sortChoices[.albums] ?? .title) { $0.sorted(by: $1) })
+            case .artists:
+                artistRows(artistSort.sorted(library.artists, by: sortChoices[.artists] ?? .name) { $0.sorted(by: $1) })
+            case .songs:
+                songRows(songSort.sorted(library.songs, by: sortChoices[.songs] ?? .title) { $0.sorted(by: $1) })
             case .playlists: EmptyView()
             }
         }
@@ -202,7 +244,7 @@ struct LibraryScreen: View {
             HStack(alignment: .top, spacing: LibraryGrid.spacing) {
                 ForEach(row.albums) { album in
                     Button {
-                        path.append(BrowseRoute.album(album.id))
+                        openRoute(.album(album.id))
                     } label: {
                         AlbumTile(
                             title: album.title,
@@ -233,7 +275,7 @@ struct LibraryScreen: View {
                 title: artist.name,
                 subtitle: artistSummary(artist),
             ) {
-                path.append(BrowseRoute.artist(artist.id))
+                openRoute(.artist(artist.id))
             }
             .sonicListRow(gutter: gutter)
         }
@@ -265,11 +307,6 @@ struct LibraryScreen: View {
             }
         }
     }
-
-    // MARK: - Mesures
-
-    /// La hauteur du titre d'écran, sur laquelle le nom entre dans la barre.
-    private static let titleHeight = 48.0
 
 }
 

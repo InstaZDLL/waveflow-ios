@@ -75,6 +75,33 @@ nonisolated struct LibrarySortChoices: Equatable, Sendable {
 
 // MARK: - Tris
 
+/// Le dernier tri d'une catégorie, rendu tel quel tant que ni ses éléments ni
+/// l'ordre ne changent.
+///
+/// Le corps de la bibliothèque se relit plus souvent que la bibliothèque ne
+/// change : `RootView` suit le morceau courant pour poser le mini-lecteur, et
+/// ses liaisons neuves font relire l'écran à chaque morceau qui passe.
+/// Retrier des milliers de titres à chaque fois n'apprendrait rien. La
+/// comparaison, elle, s'arrête au premier pas quand le tableau est le même
+/// (`==` sur `Array` compare d'abord le stockage).
+final class SortMemo<Element: Equatable> {
+
+    private var last: (elements: [Element], order: LibrarySortOrder, sorted: [Element])?
+
+    func sorted(
+        _ elements: [Element],
+        by order: LibrarySortOrder,
+        using sort: ([Element], LibrarySortOrder) -> [Element],
+    ) -> [Element] {
+        if let last, last.order == order, last.elements == elements {
+            return last.sorted
+        }
+        let sorted = sort(elements, order)
+        last = (elements, order, sorted)
+        return sorted
+    }
+}
+
 /// Deux chaînes dans l'ordre de la bibliothèque : insensible à la casse,
 /// comme le regroupement (`Grouping.swift`).
 private nonisolated func ascending(_ lhs: String, _ rhs: String) -> ComparisonResult {
@@ -155,14 +182,46 @@ nonisolated func artistSummary(_ artist: Artist) -> String {
     "\(albumCountLabel(artist.albumCount)) · \(trackCountLabel(artist.trackCount))"
 }
 
+/// Ce que la pastille « Playlists » montre, tiré de l'état de leur stockage.
+/// Une seule décision pour la liste (`PlaylistRows`) et pour son compte :
+/// prises chacune de leur côté, la rangée annonçait « 2 playlists » au-dessus
+/// de « Playlists illisibles », et disparaissait pendant une relecture qui
+/// laisse la liste affichée.
+nonisolated enum PlaylistListing: Equatable {
+    case loading
+    case failed(String)
+    case empty
+    case list(count: Int)
+
+    init(isLoading: Bool, errorMessage: String?, count: Int) {
+        // La première lecture seulement : une relecture (« Réessayer ») avec
+        // des playlists déjà là garde la liste — et son compte.
+        if isLoading && count == 0 {
+            self = .loading
+        } else if let errorMessage {
+            self = .failed(errorMessage)
+        } else if count == 0 {
+            self = .empty
+        } else {
+            self = .list(count: count)
+        }
+    }
+
+    /// Le nombre de playlists affichées, `nil` quand la pastille montre un
+    /// état plutôt que la liste.
+    var count: Int? {
+        if case .list(let count) = self { count } else { nil }
+    }
+}
+
 /// Le compte de la catégorie ouverte, pour la rangée du tri : rien tant que la
 /// bibliothèque n'a aucun titre ou a échoué — l'état vide le dit déjà. Une
 /// relecture (`isLoading` avec des titres déjà là, après « Réessayer ») garde
 /// le compte : la liste reste affichée, son compte aussi.
 ///
-/// Les playlists se comptent à part ([playlistCount], `nil` tant que leur
-/// stockage se lit) : elles ne viennent pas de la bibliothèque, et en ont
-/// même quand elle est vide.
+/// Les playlists se comptent à part ([playlistCount], celui de
+/// `PlaylistListing`, `nil` quand la pastille montre un état) : elles ne
+/// viennent pas de la bibliothèque, et en ont même quand elle est vide.
 nonisolated func countLabel(
     of category: LibraryCategory,
     in library: Library,

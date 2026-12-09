@@ -15,10 +15,6 @@ struct SearchScreen: View {
     /// Pile détenue par `RootView` — voir le commentaire là-bas.
     @Binding var path: NavigationPath
 
-    @Environment(LibraryStore.self) private var store
-    @Environment(PlaybackController.self) private var player
-    @Environment(\.requestImport) private var requestImport
-
     #if DEBUG
     @State private var query = ScreenLaunch.searchQuery
     #else
@@ -27,17 +23,12 @@ struct SearchScreen: View {
 
     /// Morceau dont la feuille « ajouter à une playlist » est ouverte.
     @State private var songToAdd: Song?
-    @State private var scroll = ScrollCollapse()
-    @State private var width = 0.0
 
     var body: some View {
+        // La page est une vue à part, posée *dans* la pile : c'est là que
+        // `BrowseStack` met `openRoute`, que les lignes appellent.
         BrowseStack(path: $path) {
-            list
-                .sonicPage()
-                .collapsingBarTitle("Recherche", scroll: scroll)
-                .navigationTitle("Recherche")
-                .navigationBarTitleDisplayMode(.inline)
-                .sourcePicker()
+            SearchPage(query: query, songToAdd: $songToAdd)
         }
         // Posé sur la pile, pas sur le contenu : celui-ci change d'identité à
         // la première lettre frappée — l'invite laisse place à la liste — et
@@ -45,6 +36,33 @@ struct SearchScreen: View {
         // attaché.
         .searchable(text: $query, prompt: "Titres, albums, artistes")
         .sheet(item: $songToAdd) { AddToPlaylistSheet(song: $0) }
+    }
+}
+
+/// Le contenu de l'onglet, sous la pile.
+private struct SearchPage: View {
+
+    let query: String
+    @Binding var songToAdd: Song?
+
+    @Environment(LibraryStore.self) private var store
+    @Environment(PlaybackController.self) private var player
+    @Environment(\.requestImport) private var requestImport
+    @Environment(\.openRoute) private var openRoute
+
+    @State private var scroll = ScrollCollapse()
+    @State private var width = 0.0
+    /// La hauteur du titre d'écran, marge du haut comprise — mesurée, comme
+    /// dans la bibliothèque : elle suit la taille du texte.
+    @State private var titleHeight = 48.0
+
+    var body: some View {
+        list
+            .sonicPage()
+            .collapsingBarTitle("Recherche", scroll: scroll)
+            .navigationTitle("Recherche")
+            .navigationBarTitleDisplayMode(.inline)
+            .sourcePicker()
     }
 
     private var gutter: CGFloat { SonicSpacing.gutter(forWidth: width) }
@@ -56,6 +74,7 @@ struct SearchScreen: View {
                 .foregroundStyle(Color.sonicInk)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 8)
+                .onGeometryChange(for: Double.self) { $0.size.height } action: { titleHeight = $0 }
                 .padding(.horizontal, gutter)
                 .sonicListBlock()
 
@@ -63,8 +82,10 @@ struct SearchScreen: View {
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
-        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
-        .trackCollapse(scroll, over: 48)
+        .onGeometryChange(for: Double.self) { $0.contentWidth } action: { width = $0 }
+        // Le nom n'entre dans la barre qu'une fois le titre d'écran passé
+        // dessous.
+        .trackCollapse(scroll, over: titleHeight)
     }
 
     @ViewBuilder
@@ -126,7 +147,7 @@ struct SearchScreen: View {
                     title: album.title,
                     subtitle: album.displayArtist,
                 ) {
-                    path.append(BrowseRoute.album(album.id))
+                    openRoute(.album(album.id))
                 }
                 .sonicListRow(gutter: gutter)
             }
@@ -140,7 +161,7 @@ struct SearchScreen: View {
                     title: artist.name,
                     subtitle: artistSummary(artist),
                 ) {
-                    path.append(BrowseRoute.artist(artist.id))
+                    openRoute(.artist(artist.id))
                 }
                 .sonicListRow(gutter: gutter)
             }

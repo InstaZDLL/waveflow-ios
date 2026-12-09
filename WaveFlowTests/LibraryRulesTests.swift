@@ -155,6 +155,66 @@ struct LibraryRulesTests {
         #expect(countLabel(of: .playlists, in: empty, playlistCount: nil) == nil)
     }
 
+    @Test func listsPlaylistsOnlyOnceRead() {
+        #expect(PlaylistListing(isLoading: true, errorMessage: nil, count: 0) == .loading)
+        #expect(PlaylistListing(isLoading: false, errorMessage: nil, count: 0) == .empty)
+        #expect(PlaylistListing(isLoading: false, errorMessage: nil, count: 2) == .list(count: 2))
+        #expect(PlaylistListing(isLoading: false, errorMessage: nil, count: 2).count == 2)
+        #expect(PlaylistListing(isLoading: true, errorMessage: nil, count: 0).count == nil)
+        #expect(PlaylistListing(isLoading: false, errorMessage: nil, count: 0).count == nil)
+    }
+
+    @Test func showsTheFailureRatherThanStalePlaylists() {
+        let listing = PlaylistListing(isLoading: false, errorMessage: "Disque plein", count: 2)
+
+        #expect(listing == .failed("Disque plein"))
+        #expect(listing.count == nil)
+    }
+
+    @Test func keepsThePlaylistsWhileRereading() {
+        let listing = PlaylistListing(isLoading: true, errorMessage: nil, count: 2)
+
+        #expect(listing == .list(count: 2))
+        #expect(listing.count == 2)
+    }
+
+    @Test func reusesTheSortWhileNothingChanges() {
+        let memo = SortMemo<Int>()
+        var sorts = 0
+        let sort: ([Int], LibrarySortOrder) -> [Int] = { elements, _ in
+            sorts += 1
+            return elements.sorted()
+        }
+        let elements = [3, 1, 2]
+
+        #expect(memo.sorted(elements, by: .artist, using: sort) == [1, 2, 3])
+        #expect(memo.sorted(elements, by: .artist, using: sort) == [1, 2, 3])
+        #expect(sorts == 1)
+    }
+
+    @Test func sortsAgainWhenTheOrderChanges() {
+        let memo = SortMemo<Int>()
+        var orders: [LibrarySortOrder] = []
+        let sort: ([Int], LibrarySortOrder) -> [Int] = { elements, order in
+            orders.append(order)
+            return order == .artist ? elements.sorted() : elements
+        }
+
+        _ = memo.sorted([3, 1, 2], by: .artist, using: sort)
+
+        #expect(memo.sorted([3, 1, 2], by: .title, using: sort) == [3, 1, 2])
+        #expect(orders == [.artist, .title])
+    }
+
+    @Test func sortsAgainWhenTheElementsChange() {
+        let memo = SortMemo<Int>()
+        let sort: ([Int], LibrarySortOrder) -> [Int] = { elements, _ in elements.sorted() }
+
+        _ = memo.sorted([3, 1, 2], by: .artist, using: sort)
+
+        #expect(memo.sorted([5, 4], by: .artist, using: sort) == [4, 5])
+    }
+
     @Test func summarisesAnArtist() {
         let artist = Artist(id: "a", name: "A", albumCount: 2, trackCount: 9, artworkURL: nil)
 

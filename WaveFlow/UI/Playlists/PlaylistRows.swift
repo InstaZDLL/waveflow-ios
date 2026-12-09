@@ -17,17 +17,20 @@ struct PlaylistRows: View {
     @Environment(\.openRoute) private var openRoute
 
     var body: some View {
-        if store.isLoading && store.playlists.isEmpty {
+        // La même décision que le compte de la rangée du tri
+        // (`PlaylistListing`) : la liste et son compte ne se contredisent pas.
+        switch PlaylistListing(isLoading: store.isLoading, errorMessage: store.errorMessage, count: store.playlists.count) {
+        case .loading:
             EmptyState(title: "Lecture des playlists…", detail: "Un instant.")
                 .padding(.horizontal, gutter)
                 .sonicListBlock()
-        } else if let message = store.errorMessage {
+        case .failed(let message):
             EmptyState(title: "Playlists illisibles", detail: message) {
                 SonicPill(title: "Réessayer") { store.retry() }
             }
             .padding(.horizontal, gutter)
             .sonicListBlock()
-        } else if store.isEmpty {
+        case .empty:
             EmptyState(
                 title: "Aucune playlist",
                 detail: "Crée-en une, puis ajoute-y des titres depuis leur menu.",
@@ -36,7 +39,7 @@ struct PlaylistRows: View {
             }
             .padding(.horizontal, gutter)
             .sonicListBlock()
-        } else {
+        case .list:
             ForEach(store.playlists) { playlist in
                 // Les morceaux résolus, pas les identifiants stockés : un
                 // fichier disparu de `Documents` ne doit pas être compté, sinon
