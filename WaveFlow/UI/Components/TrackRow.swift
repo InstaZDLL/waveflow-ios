@@ -36,8 +36,14 @@ struct TrackRow<MenuItems: View>: View {
         HStack(spacing: 4) {
             Group {
                 if let action {
-                    Button(action: action) { summary.contentShape(.rect) }
-                        .buttonStyle(.plain)
+                    // La cible couvre toute la hauteur de la ligne, pas
+                    // seulement celle du texte.
+                    Button(action: action) {
+                        summary
+                            .frame(minHeight: SonicSpacing.rowHeight)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     summary
                 }
