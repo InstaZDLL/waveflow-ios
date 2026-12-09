@@ -283,6 +283,21 @@ nonisolated enum SonicSeed {
         )
     }
 
+    /// Le haut du dégradé d'une pochette de secours : la teinte, un rien plus
+    /// claire en sombre, plus sombre en clair — 8 % de blanc ou de noir. Un
+    /// relief, pas un effet (`fallbackTint` et son dégradé, côté Android).
+    static func tintTop(_ seed: String, dark: Bool) -> SonicRGB {
+        tint(seed, dark: dark)
+            .opacity(1 - 0.08)
+            .over(SonicRGB(hex: dark ? 0xFFFFFF : 0x000000))
+    }
+
+    /// L'encre de l'onde sur une pochette de secours : blanc à 55 % en
+    /// sombre, noir à 28 % en clair, comme sur Android.
+    static func waveInk(dark: Bool) -> SonicRGB {
+        dark ? SonicRGB(hex: 0xFFFFFF, alpha: 0.55) : SonicRGB(hex: 0x000000, alpha: 0.28)
+    }
+
     /// Les initiales d'un artiste : la première lettre de ses deux premiers
     /// mots, en capitales. « ? » pour l'artiste inconnu, plutôt que « AI ».
     static func initials(_ name: String) -> String {

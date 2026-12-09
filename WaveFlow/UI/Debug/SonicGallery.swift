@@ -1,0 +1,273 @@
+#if DEBUG
+import SwiftUI
+
+/// La galerie des fondations de Sonic Editorial : jetons, rôles de texte et
+/// composants, vus seuls, sans toucher aux écrans.
+///
+/// **Debug uniquement**, et inaccessible depuis l'interface : elle ne s'ouvre
+/// que par un argument de lancement, qu'aucun geste de l'app ne pose.
+///
+///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery controls
+///
+/// La page (`palette`, `type`, `controls`, `rows`, `tiles`) tient sur un
+/// écran d'iPhone, pour qu'une capture la montre entière ; sans page, tout
+/// défile. La page `controls` n'est pas figée pour autant : sa position
+/// avance comme celle du lecteur, et deux captures n'y montrent pas le même
+/// instant. Apparence, taille de texte et « Réduire les animations » se
+/// règlent sur le simulateur (`simctl ui`), comme un utilisateur le ferait :
+/// la galerie montre ce que les composants font de ces réglages, sans les
+/// simuler elle-même.
+struct SonicGallery: View {
+
+    enum Page: String, CaseIterable {
+        case palette, type, controls, rows, tiles
+    }
+
+    /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
+    static var requestedPages: [Page] {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: launchArgument),
+              arguments.indices.contains(index + 1),
+              let page = Page(rawValue: arguments[index + 1])
+        else { return Page.allCases }
+        return [page]
+    }
+
+    static let launchArgument = "-SonicGallery"
+
+    static var isRequested: Bool {
+        ProcessInfo.processInfo.arguments.contains(launchArgument)
+    }
+
+    let pages: [Page]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SonicSpacing.sectionGap) {
+                ForEach(pages, id: \.self) { page in
+                    switch page {
+                    case .palette: PaletteSection()
+                    case .type: TypeSection()
+                    case .controls: ControlsSection()
+                    case .rows: RowsSection()
+                    case .tiles: TilesSection()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SonicSpacing.gutter)
+            .padding(.vertical, SonicSpacing.gutter)
+        }
+        .sonicPage()
+        .sonicTheme()
+    }
+}
+
+// MARK: - Jetons
+
+private struct PaletteSection: View {
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let tokens: [SonicToken] = [
+        .canvas, .raised, .surface, .floating, .ink, .ink2, .ink3, .accent, .onAccent, .hairline, .atmosphere,
+    ]
+
+    var body: some View {
+        let palette = SonicPalette.of(dark: colorScheme == .dark)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle("Jetons · \(colorScheme == .dark ? "sombre" : "clair")")
+            ForEach(tokens, id: \.self) { token in
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: SonicRadius.thumbnail)
+                        .fill(Color.sonic(token))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: SonicRadius.thumbnail)
+                                .stroke(Color.sonicInk3.opacity(0.4), lineWidth: 0.5)
+                        }
+                        .frame(width: 44, height: 32)
+                    Text(String(describing: token))
+                        .sonicFont(.trackTitle)
+                    Spacer()
+                    Text(String(format: "#%06X", palette[token].hex))
+                        .sonicFont(.smallMeta)
+                        .foregroundStyle(.secondary)
+                    Text(contrast(of: token, in: palette))
+                        .sonicFont(.smallMeta)
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 64, alignment: .trailing)
+                }
+            }
+        }
+    }
+
+    /// Le contraste du jeton sur la page, mesuré avec le code de l'app.
+    private func contrast(of token: SonicToken, in palette: SonicPalette) -> String {
+        let color = palette[token].over(palette.canvas)
+        return String(format: "%.1f:1", SonicRGB.contrast(color, palette.canvas))
+    }
+}
+
+// MARK: - Texte
+
+private struct TypeSection: View {
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Bonsoir.")
+                    .sonicFont(.greeting)
+                WaveMark()
+                Text("12 albums · 148 titres")
+                    .sonicFont(.body)
+                    .foregroundStyle(.tertiary)
+            }
+            Text("Bibliothèque").sonicFont(.screenTitle)
+            Text("Blissful Dreams").sonicFont(.feature)
+            Text("Ajouts récents").sonicFont(.section)
+            Text("Rent a Van — titre de piste").sonicFont(.trackTitle)
+            Text("Titre du mini-lecteur").sonicFont(.compactTitle)
+            Text("Tom Doolie · seconde ligne").sonicFont(.body).foregroundStyle(.secondary)
+            Text("1:07 · 11:11 · 148 titres").sonicFont(.smallMeta).foregroundStyle(.tertiary)
+            Text("En lecture").sonicFont(.label).foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Commandes
+
+private struct ControlsSection: View {
+
+    @State private var playing = true
+    @State private var position: TimeInterval = 83
+    @State private var shuffle = true
+    @State private var repeatOn = false
+    @State private var lyrics = true
+
+    private let duration: TimeInterval = 245
+
+    @ViewBuilder private var pills: some View {
+        PrimaryPill(title: "Lire", systemImage: "play.fill") {}
+        SonicPill(title: "Aléatoire", systemImage: "shuffle") {}
+        SonicPill(title: "Paroles", isSelected: lyrics) { lyrics.toggle() }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            SectionTitle("Le sillage")
+            Sillage(position: position, duration: duration, isPlaying: playing) { position = $0 }
+            Sillage(position: 0, duration: 0, isPlaying: false) { _ in }
+            CompactSillage(progress: position / duration)
+
+            HStack {
+                ToggleIcon(systemImage: "shuffle", label: "Lecture aléatoire", isOn: shuffle) { shuffle.toggle() }
+                Spacer()
+                PlayButton(isPlaying: playing) { playing.toggle() }
+                Spacer()
+                ToggleIcon(systemImage: "repeat", label: "Répétition", isOn: repeatOn) { repeatOn.toggle() }
+            }
+
+            HStack(spacing: 20) {
+                PlayButton(isPlaying: false, isBuffering: true, size: 56) {}
+                PlayButton(isPlaying: true, size: 40) {}
+                Spacer()
+            }
+
+            // En rangée quand elle tient, en colonne aux grandes tailles.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { pills }
+                VStack(alignment: .leading, spacing: 8) { pills }
+            }
+        }
+        // Les tics de position du lecteur, deux par seconde : ce que le
+        // sillage reçoit dans l'app.
+        .task(id: playing) {
+            while playing, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                if playing { position = min(position + 0.5, duration) }
+            }
+        }
+    }
+}
+
+// MARK: - Lignes
+
+private struct RowsSection: View {
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle(title: "Titres") {
+                SonicPill(title: "Tout voir") {}
+            }
+            TrackRow(
+                title: "Rent a Van",
+                subtitle: "Tom Doolie",
+                duration: 201,
+                isCurrent: true,
+                artwork: (nil, "Rent a Van"),
+            )
+            TrackRow(
+                title: "Into You",
+                subtitle: "Tom Doolie",
+                duration: 245,
+                artwork: (nil, "Into You"),
+            ) {
+                Button("Ajouter à une playlist", systemImage: "text.badge.plus") {}
+                Button("Voir l'album", systemImage: "square.stack") {}
+            }
+            TrackRow(
+                title: "Un titre bien trop long pour tenir sur une seule ligne de la liste",
+                subtitle: "Un crédit d'artiste lui aussi beaucoup trop long, feat. quelqu'un",
+                duration: 3725,
+                artwork: (nil, "long"),
+            )
+            TrackRow(title: "Sans pochette répétée", subtitle: nil, duration: 64)
+
+            HStack(spacing: 16) {
+                ArtistPortrait(name: "Simon & Garfunkel")
+                ArtistPortrait(name: "NAYEON")
+                ArtistPortrait(name: "Artiste inconnu")
+                ArtistPortrait(name: "Lenny Loops", size: 96)
+            }
+            .padding(.top, SonicSpacing.inSection)
+
+            EmptyState(
+                title: "Aucune musique",
+                detail: "Importe des fichiers, ou dépose-les dans Fichiers.",
+            ) {
+                PrimaryPill(title: "Importer des fichiers", systemImage: "square.and.arrow.down") {}
+            }
+        }
+    }
+}
+
+// MARK: - Tuiles
+
+private struct TilesSection: View {
+
+    private let albums = [
+        ("Doughnut", "TWICE"),
+        ("Blissful Dreams", "Lenny Loops, 96 Zeus"),
+        ("Rehab", "Tom Doolie"),
+        ("Mavericks", "Tom Doolie"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SonicSpacing.inSection) {
+            SectionTitle("Pochettes de secours")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                ForEach(albums, id: \.0) { album in
+                    AlbumTile(title: album.0, subtitle: album.1, seed: album.0)
+                }
+            }
+            HStack(spacing: 12) {
+                FallbackArtwork(seed: "Rent a Van")
+                    .frame(width: 96, height: 96)
+                    .clipShape(.rect(cornerRadius: SonicRadius.cover))
+                Artwork(url: nil, seed: "Into You", cornerRadius: SonicRadius.thumbnail)
+                    .frame(width: 44, height: 44)
+            }
+        }
+    }
+}
+#endif

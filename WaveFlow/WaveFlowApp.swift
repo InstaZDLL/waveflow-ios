@@ -21,12 +21,27 @@ struct WaveFlowApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(libraryStore)
-                .environment(player)
-                .environment(playlistStore)
-                .environment(serverConnection)
+            #if DEBUG
+            // La galerie des fondations de Sonic : seulement par argument de
+            // lancement, jamais depuis l'interface (voir `SonicGallery`).
+            if SonicGallery.isRequested {
+                SonicGallery(pages: SonicGallery.requestedPages)
+            } else {
+                root
+            }
+            #else
+            root
+            #endif
         }
+    }
+
+    private var root: some View {
+        RootView()
+            .sonicTheme()
+            .environment(libraryStore)
+            .environment(player)
+            .environment(playlistStore)
+            .environment(serverConnection)
     }
 
     /// Le stockage des playlists, ouvert au démarrage.

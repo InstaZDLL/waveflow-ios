@@ -1,0 +1,105 @@
+import SwiftUI
+
+/// Une ligne de titre compacte : vignette au besoin, titre, seconde ligne,
+/// durée — ou l'onde pour le morceau courant —, et un menu.
+///
+/// 56 pt au moins, la vignette à 44 : assez pour une cible et une pochette
+/// lisible, serré pour qu'une grande collection se parcoure. Le texte tient
+/// sur une ligne ; aux tailles d'accessibilité de Dynamic Type, il passe à la
+/// ligne et la ligne grandit plutôt que de le couper.
+///
+/// Le morceau courant — qu'il joue ou soit en pause — prend l'accent et
+/// l'onde à la place de sa durée ; VoiceOver l'annonce « Morceau courant ».
+///
+/// La ligne ne porte pas son geste : l'appelant la pose dans un `Button` ou un
+/// `NavigationLink`, et y ajoute au besoin un `contextMenu` ou des
+/// `swipeActions` — les gestes d'iOS. Le menu « ⋯ » ([menu]) est le chemin
+/// visible vers les mêmes actions.
+struct TrackRow<MenuItems: View>: View {
+
+    let title: String
+    /// La seconde ligne ; `nil` quand elle ne dirait que ce que la page dit
+    /// déjà — l'artiste de l'album, sur la page de l'album.
+    var subtitle: String?
+    var duration: TimeInterval = 0
+    var isCurrent = false
+    /// La vignette ; `nil` sur la page d'un album, où la pochette ne se
+    /// répète pas à chaque ligne.
+    var artwork: (url: URL?, seed: String)?
+    @ViewBuilder var menu: () -> MenuItems
+
+    var body: some View {
+        HStack(spacing: 4) {
+            summary
+                // Une ligne, un arrêt pour VoiceOver : titre, seconde ligne et
+                // durée lus d'une traite. Le menu reste un arrêt à part.
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(isCurrent ? "Morceau courant" : "")
+
+            if MenuItems.self != EmptyView.self {
+                Menu(content: menu) {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.sonicInk3)
+                        .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Options de \(title)")
+            }
+        }
+        .frame(minHeight: SonicSpacing.rowHeight)
+        .contentShape(.rect)
+    }
+
+    private var summary: some View {
+        HStack(spacing: 12) {
+            if let artwork {
+                Artwork(url: artwork.url, seed: artwork.seed)
+                    .frame(width: SonicSpacing.rowThumbnail, height: SonicSpacing.rowThumbnail)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .sonicFont(.trackTitle)
+                    .foregroundStyle(isCurrent ? Color.sonicAccent : Color.sonicInk)
+                    .sonicLineLimit()
+                if let subtitle {
+                    Text(subtitle)
+                        .sonicFont(.body)
+                        .foregroundStyle(Color.sonicInk2)
+                        .sonicLineLimit()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+
+            if isCurrent {
+                WaveMark(width: 24)
+            } else if duration > 0 {
+                Text(formatDuration(duration))
+                    .sonicFont(.smallMeta)
+                    .foregroundStyle(Color.sonicInk3)
+            }
+        }
+    }
+}
+
+extension TrackRow where MenuItems == EmptyView {
+
+    /// Une ligne sans menu.
+    init(
+        title: String,
+        subtitle: String? = nil,
+        duration: TimeInterval = 0,
+        isCurrent: Bool = false,
+        artwork: (url: URL?, seed: String)? = nil,
+    ) {
+        self.init(
+            title: title,
+            subtitle: subtitle,
+            duration: duration,
+            isCurrent: isCurrent,
+            artwork: artwork,
+            menu: { EmptyView() },
+        )
+    }
+}
