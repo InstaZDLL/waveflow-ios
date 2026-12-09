@@ -16,14 +16,17 @@ une part réelle du code.
 | `SwiftUI`, `AVFoundation`, `MediaPlayer`, `UIKit`, `CryptoKit`, `UniformTypeIdentifiers` | absent |
 
 Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `PlaylistRepository`,
-`InMemoryPlaylistRepository`, `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`) la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`) et les libellés de la file (`UI/Player/QueueText.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`InMemoryPlaylistRepository`, `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`),
+la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), les libellés de la file
+(`UI/Player/QueueText.swift`) et les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
+`UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
 Restent hors de portée : `LibraryScanner` (AVFoundation + CryptoKit), `PlaybackController` — mais
 plus la file de lecture, extraite dans `Model/PlaybackQueue.swift` justement pour être vérifiable
 ici —, tout `UI/` sauf
-les cinq fichiers ci-dessus, `MusicImporter` (`startAccessingSecurityScopedResource` n'existe pas
+les fichiers ci-dessus, `MusicImporter` (`startAccessingSecurityScopedResource` n'existe pas
 dans swift-corelibs-foundation), et `LibraryStore` (`@Observable` exige un `import Observation`
 explicite hors iOS, où SwiftUI le réexporte). Pour ces fichiers : relire attentivement, ne jamais
 affirmer qu'un build a été vérifié, et laisser trancher la CI macOS.
@@ -37,7 +40,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/InMemoryPlaylistRepository.swift \
   WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
   WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
-  WaveFlow/UI/Player/QueueText.swift
+  WaveFlow/UI/Player/QueueText.swift \
+  WaveFlow/UI/Library/LibraryRules.swift WaveFlow/UI/Browse/CollectionRules.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -162,7 +166,12 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   lecteur après chaque commande.
 - *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les
   écrans : poser `tabViewBottomAccessory` au premier morceau lancé change l'identité du `TabView` et
-  jetterait l'état des vues filles. Même raison pour la sélection d'onglet ancrée dans `@State`.
+  jetterait l'état des vues filles. Même raison pour la sélection d'onglet ancrée dans `@State`, et
+  pour la pastille ouverte de la bibliothèque et ses tris (`LibraryCategory`, `LibrarySortChoices`).
+- *Navigation* — deux onglets, comme Android : Bibliothèque (pastilles Albums · Artistes · Titres ·
+  Playlists) et Recherche (`Tab(role: .search)`) ; l'accueil viendra en tête. Les pages d'album,
+  d'artiste et de playlist s'ouvrent par `BrowseRoute` dans une `BrowseStack`, qui pose `openRoute`
+  dans l'environnement : un menu de ligne (« Voir l'album ») ouvre une page sans recevoir la pile.
 
 ## Serveur WaveFlow (`WaveFlow/Server/`)
 
@@ -246,8 +255,10 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quatorze suites tour
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
 `ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec),
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android), `AtmosphereTests`
-(la nappe du lecteur, lisible pour toute teinte) et `QueueTextTests` (ce que le lecteur dit de
-la file, VoiceOver compris).
+(la nappe du lecteur, lisible pour toute teinte), `QueueTextTests` (ce que le lecteur dit de
+la file, VoiceOver compris), `LibraryRulesTests`
+(tris permis par catégorie, choix gardé par catégorie, comptes, grille d'albums) et
+`CollectionRulesTests` (la ligne « Album · 9 titres · 42 min », la pochette et le repli de l'en-tête).
 
 Dix exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `PlaylistPersistenceTests`, `LibraryScannerTests`,
