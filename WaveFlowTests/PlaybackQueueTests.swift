@@ -244,14 +244,17 @@ struct PlaybackQueueTests {
         queue.loadShuffled(songs(8), startingAt: 3)
         queue.repeatMode = repeatMode
 
-        for _ in 0..<10 {
+        for call in 1...10 {
             let announced = queue.nextUp
             let step = queue.next(userInitiated: false)
             if let announced {
                 #expect(step == .play)
                 #expect(queue.current?.id == announced.id)
             } else {
+                // Sans répétition, l'arrêt vient après les huit morceaux,
+                // pas avant : sept passages, puis la fin de la file.
                 #expect(repeatMode == .off)
+                #expect(call == 8)
                 #expect(step == .stop)
                 return
             }
