@@ -169,7 +169,35 @@ private struct TypeSection: View {
             Text("Tom Doolie · seconde ligne").sonicFont(.body).foregroundStyle(.secondary)
             Text("1:07 · 11:11 · 148 titres").sonicFont(.smallMeta).foregroundStyle(.tertiary)
             Text("En lecture").sonicFont(.label).foregroundStyle(.secondary)
+            CounterComparison()
         }
+    }
+}
+
+/// Les chiffres de DM Sans, côte à côte : `.monospacedDigit()` à gauche, qui
+/// ne fait rien sur cette police, [SonicCounter] à droite. Alignées à droite,
+/// les durées de gauche se décalent ; celles de droite tombent chiffre sous
+/// chiffre.
+private struct CounterComparison: View {
+
+    private let samples = ["1:11", "0:00", "\u{2212}11:11", "\u{2212}48:08"]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 32) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("monospacedDigit").sonicFont(.label).foregroundStyle(.secondary)
+                ForEach(samples, id: \.self) { sample in
+                    Text(sample).sonicFont(.smallMeta).monospacedDigit()
+                }
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("SonicCounter").sonicFont(.label).foregroundStyle(.secondary)
+                ForEach(samples, id: \.self) { sample in
+                    SonicCounter(sample)
+                }
+            }
+        }
+        .foregroundStyle(.tertiary)
     }
 }
 

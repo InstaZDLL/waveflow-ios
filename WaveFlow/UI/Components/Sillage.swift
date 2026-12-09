@@ -64,12 +64,13 @@ struct Sillage: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lineWidth = $0 }
             .gesture(scrubGesture, isEnabled: hasDuration)
 
+            // Des compteurs à chasse fixe : le temps qui défile ne fait pas
+            // trembler sa colonne (voir `SonicCounter`).
             HStack {
-                Text(formatDuration(displayed))
+                SonicCounter(formatDuration(displayed))
                 Spacer()
-                Text(hasDuration ? formatRemaining(duration: duration, position: displayed) : "--:--")
+                SonicCounter(hasDuration ? formatRemaining(duration: duration, position: displayed) : "--:--")
             }
-            .sonicFont(.smallMeta)
             .foregroundStyle(Color.sonicInk3)
             // Les durées remontent dans le vide que la cible de 44 pt laisse
             // sous le trait.

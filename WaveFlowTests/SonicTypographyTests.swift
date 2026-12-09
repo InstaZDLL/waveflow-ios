@@ -1,6 +1,8 @@
 import CoreText
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import WaveFlow
 
 /// Les polices de Sonic sont chargées, et portent les axes que la spec
@@ -98,6 +100,44 @@ struct SonicTypographyTests {
         let smallMeta = SonicFonts.font(for: .smallMeta, size: 13, boldText: false)
         #expect(CTFontCopyFamilyName(smallMeta) as String == "DM Sans")
         #expect(width(smallMeta, "1111") < width(smallMeta, "0000") * 0.6)
+    }
+
+    /// `.monospacedDigit()` de SwiftUI ne fait que **demander** `tnum` : sur
+    /// le DM Sans embarqué, il ne change rien, et « 1111 » reste à peine plus
+    /// large que la moitié de « 0000 ». D'où [SonicCounter]. Mesuré sur la
+    /// vue SwiftUI elle-même, telle qu'un écran la poserait.
+    @Test func monospacedDigitLeavesDMSansDigitsProportional() {
+        let font = Font(SonicFonts.font(for: .smallMeta, size: 13, boldText: false))
+        let ones = width(of: Text("1111").font(font).monospacedDigit())
+        let zeros = width(of: Text("0000").font(font).monospacedDigit())
+        #expect(ones < zeros * 0.6)
+    }
+
+    /// Le compteur de Sonic pose chaque chiffre dans la même cellule : deux
+    /// durées de même forme ont la même largeur, quels que soient leurs
+    /// chiffres — un temps qui défile ne fait plus bouger ce qui le suit.
+    @Test(arguments: [("1:11", "0:00"), ("11:11", "48:08"), ("\u{2212}1:11", "\u{2212}0:00")])
+    func counterDigitsShareOneWidth(narrow: String, wide: String) {
+        let narrowWidth = width(of: SonicCounter(narrow))
+        #expect(narrowWidth > 0)
+        #expect(abs(narrowWidth - width(of: SonicCounter(wide))) < 0.01)
+    }
+
+    /// La cellule est celle du chiffre le plus large : aucun ne déborde de la
+    /// sienne, et le « 1 » n'impose pas sa maigreur aux autres.
+    @Test func digitCellIsTheWidestDigit() {
+        let font = SonicFonts.font(for: .smallMeta, size: 13, boldText: false)
+        let cell = SonicFonts.digitCell(of: font)
+        let widths = (0...9).map { width(of: Text("\($0)").font(Font(font))) }
+        #expect(abs(cell - (widths.max() ?? 0)) < 0.01)
+        #expect(cell > (widths.min() ?? 0) + 1)
+    }
+
+    /// La largeur que SwiftUI donne à [view], sans contrainte.
+    private func width(of view: some View) -> CGFloat {
+        UIHostingController(rootView: view.fixedSize())
+            .sizeThatFits(in: CGSize(width: 1000, height: 1000))
+            .width
     }
 
     /// La valeur de l'axe [tag] dans [font].
