@@ -97,8 +97,9 @@ Les valeurs et les contrastes sont ceux de la spec. Sur iOS :
   qu'à un endroit (`SonicPalette.swift`, Foundation pur), et le test de
   contraste lit celle que l'app affiche, sous Linux comme sur Mac.
 - **`AccentColor`** reste dans l'asset catalog — iOS la lit lui-même pour ce
-  qu'il dessine sans l'app (alertes, sélecteur de fichiers). Un test vérifie
-  qu'elle égale l'accent de Sonic dans les deux apparences.
+  qu'il dessine sans l'app (alertes, sélecteur de fichiers). `SonicThemeTests`
+  vérifie, sur le catalogue compilé, qu'elle égale l'accent de Sonic dans les
+  deux apparences.
 - **Les styles hiérarchiques d'iOS portent les encres de Sonic** :
   `sonicPage()`, posé sur le contenu de chaque écran, pointe `.primary`,
   `.secondary` et `.tertiary` sur `ink`, `ink2` et `ink3`. Un écran continue

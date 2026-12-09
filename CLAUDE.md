@@ -242,12 +242,13 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Douze suites tournen
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
-`ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec, `AccentColor`) et
+`ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec) et
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android).
 
-Sept exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `PlaylistPersistenceTests`, `LibraryScannerTests`,
 `PKCETests` (CryptoKit), `SonicTypographyTests` (CoreText et les polices de l'app hôte),
+`SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
 `AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 

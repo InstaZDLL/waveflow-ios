@@ -65,6 +65,7 @@ let package = Package(
                 "StubServer.swift",
                 "ServerConnectionTests.swift",
                 "SonicTypographyTests.swift",
+                "SonicThemeTests.swift",
             ],
             swiftSettings: settings,
         ),

@@ -16,8 +16,8 @@ import Foundation
 // devraient recopier les valeurs — ou parser le JSON d'Xcode — et rien
 // n'empêcherait les deux de diverger. Seule exception, `AccentColor` : iOS la
 // lit lui-même pour ce qu'il dessine sans nous (alertes, sélecteur de
-// fichiers), elle reste donc dans le catalog et un test vérifie qu'elle égale
-// l'accent d'ici.
+// fichiers), elle reste donc dans le catalog et un test (`SonicThemeTests`,
+// sur le catalogue compilé) vérifie qu'elle égale l'accent d'ici.
 
 /// Une couleur sRGB, canaux entre 0 et 1.
 nonisolated struct SonicRGB: Hashable, Sendable {

@@ -106,25 +106,6 @@ struct SonicPaletteTests {
         }
     }
 
-    // MARK: - AccentColor
-
-    /// L'accent global d'iOS (`AccentColor` dans l'asset catalog, que le
-    /// système lit pour ce qu'il dessine sans l'app) est l'accent de Sonic,
-    /// dans les deux apparences. Le catalog n'est pas la source : il doit
-    /// suivre ces jetons, et c'est ce test qui le dit quand il ne les suit plus.
-    @Test func assetCatalogAccentMatchesTheTokens() throws {
-        let json = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("../WaveFlow/Assets.xcassets/AccentColor.colorset/Contents.json")
-        let data = try Data(contentsOf: json)
-        let colorset = try JSONDecoder().decode(ColorSet.self, from: data)
-
-        let any = try #require(colorset.colors.first { $0.appearances == nil })
-        let dark = try #require(colorset.colors.first { $0.appearances?.first?.value == "dark" })
-        #expect(try any.color.hex() == SonicPalette.light.accent.hex)
-        #expect(try dark.color.hex() == SonicPalette.dark.accent.hex)
-    }
-
     // MARK: - Aides
 
     private func expectAnnounced(_ pairs: [Pair], in palette: SonicPalette) {
@@ -140,33 +121,6 @@ struct SonicPaletteTests {
     /// Arrondi au dixième, comme la spec écrit ses rapports.
     private func tenths(_ value: Double) -> Double {
         (value * 10).rounded() / 10
-    }
-
-    /// Le format d'un `.colorset` d'Xcode, réduit à ce que le test lit.
-    private struct ColorSet: Decodable {
-        let colors: [Entry]
-
-        struct Entry: Decodable {
-            let appearances: [Appearance]?
-            let color: Value
-        }
-
-        struct Appearance: Decodable {
-            let value: String
-        }
-
-        struct Value: Decodable {
-            let components: [String: String]
-
-            /// Les composantes, écrites `0xRR` par Xcode, en `0xRRGGBB`.
-            func hex() throws -> UInt32 {
-                func byte(_ key: String) throws -> UInt32 {
-                    let raw = try #require(components[key])
-                    return try #require(UInt32(raw.dropFirst(2), radix: 16))
-                }
-                return try byte("red") << 16 | byte("green") << 8 | byte("blue")
-            }
-        }
     }
 }
 
