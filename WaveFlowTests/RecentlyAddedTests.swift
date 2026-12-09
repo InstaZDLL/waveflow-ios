@@ -65,13 +65,17 @@ struct RecentlyAddedTests {
 
     /// La bibliothèque tient les deux ordres prêts : l'accueil les lit à
     /// chaque rendu.
+    ///
+    /// Le plus récent vient en dernier dans l'ordre d'arrivée comme dans
+    /// l'ordre alphabétique : sans le tri par date, aucun des deux ordres
+    /// n'en ferait le premier.
     @Test func libraryPrecomputesBothOrders() {
         let library = SongFixture.library([
-            song("b", album: "Vieux", addedAt: day(-9)),
-            song("a", album: "Neuf", addedAt: day(-1)),
+            song("a", album: "Ancien", addedAt: day(-9)),
+            song("b", album: "Nouveau", addedAt: day(-1)),
         ])
 
-        #expect(library.songsByRecentlyAdded.map(\.id) == ["a", "b"])
-        #expect(library.albumsByRecentlyAdded.map(\.title) == ["Neuf", "Vieux"])
+        #expect(library.songsByRecentlyAdded.map(\.id) == ["b", "a"])
+        #expect(library.albumsByRecentlyAdded.map(\.title) == ["Nouveau", "Ancien"])
     }
 }
