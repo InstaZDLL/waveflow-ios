@@ -341,6 +341,22 @@ struct PlaybackQueueTests {
         #expect(queue.current?.id == "2")
     }
 
+    /// Le compte de la suite est celui de [upcoming], sans la recopier.
+    @Test func upcomingCountMatchesTheUpcomingSongs() {
+        var queue = PlaybackQueue()
+        #expect(queue.upcomingCount == 0)
+
+        queue.load(songs(5), startingAt: 1)
+        #expect(queue.upcomingCount == 3)
+        #expect(queue.upcomingCount == queue.upcoming.count)
+
+        queue.loadShuffled(songs(6), startingAt: 2)
+        #expect(queue.upcomingCount == queue.upcoming.count)
+
+        _ = queue.jump(toPosition: 6)
+        #expect(queue.upcomingCount == 0)
+    }
+
     // MARK: - File vide
 
     @Test func anEmptyQueueHasNothingToPlay() {

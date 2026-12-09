@@ -605,7 +605,7 @@ private struct UpNext: View {
                 systemImage: "list.bullet",
                 action: onOpenQueue,
             )
-            .accessibilityLabel(QueueText.buttonDescription(upcoming: player.upcoming.count, next: player.nextUp?.title))
+            .accessibilityLabel(QueueText.buttonDescription(upcoming: player.upcomingCount, next: player.nextUp?.title))
             Spacer(minLength: 0)
         }
     }

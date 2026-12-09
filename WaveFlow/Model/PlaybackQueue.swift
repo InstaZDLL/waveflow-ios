@@ -125,6 +125,14 @@ nonisolated struct PlaybackQueue: Sendable {
         return order[(cursor + 1)...].map { songs[$0] }
     }
 
+    /// Combien de morceaux suivent le courant — le compte de [upcoming], sans
+    /// recopier la fin de la file : la suite du lecteur le relit à chaque
+    /// rendu, la feuille de la file seule a besoin des morceaux.
+    var upcomingCount: Int {
+        guard let cursor, order.indices.contains(cursor) else { return 0 }
+        return order.count - cursor - 1
+    }
+
     /// Le morceau qui jouera à la fin naturelle du courant, ou `nil` s'il n'y
     /// en a pas à nommer.
     ///

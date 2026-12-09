@@ -41,6 +41,7 @@ final class PlaybackController {
     var currentPosition: Int? { playbackQueue.currentPosition }
     var nextUp: Song? { playbackQueue.nextUp }
     var upcoming: [Song] { playbackQueue.upcoming }
+    var upcomingCount: Int { playbackQueue.upcomingCount }
     var previousInOrder: [Song] { playbackQueue.previousInOrder }
 
     /// Avancement dans le morceau, entre 0 et 1 (0 si la durée est inconnue).
