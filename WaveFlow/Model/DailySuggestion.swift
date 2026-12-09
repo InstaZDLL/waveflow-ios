@@ -97,7 +97,14 @@ nonisolated enum DailySuggestion {
     /// S4 : les places d'un même artiste dans la courte liste.
     static let perArtist = 2
 
-    /// S4 : les candidats retenus avant la courte liste (`POOL_LIMIT` du bureau).
+    /// S4 : les candidats retenus avant la courte liste (`POOL_LIMIT` du bureau),
+    /// pour « Oubliée » et « Jamais écoutée » seulement.
+    ///
+    /// « Dans l'esprit » n'a pas de coupe (S17), comme `dansLEsprit` d'Android :
+    /// le bureau ne coupe les siens que pour borner sa requête. La couper ici
+    /// changerait le tirage — 400 morceaux classés par identifiant peuvent
+    /// venir tous d'un même artiste, et la courte liste, à deux par artiste,
+    /// n'en garderait que deux.
     static let pool = 400
 
     /// S17 : les entrées de l'historique que la suggestion parcourt, au plus.
