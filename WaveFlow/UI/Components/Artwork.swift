@@ -22,21 +22,28 @@ struct Artwork: View {
     var cornerRadius: CGFloat = SonicRadius.thumbnail
 
     var body: some View {
-        Group {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        // En route ou illisible : le repli reste.
-                        FallbackArtwork(seed: seed)
+        // Le cadre d'abord, l'image ensuite : `Color.clear` prend exactement
+        // la place proposée, et l'image remplie se pose dessus. Rogner
+        // l'image elle-même ne suffit pas — `scaledToFill` lui donne la
+        // taille de l'image remplie, plus grande que le cadre dès qu'elle
+        // n'est pas carrée, et une pochette paysage débordait de sa tuile
+        // jusque sur la voisine (page `images` de la galerie).
+        Color.clear
+            .overlay {
+                if let url {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            // En route ou illisible : le repli reste.
+                            FallbackArtwork(seed: seed)
+                        }
                     }
+                } else {
+                    FallbackArtwork(seed: seed)
                 }
-            } else {
-                FallbackArtwork(seed: seed)
             }
-        }
-        .clipShape(.rect(cornerRadius: cornerRadius))
+            .clipShape(.rect(cornerRadius: cornerRadius))
         .accessibilityHidden(true)
     }
 }

@@ -9,7 +9,7 @@ import SwiftUI
 ///
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery controls
 ///
-/// La page (`palette`, `type`, `controls`, `rows`, `tiles`, `form`) tient sur un
+/// La page (`palette`, `type`, `controls`, `rows`, `tiles`, `images`, `form`) tient sur un
 /// écran d'iPhone, pour qu'une capture la montre entière ; sans page, tout
 /// défile. La page `controls` n'est pas figée pour autant : sa position
 /// avance comme celle du lecteur, et deux captures n'y montrent pas le même
@@ -20,7 +20,7 @@ import SwiftUI
 struct SonicGallery: View {
 
     enum Page: String, CaseIterable {
-        case palette, type, controls, rows, tiles, form
+        case palette, type, controls, rows, tiles, images, form
     }
 
     /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
@@ -60,6 +60,7 @@ struct SonicGallery: View {
                     case .controls: ControlsSection()
                     case .rows: RowsSection()
                     case .tiles: TilesSection()
+                    case .images: ImagesSection()
                     case .form: EmptyView()
                     }
                 }
@@ -307,6 +308,85 @@ private struct TilesSection: View {
                     .frame(width: 44, height: 44)
             }
         }
+    }
+}
+
+// MARK: - Images réelles
+
+/// Les pochettes quand l'image existe : le chemin d'`AsyncImage`, que les
+/// pochettes de secours ne montrent jamais. Deux images **non carrées** —
+/// une vraie pochette l'est rarement tout à fait —, pour voir que chaque
+/// composant la rogne à son cadre au lieu de déborder.
+///
+/// Les images sont dessinées au lancement dans le dossier temporaire : aucun
+/// binaire dans le dépôt, et ce qu'elles montrent se lit ici. Leurs bords
+/// sont à l'encre et leur milieu à l'accent : une pochette bien rognée ne
+/// montre que l'accent et le disque, une qui déborde laisse paraître l'encre
+/// hors de son cadre.
+private struct ImagesSection: View {
+
+    @State private var landscape: URL?
+    @State private var portrait: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SonicSpacing.inSection) {
+            SectionTitle("Images réelles · paysage, portrait")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                AlbumTile(title: "Paysage", subtitle: "2:1", artworkURL: landscape, seed: "Paysage")
+                AlbumTile(title: "Portrait", subtitle: "1:2", artworkURL: portrait, seed: "Portrait")
+            }
+            HStack(spacing: 16) {
+                Artwork(url: landscape, seed: "Paysage")
+                    .frame(width: 44, height: 44)
+                Artwork(url: portrait, seed: "Portrait")
+                    .frame(width: 44, height: 44)
+                ArtistPortrait(name: "Paysage", artworkURL: landscape)
+                ArtistPortrait(name: "Portrait", artworkURL: portrait)
+                ArtistPortrait(name: "Paysage", artworkURL: landscape, size: 96)
+            }
+        }
+        .task {
+            landscape = SampleCover.write(.landscape)
+            portrait = SampleCover.write(.portrait)
+        }
+    }
+}
+
+/// Une pochette d'essai, dessinée par `ImageRenderer` puis écrite en PNG.
+private enum SampleCover {
+
+    enum Shape: String {
+        case landscape, portrait
+    }
+
+    /// L'image écrite, ou `nil` si le rendu ou l'écriture échoue — la
+    /// pochette de secours reste alors, comme pour une vraie pochette
+    /// illisible.
+    static func write(_ shape: Shape) -> URL? {
+        let wide = shape == .landscape
+        let renderer = ImageRenderer(content: cover(wide: wide))
+        renderer.scale = 2
+        guard let data = renderer.uiImage?.pngData() else { return nil }
+        let url = URL.temporaryDirectory.appending(path: "sonic-gallery-\(shape.rawValue).png")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// Le grand côté en trois bandes : encre, accent, encre — dans les
+    /// proportions qu'un rognage au centre retire tout juste.
+    private static func cover(wide: Bool) -> some View {
+        let edge = wide ? CGSize(width: 60, height: 120) : CGSize(width: 120, height: 60)
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        return layout {
+            Color.sonicInk.frame(width: edge.width, height: edge.height)
+            Color.sonicAccent.frame(width: 120, height: 120)
+            Color.sonicInk.frame(width: edge.width, height: edge.height)
+        }
+        .overlay { Circle().fill(Color.sonicOnAccent).frame(width: 48, height: 48) }
     }
 }
 #endif
