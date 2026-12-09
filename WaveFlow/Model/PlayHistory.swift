@@ -1,0 +1,182 @@
+import Foundation
+
+/// Ce qu'un morceau a laissé derrière lui : quand on l'a écouté, combien de
+/// fois.
+///
+/// Une entrée par morceau et non un journal d'événements, comme la table
+/// `play_history` d'Android : les deux questions qu'on pose à l'historique —
+/// qu'ai-je écouté récemment, qu'est-ce que j'écoute le plus — ne demandent
+/// qu'un compte et une date, et un journal grandirait sans fin. L'historique
+/// reste ainsi borné par le nombre de morceaux distincts.
+///
+/// [songID] est l'identifiant de [Song] : le chemin relatif à `Documents`.
+/// Contrairement à Android, qui préfixe `local:` ou `remote:` pour noter les
+/// deux sources dans la même table, l'historique ne connaît que l'appareil :
+/// le serveur est une source séparée (RFC-003), et ses écoutes iront dans un
+/// historique à lui.
+nonisolated struct PlayHistoryEntry: Hashable, Sendable {
+
+    let songID: String
+
+    let lastPlayedAt: Date
+
+    /// Une écoute au moins : une entrée n'existe qu'à partir de la première.
+    let playCount: Int
+}
+
+/// Ce qui fait d'un morceau lancé un morceau *écouté*.
+///
+/// Portage du `ListeningCounter` d'Android : **vingt secondes du morceau
+/// parcourues en lecture**, en une fois ou en plusieurs, sauts exclus. Assez
+/// pour distinguer une écoute d'un survol, assez peu pour qu'un morceau court
+/// compte quand même. Un morceau sauté avant n'entre pas dans l'historique.
+///
+/// Le compte se fait sur la **position** du lecteur, pas sur l'horloge : la
+/// pause, un tampon qui se remplit ou un morceau seulement chargé ne la font
+/// pas avancer, et rien n'est compté. « Vingt secondes » est donc du temps du
+/// morceau : à ×2, elles s'entendent en dix.
+///
+/// Une valeur sans minuterie, que le lecteur nourrit de ses positions : c'est
+/// ce qui la rend vérifiable sans simulateur. Android doit réveiller son
+/// compteur à l'échéance ; ici, l'observateur périodique d'`AVPlayer` livre
+/// déjà la position toutes les demi-secondes.
+///
+/// Usage, depuis `PlaybackController` :
+/// - à chaque morceau chargé — y compris le même relancé depuis le début par
+///   « répéter le morceau » ou par « précédent », qui est une autre écoute —
+///   appeler [start(songID:at:)] ;
+/// - à chaque position livrée par l'observateur périodique, appeler
+///   [observe(position:)] ; quand il rend un identifiant, l'écoute est acquise
+///   et c'est le moment de l'enregistrer (`PlayHistoryStore.record(songID:)`).
+///   Il ne le rend qu'une fois par morceau chargé.
+nonisolated struct ListeningTally: Sendable {
+
+    /// Le temps du morceau à parcourir pour qu'il compte comme écouté.
+    ///
+    /// La même valeur qu'Android (`DELAI_ECOUTE_MS`), pour que les deux
+    /// historiques disent la même chose d'une même écoute.
+    static let threshold: TimeInterval = 20
+
+    /// La plus grande avance entre deux positions qui compte comme de la
+    /// lecture. Au-delà, c'est un saut.
+    ///
+    /// Android est prévenu de chaque saut par Media3. Ici, l'observateur
+    /// périodique est aussi appelé quand le temps saute : une avance d'un
+    /// coup trop grande pour être de la lecture n'en est pas. Les positions
+    /// arrivent toutes les 0,5 s, soit 1 s de morceau à ×2 ; trois secondes
+    /// laissent de la marge à un fil principal un peu en retard, et un saut en
+    /// avant plus court que cela est négligeable devant le seuil.
+    ///
+    /// Le revers, non éprouvé : un fil principal bloqué plus de trois secondes
+    /// en pleine lecture perd ce tronçon. L'erreur va dans le sens prudent —
+    /// une écoute comptée un peu tard, jamais une écoute inventée.
+    static let maximumAdvance: TimeInterval = 3
+
+    /// Le morceau en cours, `nil` avant le premier.
+    private(set) var songID: String?
+
+    private var counted = false
+
+    /// Ce qui a été parcouru du morceau, sauts exclus.
+    private var covered: TimeInterval = 0
+
+    /// La dernière position observée, d'où se mesure l'avance suivante.
+    private var lastPosition: TimeInterval = 0
+
+    init() {}
+
+    /// Un morceau commence, ou recommence : le compte repart de zéro.
+    mutating func start(songID: String?, at position: TimeInterval = 0) {
+        self.songID = songID
+        counted = false
+        covered = 0
+        lastPosition = position
+    }
+
+    /// Note la position du lecteur.
+    ///
+    /// - Returns: l'identifiant du morceau quand cette position fait franchir
+    ///   le seuil, `nil` sinon — et ensuite, jusqu'au prochain [start].
+    mutating func observe(position: TimeInterval) -> String? {
+        let advance = position - lastPosition
+        lastPosition = position
+
+        // Un retour en arrière ne retire rien de ce qui a été écouté, un saut
+        // en avant n'ajoute rien : seule une avance plausible compte.
+        guard advance > 0, advance <= Self.maximumAdvance else { return nil }
+        covered += advance
+
+        guard let songID, !counted, covered >= Self.threshold else { return nil }
+        counted = true
+        return songID
+    }
+}
+
+/// La reprise : la dernière écoute réelle encore dans la bibliothèque, et son
+/// album pour la relancer dedans.
+nonisolated struct Resume: Hashable, Sendable {
+
+    let song: Song
+
+    /// `nil` seulement si l'album manque à la bibliothèque, ce que le
+    /// regroupement ne produit pas : chaque morceau y a le sien.
+    let album: Album?
+}
+
+nonisolated extension Library {
+
+    /// « Reprendre » : le plus récent morceau de l'historique encore présent.
+    ///
+    /// Un fichier effacé depuis ne se relance pas : on passe au suivant plutôt
+    /// que de montrer une carte qui ne mènerait nulle part.
+    ///
+    /// - Parameter history: le plus récent d'abord, comme le rend le dépôt.
+    func resume(from history: [PlayHistoryEntry]) -> Resume? {
+        for entry in history {
+            if let song = songsByID[entry.songID] {
+                return Resume(song: song, album: album(song.albumId))
+            }
+        }
+        return nil
+    }
+
+    /// Les écoutes que « Écoutés récemment » parcourt, au plus : le
+    /// `HISTORIQUE` d'Android, reprise comprise.
+    static let recentPlays = 21
+
+    /// « Écoutés récemment » : les albums de l'historique, dans l'ordre où on
+    /// les a écoutés, chacun une fois.
+    ///
+    /// - Parameter excluded: l'album de la reprise quand sa carte est à
+    ///   l'écran : il y est déjà, la rangée ne le répète pas. Quand le lecteur
+    ///   tient un morceau, la carte montre celui-ci et non la reprise : l'album
+    ///   de la reprise revient alors dans la rangée — d'où un paramètre plutôt
+    ///   qu'une exclusion systématique, comme le `listenedAlbums` d'Android.
+    ///
+    /// L'exclusion se fait avant la borne, et non après comme sur Android : la
+    /// rangée garde ainsi ses [limit] albums au lieu d'en perdre un.
+    ///
+    /// Seules les [recentPlays] dernières écoutes comptent, comme sur Android
+    /// (`HISTORIQUE`) : la rangée dit ce qu'on écoute en ce moment. Sans cette
+    /// borne, quelqu'un qui enchaîne un même album remonterait l'historique
+    /// jusqu'à des albums écoutés il y a des mois pour remplir la rangée.
+    func recentlyPlayedAlbums(
+        from history: [PlayHistoryEntry],
+        excluding excluded: Album.ID? = nil,
+        limit: Int = 10,
+    ) -> [Album] {
+        var seen: Set<Album.ID> = []
+        var albums: [Album] = []
+
+        for entry in history.prefix(Self.recentPlays) {
+            guard albums.count < limit else { break }
+            guard let song = songsByID[entry.songID],
+                  song.albumId != excluded,
+                  seen.insert(song.albumId).inserted,
+                  let album = album(song.albumId)
+            else { continue }
+            albums.append(album)
+        }
+        return albums
+    }
+}
