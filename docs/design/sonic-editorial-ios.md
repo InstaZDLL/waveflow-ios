@@ -211,13 +211,24 @@ xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -So
 
 `--terminate-running-process` relance l'app si elle tourne déjà : sans lui,
 le nouvel argument n'est pas lu. Pages : `palette`, `type`, `controls`,
-`rows`, `tiles` (sans page, tout défile) ; sur `controls`, la position du
+`rows`, `tiles`, `images` (des pochettes réelles non carrées, dessinées au
+lancement), `form` (seule : un `Form` défile lui-même) ; sans page, toutes
+les autres défilent ; sur `controls`, la position du
 sillage avance comme dans le lecteur. L'apparence, la taille de texte et « Réduire les animations » se
 règlent sur le simulateur, comme un utilisateur le ferait :
 
 ```bash
 xcrun simctl ui <udid> appearance dark
 xcrun simctl ui <udid> content_size accessibility-extra-large
+```
+
+`simctl ui` ne connaît pas « Réduire les animations » : on écrit le réglage,
+puis on prévient le système, et l'app ouverte le reçoit sans relancement —
+ce qui montre aussi qu'un composant suit la bascule en cours d'affichage :
+
+```bash
+xcrun simctl spawn <udid> defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.status
 ```
 
 ## 9. Étapes
