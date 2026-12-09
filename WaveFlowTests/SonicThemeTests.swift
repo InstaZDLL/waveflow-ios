@@ -21,15 +21,21 @@ struct SonicThemeTests {
     func assetCatalogAccentMatchesTheTokens(style: UIUserInterfaceStyle) throws {
         let accent = try #require(UIColor(named: "AccentColor", in: .main, compatibleWith: nil))
         let resolved = accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-        let expected = SonicPalette.of(dark: style == .dark).accent.hex
-        #expect(hex(resolved) == expected, "\(style == .dark ? "sombre" : "clair")")
+        let expected = SonicPalette.of(dark: style == .dark).accent
+        let measured = try #require(rgba(resolved))
+        let appearance = style == .dark ? "sombre" : "clair"
+        #expect(measured.hex == expected.hex, "\(appearance)")
+        // L'opacité aussi : un accent du catalogue à moitié transparent
+        // aurait la bonne teinte et ne serait plus le jeton.
+        #expect(abs(measured.alpha - expected.alpha) < 0.5 / 255, "\(appearance)")
     }
 
-    /// Une couleur en `0xRRGGBB`, ses composantes sRGB arrondies à l'octet.
-    private func hex(_ color: UIColor) -> UInt32? {
+    /// Une couleur en `0xRRGGBB`, ses composantes sRGB arrondies à l'octet,
+    /// et son opacité.
+    private func rgba(_ color: UIColor) -> (hex: UInt32, alpha: Double)? {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
         func byte(_ value: CGFloat) -> UInt32 { UInt32((value * 255).rounded()) }
-        return byte(red) << 16 | byte(green) << 8 | byte(blue)
+        return (byte(red) << 16 | byte(green) << 8 | byte(blue), Double(alpha))
     }
 }

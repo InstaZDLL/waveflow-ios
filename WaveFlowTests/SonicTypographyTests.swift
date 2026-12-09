@@ -70,6 +70,9 @@ struct SonicTypographyTests {
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.hasPrefix(copyright))
         #expect(text.contains("SIL OPEN FONT LICENSE Version 1.1"))
+        // Le texte entier, pas son seul titre : sa dernière clause y est.
+        #expect(text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .hasSuffix("OTHER DEALINGS IN THE FONT SOFTWARE."))
     }
 
     /// La spec veut des chiffres tabulaires pour les durées et compteurs, et
