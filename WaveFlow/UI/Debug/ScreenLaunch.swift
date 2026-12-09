@@ -83,7 +83,7 @@ private struct ScreenLaunchModifier: ViewModifier {
             }
         case "playlist":
             category = .playlists
-            guard !playlists.isLoading, let first = library.songs.first else { return }
+            guard !playlists.isLoading else { return }
             // La création ne prend qu'un titre : la playlist se complète aux
             // passages suivants, jusqu'à quatre titres — ou moins, si la
             // bibliothèque n'en a pas autant.
@@ -91,7 +91,7 @@ private struct ScreenLaunchModifier: ViewModifier {
             guard let playlist = playlists.playlists.first(where: { $0.name == target.value }) else {
                 // La création est asynchrone : un passage qui la devance ne
                 // doit pas en lancer une seconde.
-                if !createdPlaylist {
+                if !createdPlaylist, let first = library.songs.first {
                     playlists.create(name: target.value, containing: first.id)
                     createdPlaylist = true
                 }
