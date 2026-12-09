@@ -106,7 +106,9 @@ Les valeurs et les contrastes sont ceux de la spec. Sur iOS :
   d'écrire `.foregroundStyle(.secondary)` ; Sonic lui donne sa valeur. Pas à
   la racine : les boutons natifs des barres lisent aussi ce style, et
   passaient de l'accent à l'encre. `sonicTheme()`, à la racine, ne pose que
-  la teinte.
+  la teinte. Même mécanisme dans un `Form` : ses boutons perdaient l'accent,
+  et le bouton destructif son rouge. Un écran en `Form` pose donc
+  `sonicFormPage()` — la toile, sans les encres.
 - **La toile sous les listes** : `sonicPage()` cache le fond des vues qui
   défilent, mais une `List` en `.plain` peint encore chaque ligne du fond du
   système ; `listRowBackground` ne se transmet pas depuis la liste, d'où
@@ -150,10 +152,12 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
   (`.sonicShape` rend `nil`) ; l'anneau d'attente du bouton de lecture ne
   tourne plus, il bat en fondu.
 - **Réduire la transparence** (`accessibilityReduceTransparency`) : le verre
-  natif s'en charge seul. Le contenu de Sonic n'a aucun matériau ; ses deux
-  voiles — la piste du sillage (encre à 14 %) et le halo de sa tête — y
-  deviennent opaques (la piste, composée sur la toile) ou disparaissent (le
-  halo).
+  natif s'en charge seul. Le contenu de Sonic n'a aucun matériau ; ses
+  voiles — les pistes des deux sillages (encre à 14 %), celle de l'anneau
+  d'attente (accent à 18 %) et le halo de la tête du sillage — y deviennent
+  opaques (les pistes, composées sur la toile) ou disparaissent (le halo).
+  Le filet (`hairline`, 8 %) reste tel quel : un trait d'un point posé sur la
+  toile opaque, où rien ne passe derrière lui.
 - **VoiceOver** :
   - le sillage est **un élément ajustable** : « Position dans le morceau »,
     sa valeur en toutes lettres (« 1 minute 23 secondes sur 4 minutes
@@ -186,7 +190,7 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | Fichier | Contenu |
 | --- | --- |
 | `UI/Sonic/SonicPalette.swift` | jetons, contraste WCAG, rayons, espace, mouvement, teinte de repli (Foundation, harnais Linux) |
-| `UI/Sonic/SonicTheme.swift` | `Color.sonic…`, `Animation.sonic…`, `sonicTheme()`, `sonicPage()`, `sonicRow()`, `sonicProminentButton()` |
+| `UI/Sonic/SonicTheme.swift` | `Color.sonic…`, `Animation.sonic…`, `sonicTheme()`, `sonicPage()`, `sonicFormPage()`, `sonicRow()`, `sonicProminentButton()` |
 | `UI/Sonic/SonicTypography.swift` | rôles de texte, `sonicFont(_:)` |
 | `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark` |
 | `UI/Debug/SonicGallery.swift` | la galerie (Debug seulement) |

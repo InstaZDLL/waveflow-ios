@@ -23,7 +23,7 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
                     .font(.body)
-                    .foregroundStyle(isCurrent ? Color.sonicAccent : .primary)
+                    .foregroundStyle(isCurrent ? AnyShapeStyle(Color.sonicAccent) : AnyShapeStyle(.primary))
                     .lineLimit(1)
                 Text(song.displayArtist)
                     .font(.subheadline)
@@ -43,6 +43,8 @@ struct SongRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    // « 4:05 » se lit comme une heure.
+                    .accessibilityLabel(spokenDuration(song.duration))
             }
         }
         .contentShape(.rect)

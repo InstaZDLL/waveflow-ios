@@ -6,8 +6,9 @@ import SwiftUI
 ///
 /// Dessinée à 40 pt de haut, elle répond sur toute la cible minimale (44 pt).
 ///
-/// - Parameter isSelected: l'état d'une **bascule** ; `nil` pour un simple
-///   bouton, qui n'annonce alors aucun état à VoiceOver.
+/// - Parameter isSelected: l'état d'une **bascule**, annoncé comme celui de
+///   `ToggleIcon` (« Activé » / « Désactivé ») ; `nil` pour un simple bouton,
+///   qui n'annonce alors aucun état à VoiceOver.
 struct SonicPill: View {
 
     let title: String
@@ -25,7 +26,8 @@ struct SonicPill: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityAddTraits(isSelected == true ? .isSelected : [])
+        .accessibilityAddTraits(isSelected == nil ? [] : .isToggle)
+        .accessibilityValue(isSelected.map { $0 ? "Activé" : "Désactivé" } ?? "")
     }
 }
 

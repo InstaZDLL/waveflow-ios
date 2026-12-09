@@ -53,11 +53,17 @@ struct PlayButton: View {
 private struct BufferingRing: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var turning = false
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.sonicAccent.opacity(0.18), lineWidth: 2)
+            // La piste pâle, opaque sous « Réduire la transparence » :
+            // composée sur la toile.
+            Circle().stroke(
+                reduceTransparency ? Color.sonicVeil(.accent, opacity: 0.18) : Color.sonicAccent.opacity(0.18),
+                lineWidth: 2,
+            )
             Circle()
                 .trim(from: 0, to: reduceMotion ? 1 : 0.28)
                 .stroke(Color.sonicAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round))

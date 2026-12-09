@@ -78,6 +78,8 @@ struct TrackRow<MenuItems: View>: View {
                 Text(formatDuration(duration))
                     .sonicFont(.smallMeta)
                     .foregroundStyle(Color.sonicInk3)
+                    // « 4:05 » se lit comme une heure.
+                    .accessibilityLabel(spokenDuration(duration))
             }
         }
     }

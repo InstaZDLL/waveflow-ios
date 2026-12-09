@@ -56,7 +56,9 @@ struct Sillage: View {
                 opaqueTrack: reduceTransparency,
             )
             .animation(.sonicTone, value: isPlaying)
-            .animation(.sonicTone, value: scrub == nil)
+            // La tête et le halo grossissent sous le doigt : une forme, qui
+            // saute à sa taille sous « Réduire les animations ».
+            .animation(.sonicShape(reduceMotion: reduceMotion), value: scrub == nil)
             .frame(height: SonicSpacing.minTarget)
             .contentShape(.rect)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lineWidth = $0 }
@@ -212,7 +214,14 @@ struct CompactSillage: View {
 
     let progress: Double
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     var body: some View {
+        // Sous « Réduire la transparence », la piste est opaque, composée sur
+        // la toile, comme celle du grand sillage.
+        let trackInk = reduceTransparency
+            ? Color.sonicVeil(.ink, opacity: SillageLine.trackAlpha)
+            : Color.sonicInk.opacity(SillageLine.trackAlpha)
         Canvas { context, size in
             let y = size.height / 2
             let x = min(max(progress, 0), 1) * size.width
@@ -220,7 +229,7 @@ struct CompactSillage: View {
             var track = Path()
             track.move(to: CGPoint(x: 0, y: y))
             track.addLine(to: CGPoint(x: size.width, y: y))
-            context.stroke(track, with: .color(.sonicInk.opacity(SillageLine.trackAlpha)), style: stroke)
+            context.stroke(track, with: .color(trackInk), style: stroke)
             var played = Path()
             played.move(to: CGPoint(x: 0, y: y))
             played.addLine(to: CGPoint(x: x, y: y))
