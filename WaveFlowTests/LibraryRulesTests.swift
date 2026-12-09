@@ -212,7 +212,8 @@ struct LibraryRulesTests {
 
         _ = memo.sorted([3, 1, 2], by: .artist, using: sort)
 
-        #expect(memo.sorted([5, 4], by: .artist, using: sort) == [4, 5])
+        // Même taille, contenu différent : c'est le contenu qui compte.
+        #expect(memo.sorted([3, 0, 2], by: .artist, using: sort) == [0, 2, 3])
     }
 
     @Test func summarisesAnArtist() {
