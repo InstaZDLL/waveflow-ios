@@ -67,6 +67,7 @@ let package = Package(
                 "SonicTypographyTests.swift",
                 "SonicThemeTests.swift",
                 "ArtworkAccentTests.swift",
+                "PlaybackStatusTests.swift",
             ],
             swiftSettings: settings,
         ),

@@ -19,6 +19,8 @@ final class PlaybackController {
 
     // MARK: - État observable
 
+    /// Le morceau joue, ou se charge pour jouer ([showsPlaying(_:)]) — ce que
+    /// l'interface montre, et ce que le bouton de lecture met en pause.
     private(set) var isPlaying = false
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
@@ -110,7 +112,9 @@ final class PlaybackController {
 
     func togglePlayPause() {
         guard currentSong != nil else { return }
-        if player.timeControlStatus == .playing {
+        // Même règle que l'affichage : un appui pendant un chargement met en
+        // pause, au lieu de redemander une lecture déjà demandée.
+        if Self.showsPlaying(player.timeControlStatus) {
             player.pause()
         } else {
             activateSession()
@@ -196,6 +200,20 @@ final class PlaybackController {
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
+    /// Le morceau joue, ou se charge parce qu'on a demandé qu'il joue.
+    ///
+    /// Au changement de morceau, `AVPlayer` passe de `.playing` à
+    /// `.waitingToPlayAtSpecifiedRate` le temps de charger le suivant, puis
+    /// revient à `.playing`. Lire seulement `.playing` montrait tout l'état
+    /// « pause » entre les deux : la pochette qui recule, « En pause »,
+    /// le disque sur « Lecture ». L'attente n'existe que si une lecture a été
+    /// demandée (le taux voulu n'est pas nul) : c'est l'intention, comme le
+    /// `playingOrStarting` d'Android, et ce que dit déjà le taux transmis à
+    /// `MPNowPlayingInfoCenter`.
+    nonisolated static func showsPlaying(_ status: AVPlayer.TimeControlStatus) -> Bool {
+        status != .paused
+    }
+
     private func observePlayer() {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
@@ -205,7 +223,7 @@ final class PlaybackController {
         }
 
         statusObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
-            let playing = player.timeControlStatus == .playing
+            let playing = Self.showsPlaying(player.timeControlStatus)
             Task { @MainActor [weak self] in
                 self?.isPlaying = playing
                 self?.updateNowPlayingPlaybackState()
