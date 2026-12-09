@@ -64,6 +64,7 @@ let package = Package(
                 "AuthClientTests.swift",
                 "StubServer.swift",
                 "ServerConnectionTests.swift",
+                "SonicTypographyTests.swift",
             ],
             swiftSettings: settings,
         ),
