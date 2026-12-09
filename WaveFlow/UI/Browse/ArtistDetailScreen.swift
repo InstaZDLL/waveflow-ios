@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Détail d'un artiste : en-tête et tous ses morceaux.
+/// La page d'un artiste, dans la grammaire de celle d'un album : son disque,
+/// son nom, tous ses titres, chacun avec son album.
 struct ArtistDetailScreen: View {
 
     let artistId: String
@@ -11,42 +12,35 @@ struct ArtistDetailScreen: View {
     /// Morceau dont la feuille « ajouter à une playlist » est ouverte.
     @State private var songToAdd: Song?
 
-    private var artist: Artist? { store.library.artist(artistId) }
-    private var songs: [Song] { store.library.songsOfArtist(artistId) }
-
     var body: some View {
         Group {
-            if let artist {
-                List {
-                    Section {
-                        ForEach(songs) { song in
-                            Button {
-                                player.play(song, in: songs)
-                            } label: {
-                                SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
-                            }
-                            .buttonStyle(.plain)
-                            .addToPlaylistMenu(for: song, selection: $songToAdd)
-                            .sonicRow()
+            if let artist = store.library.artist(artistId) {
+                let songs = store.library.songsOfArtist(artistId)
+                CollectionPage(
+                    kind: .artist,
+                    title: artist.name,
+                    artworkURL: artist.artworkURL,
+                    seed: artist.name,
+                    songs: songs,
+                ) { gutter in
+                    ForEach(songs) { song in
+                        LibraryTrackRow(
+                            song: song,
+                            // Le crédit complet et l'album, comme Android : un
+                            // featuring se lit ici, que le nom de la page tait.
+                            subtitle: "\(song.displayArtist) · \(song.displayAlbum)",
+                            play: { player.play(song, in: songs) },
+                        ) {
+                            SongActions(song: song, songToAdd: $songToAdd, showsArtist: false)
                         }
-                    } header: {
-                        DetailHeader(
-                            artworkURL: artist.artworkURL,
-                            title: artist.name,
-                            subtitle: "\(albumCountLabel(artist.albumCount)) · \(trackCountLabel(artist.trackCount))",
-                            songs: songs,
-                        )
-                        .textCase(nil)
+                        .sonicListRow(gutter: gutter)
                     }
                 }
-                .listStyle(.plain)
             } else {
-                ContentUnavailableView("Artiste introuvable", systemImage: "person.slash")
+                CollectionUnavailable.forLibrary(store, missing: "Artiste introuvable")
+                    .navigationTitle("Artiste")
             }
         }
-        .sonicPage()
-        .navigationTitle(artist?.name ?? "Artiste")
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $songToAdd) { AddToPlaylistSheet(song: $0) }
     }
 }

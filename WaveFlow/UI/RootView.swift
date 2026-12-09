@@ -47,7 +47,7 @@ struct RootView: View {
     @Environment(PlaybackController.self) private var player
     @Environment(PlaylistStore.self) private var playlistStore
 
-    @State private var selectedTab = Tabs.songs
+    @State private var selectedTab = RootTab.library
 
     /// La source affichée. Ancrée ici : les deux catalogues ne se mêlent pas,
     /// et changer de source change tout l'écran, pas une liste.
@@ -55,18 +55,25 @@ struct RootView: View {
 
     // Les piles de navigation vivent ici, pas dans les écrans : poser
     // l'accessoire au premier morceau lancé change l'identité du `TabView` et
-    // jetterait l'état des vues filles — on se retrouverait ramené à la grille
-    // d'albums en appuyant sur « Lecture » depuis un album.
-    @State private var albumsPath = NavigationPath()
-    @State private var artistsPath = NavigationPath()
+    // jetterait l'état des vues filles — on se retrouverait ramené à la
+    // bibliothèque en appuyant sur « Lire » depuis un album.
+    @State private var libraryPath = NavigationPath()
     @State private var searchPath = NavigationPath()
-    @State private var playlistsPath = NavigationPath()
+
+    // La pastille ouverte de la bibliothèque et ses tris, ici pour la même
+    // raison : sans quoi le premier morceau lancé depuis « Titres » ramènerait
+    // aux albums, dans l'ordre par défaut.
+    @State private var libraryCategory = LibraryCategory.albums
+    @State private var librarySorts = LibrarySortChoices()
 
     @State private var showPlayer = false
     @State private var importing = false
     @State private var importReport: String?
 
-    private enum Tabs { case songs, albums, artists, playlists, search }
+    /// Les onglets, comme Android : la bibliothèque, à pastilles, et la
+    /// recherche. L'accueil viendra en tête — un cas de plus ici, et son `Tab`
+    /// en premier dans [tabs].
+    private enum RootTab { case library, search }
 
     var body: some View {
         Group {
@@ -141,6 +148,13 @@ struct RootView: View {
         } message: {
             Text(playlistStore.writeFailure?.message ?? "")
         }
+        #if DEBUG
+        .screenLaunch(
+            tab: { if $0 { selectedTab = .search } },
+            category: $libraryCategory,
+            path: $libraryPath,
+        )
+        #endif
         // Les deux observations démarrent ici, une fois : les écrans lisent les
         // stores, ils n'ouvrent jamais leur propre flux.
         .task {
@@ -155,22 +169,13 @@ struct RootView: View {
     /// réinitialiserait sinon au premier morceau lancé.
     private var tabs: some View {
         TabView(selection: $selectedTab) {
-            Tab("Titres", systemImage: "music.note", value: Tabs.songs) {
-                LibraryScreen()
+            Tab("Bibliothèque", systemImage: "square.stack", value: RootTab.library) {
+                LibraryScreen(path: $libraryPath, category: $libraryCategory, sortChoices: $librarySorts)
             }
-            Tab("Albums", systemImage: "square.stack", value: Tabs.albums) {
-                AlbumsScreen(path: $albumsPath)
-            }
-            Tab("Artistes", systemImage: "music.microphone", value: Tabs.artists) {
-                ArtistsScreen(path: $artistsPath)
-            }
-            Tab("Playlists", systemImage: "music.note.list", value: Tabs.playlists) {
-                PlaylistsScreen(path: $playlistsPath)
-            }
-            // `role: .search` plutôt qu'un quatrième onglet ordinaire : iOS 26
-            // le détache des autres et le laisse se réduire en champ quand la
+            // `role: .search` plutôt qu'un onglet ordinaire : iOS 26 le
+            // détache des autres et le laisse se réduire en champ quand la
             // barre se minimise au défilement.
-            Tab("Recherche", systemImage: "magnifyingglass", value: Tabs.search, role: .search) {
+            Tab("Recherche", systemImage: "magnifyingglass", value: RootTab.search, role: .search) {
                 SearchScreen(path: $searchPath)
             }
         }
