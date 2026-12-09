@@ -177,7 +177,8 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   SwiftData des playlists (`LocalDatabase`, fichier `Playlists.store` — ne pas le renommer, ce
   serait perdre les playlists des installations existantes) et suit donc sa dégradation par
   paliers. Une écoute, c'est 20 s du morceau parcourues en lecture, sauts exclus
-  (`ListeningTally`, le seuil d'Android). La **suggestion du jour** est l'algorithme d'Android
+  (`ListeningTally`, le seuil d'Android) : le lecteur lui signale chaque `seek` par
+  `seeked(to:)`, sans quoi une suite de petits sauts en avant compterait une écoute. La **suggestion du jour** est l'algorithme d'Android
   (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
   règles S1–S26 de `../waveflow-android/docs/suggestion-du-jour.md`, sans la source serveur.
 - *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les

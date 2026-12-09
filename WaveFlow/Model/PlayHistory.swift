@@ -45,6 +45,8 @@ nonisolated struct PlayHistoryEntry: Hashable, Sendable {
 /// - à chaque morceau chargé — y compris le même relancé depuis le début par
 ///   « répéter le morceau » ou par « précédent », qui est une autre écoute —
 ///   appeler [start(songID:at:)] ;
+/// - à chaque saut demandé au lecteur (`seek`, depuis l'écran ou la commande
+///   de l'écran verrouillé), appeler [seeked(to:)] avec la position visée ;
 /// - à chaque position livrée par l'observateur périodique, appeler
 ///   [observe(position:)] ; quand il rend un identifiant, l'écoute est acquise
 ///   et c'est le moment de l'enregistrer (`PlayHistoryStore.record(songID:)`).
@@ -60,9 +62,11 @@ nonisolated struct ListeningTally: Sendable {
     /// La plus grande avance entre deux positions qui compte comme de la
     /// lecture. Au-delà, c'est un saut.
     ///
-    /// Android est prévenu de chaque saut par Media3. Ici, l'observateur
-    /// périodique est aussi appelé quand le temps saute : une avance d'un
-    /// coup trop grande pour être de la lecture n'en est pas. Les positions
+    /// Android est prévenu de chaque saut par Media3, et le lecteur d'ici
+    /// prévient de même par [seeked(to:)]. Ce plafond n'est que le filet de ce
+    /// qu'il ne signalerait pas : l'observateur périodique est aussi appelé
+    /// quand le temps saute, et une avance d'un coup trop grande pour être de
+    /// la lecture n'en est pas. Les positions
     /// arrivent toutes les 0,5 s, soit 1 s de morceau à ×2 ; trois secondes
     /// laissent de la marge à un fil principal un peu en retard, et un saut en
     /// avant plus court que cela est négligeable devant le seuil.
@@ -90,6 +94,18 @@ nonisolated struct ListeningTally: Sendable {
         self.songID = songID
         counted = false
         covered = 0
+        lastPosition = position
+    }
+
+    /// Le lecteur saute à [position] : la mesure repart de là, sans rien
+    /// ajouter à ce qui a été parcouru.
+    ///
+    /// Le pendant de la notification de saut de Media3. Le plafond
+    /// [maximumAdvance] ne suffit pas seul : une suite de petits sauts en
+    /// avant — dix fois deux secondes — passe chacun sous lui et ferait une
+    /// écoute sans rien jouer. Appelée avant que l'observateur périodique ne
+    /// livre la nouvelle position, elle la rend sans avance.
+    mutating func seeked(to position: TimeInterval) {
         lastPosition = position
     }
 

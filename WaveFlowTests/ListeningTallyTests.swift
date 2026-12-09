@@ -52,6 +52,35 @@ struct ListeningTallyTests {
         #expect(tally.observe(position: 80) == "a")
     }
 
+    /// Des sauts en avant trop courts pour le plafond, mais signalés, ne
+    /// s'additionnent pas : dix sauts de deux secondes ne sont pas vingt
+    /// secondes d'écoute.
+    @Test func doesNotCountShortSignalledJumps() {
+        var tally = ListeningTally()
+        tally.start(songID: "a")
+
+        var counted: [String] = []
+        for jump in 1...10 {
+            let position = TimeInterval(jump * 2)
+            tally.seeked(to: position)
+            if let id = tally.observe(position: position) { counted.append(id) }
+        }
+
+        #expect(counted.isEmpty)
+    }
+
+    /// Après un saut signalé, la lecture compte de nouveau, depuis la
+    /// position visée.
+    @Test func countsWhatIsPlayedAfterASignalledJump() {
+        var tally = ListeningTally()
+        tally.start(songID: "a")
+
+        #expect(play(&tally, from: 0.5, to: 10).isEmpty)
+        tally.seeked(to: 60)
+        #expect(play(&tally, from: 60, to: 69.5).isEmpty)
+        #expect(tally.observe(position: 70) == "a")
+    }
+
     /// Revenir en arrière ne retire rien de ce qui a été écouté.
     @Test func keepsWhatWasPlayedAcrossABackwardJump() {
         var tally = ListeningTally()
