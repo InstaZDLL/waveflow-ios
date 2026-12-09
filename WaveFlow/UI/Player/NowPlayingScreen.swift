@@ -46,7 +46,13 @@ struct NowPlayingScreen: View {
         }
         .sonicPage()
         .task(id: player.currentSong?.artworkURL) {
-            dominant = await ArtworkAccent.dominant(for: player.currentSong?.artworkURL)
+            let color = await ArtworkAccent.dominant(for: player.currentSong?.artworkURL)
+            // La tâche d'un morceau quitté est annulée, mais l'extraction
+            // détachée va au bout : sans cette garde, une pochette lente à
+            // lire repeindrait la nappe du morceau suivant. Course non
+            // éprouvée par un test.
+            guard !Task.isCancelled else { return }
+            dominant = color
         }
         .onChange(of: player.currentSong, initial: true) { _, song in
             if let song { lastSong = song }

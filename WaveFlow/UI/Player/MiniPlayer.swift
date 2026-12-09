@@ -12,7 +12,8 @@ import SwiftUI
 ///
 /// Un appui ouvre le lecteur ; un balayage horizontal change de morceau (vers
 /// la gauche le suivant, vers la droite le précédent, que rien d'autre ne
-/// montre ici). Pour VoiceOver, le précédent est une action de l'élément.
+/// montre ici). Pour VoiceOver, le précédent et le suivant sont des actions
+/// de l'élément.
 ///
 /// Quand la barre d'onglets se réduit au défilement, l'accessoire passe dans
 /// la barre (`.inline`) : il n'y garde que la vignette, le titre et le disque.
@@ -93,6 +94,9 @@ struct MiniPlayer: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Barre réduite, il ne reste que la vignette de 36 pt et une ligne :
+            // la cible garde ses 44 pt de haut.
+            .frame(minHeight: SonicSpacing.minTarget)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -102,6 +106,8 @@ struct MiniPlayer: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("Ouvre le lecteur")
         .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
+        // Doublon du bouton voisin, sauf barre réduite, où il disparaît.
+        .accessibilityAction(named: "Morceau suivant") { player.skipNext() }
     }
 
     /// Le balayage horizontal : un geste de SwiftUI posé sur le contenu de
