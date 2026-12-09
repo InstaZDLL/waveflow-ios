@@ -27,6 +27,7 @@ struct ArtistDetailScreen: View {
                             }
                             .buttonStyle(.plain)
                             .addToPlaylistMenu(for: song, selection: $songToAdd)
+                            .sonicRow()
                         }
                     } header: {
                         DetailHeader(
@@ -43,6 +44,7 @@ struct ArtistDetailScreen: View {
                 ContentUnavailableView("Artiste introuvable", systemImage: "person.slash")
             }
         }
+        .sonicPage()
         .navigationTitle(artist?.name ?? "Artiste")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $songToAdd) { AddToPlaylistSheet(song: $0) }

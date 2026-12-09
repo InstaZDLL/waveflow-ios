@@ -1,0 +1,392 @@
+#if DEBUG
+import SwiftUI
+
+/// La galerie des fondations de Sonic Editorial : jetons, rôles de texte et
+/// composants, vus seuls, sans toucher aux écrans.
+///
+/// **Debug uniquement**, et inaccessible depuis l'interface : elle ne s'ouvre
+/// que par un argument de lancement, qu'aucun geste de l'app ne pose.
+///
+///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery controls
+///
+/// La page (`palette`, `type`, `controls`, `rows`, `tiles`, `images`, `form`) tient sur un
+/// écran d'iPhone, pour qu'une capture la montre entière ; sans page, tout
+/// défile. La page `controls` n'est pas figée pour autant : sa position
+/// avance comme celle du lecteur, et deux captures n'y montrent pas le même
+/// instant. Apparence, taille de texte et « Réduire les animations » se
+/// règlent sur le simulateur (`simctl ui`), comme un utilisateur le ferait :
+/// la galerie montre ce que les composants font de ces réglages, sans les
+/// simuler elle-même.
+struct SonicGallery: View {
+
+    enum Page: String, CaseIterable {
+        case palette, type, controls, rows, tiles, images, form
+    }
+
+    /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
+    static var requestedPages: [Page] {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: launchArgument),
+              arguments.indices.contains(index + 1),
+              let page = Page(rawValue: arguments[index + 1])
+        else { return Page.allCases }
+        return [page]
+    }
+
+    static let launchArgument = "-SonicGallery"
+
+    static var isRequested: Bool {
+        ProcessInfo.processInfo.arguments.contains(launchArgument)
+    }
+
+    let pages: [Page]
+
+    var body: some View {
+        if pages == [.form] {
+            // Un `Form` défile lui-même : pas dans la colonne des autres pages.
+            FormSection().sonicTheme()
+        } else {
+            column
+        }
+    }
+
+    private var column: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SonicSpacing.sectionGap) {
+                ForEach(pages.filter { $0 != .form }, id: \.self) { page in
+                    switch page {
+                    case .palette: PaletteSection()
+                    case .type: TypeSection()
+                    case .controls: ControlsSection()
+                    case .rows: RowsSection()
+                    case .tiles: TilesSection()
+                    case .images: ImagesSection()
+                    case .form: EmptyView()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SonicSpacing.gutter)
+            .padding(.vertical, SonicSpacing.gutter)
+        }
+        .sonicPage()
+        .sonicTheme()
+    }
+}
+
+// MARK: - Formulaire
+
+/// Les contrôles natifs d'un `Form` sur une page de Sonic — ceux de l'écran
+/// Serveur : une valeur, un bouton, un bouton désactivé, un bouton
+/// destructif. Ils doivent garder l'accent et le rouge du système.
+private struct FormSection: View {
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Compte") {
+                    LabeledContent("Serveur", value: "music.exemple.com")
+                    LabeledContent("Utilisateur", value: "nayeon")
+                }
+                Section {
+                    Button("Se connecter") {}
+                    Button("Connexion impossible") {}.disabled(true)
+                    Button("Se déconnecter", role: .destructive) {}
+                } footer: {
+                    Text("La connexion s'ouvre dans le navigateur.")
+                }
+            }
+            .sonicFormPage()
+            .navigationTitle("Formulaire")
+        }
+    }
+}
+
+// MARK: - Jetons
+
+private struct PaletteSection: View {
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let tokens: [SonicToken] = [
+        .canvas, .raised, .surface, .floating, .ink, .ink2, .ink3, .accent, .onAccent, .hairline, .atmosphere,
+    ]
+
+    var body: some View {
+        let palette = SonicPalette.of(dark: colorScheme == .dark)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle("Jetons · \(colorScheme == .dark ? "sombre" : "clair")")
+            ForEach(tokens, id: \.self) { token in
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: SonicRadius.thumbnail)
+                        .fill(Color.sonic(token))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: SonicRadius.thumbnail)
+                                .stroke(Color.sonicInk3.opacity(0.4), lineWidth: 0.5)
+                        }
+                        .frame(width: 44, height: 32)
+                    Text(String(describing: token))
+                        .sonicFont(.trackTitle)
+                    Spacer()
+                    Text(String(format: "#%06X", palette[token].hex))
+                        .sonicFont(.smallMeta)
+                        .foregroundStyle(.secondary)
+                    Text(contrast(of: token, in: palette))
+                        .sonicFont(.smallMeta)
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 64, alignment: .trailing)
+                }
+            }
+        }
+    }
+
+    /// Le contraste du jeton sur la page, mesuré avec le code de l'app.
+    private func contrast(of token: SonicToken, in palette: SonicPalette) -> String {
+        let color = palette[token].over(palette.canvas)
+        return String(format: "%.1f:1", SonicRGB.contrast(color, palette.canvas))
+    }
+}
+
+// MARK: - Texte
+
+private struct TypeSection: View {
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Bonsoir.")
+                    .sonicFont(.greeting)
+                WaveMark()
+                Text("12 albums · 148 titres")
+                    .sonicFont(.body)
+                    .foregroundStyle(.tertiary)
+            }
+            Text("Bibliothèque").sonicFont(.screenTitle)
+            Text("Blissful Dreams").sonicFont(.feature)
+            Text("Ajouts récents").sonicFont(.section)
+            Text("Rent a Van — titre de piste").sonicFont(.trackTitle)
+            Text("Titre du mini-lecteur").sonicFont(.compactTitle)
+            Text("Tom Doolie · seconde ligne").sonicFont(.body).foregroundStyle(.secondary)
+            Text("1:07 · 11:11 · 148 titres").sonicFont(.smallMeta).foregroundStyle(.tertiary)
+            Text("En lecture").sonicFont(.label).foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Commandes
+
+private struct ControlsSection: View {
+
+    @State private var playing = true
+    @State private var position: TimeInterval = 83
+    @State private var shuffle = true
+    @State private var repeatOn = false
+    @State private var lyrics = true
+
+    private let duration: TimeInterval = 245
+
+    @ViewBuilder private var pills: some View {
+        PrimaryPill(title: "Lire", systemImage: "play.fill") {}
+        SonicPill(title: "Aléatoire", systemImage: "shuffle") {}
+        SonicPill(title: "Paroles", isSelected: lyrics) { lyrics.toggle() }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            SectionTitle("Le sillage")
+            Sillage(position: position, duration: duration, isPlaying: playing) { position = $0 }
+            Sillage(position: 0, duration: 0, isPlaying: false) { _ in }
+            CompactSillage(progress: position / duration)
+
+            HStack {
+                ToggleIcon(systemImage: "shuffle", label: "Lecture aléatoire", isOn: shuffle) { shuffle.toggle() }
+                Spacer()
+                PlayButton(isPlaying: playing) { playing.toggle() }
+                Spacer()
+                ToggleIcon(systemImage: "repeat", label: "Répétition", isOn: repeatOn) { repeatOn.toggle() }
+            }
+
+            HStack(spacing: 20) {
+                PlayButton(isPlaying: false, isBuffering: true, size: 56) {}
+                PlayButton(isPlaying: true, size: 40) {}
+                Spacer()
+            }
+
+            // En rangée quand elle tient, en colonne aux grandes tailles.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { pills }
+                VStack(alignment: .leading, spacing: 8) { pills }
+            }
+        }
+        // Les tics de position du lecteur, deux par seconde : ce que le
+        // sillage reçoit dans l'app.
+        .task(id: playing) {
+            while playing, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                if playing { position = min(position + 0.5, duration) }
+            }
+        }
+    }
+}
+
+// MARK: - Lignes
+
+private struct RowsSection: View {
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle(title: "Titres") {
+                SonicPill(title: "Tout voir") {}
+            }
+            TrackRow(
+                title: "Rent a Van",
+                subtitle: "Tom Doolie",
+                duration: 201,
+                isCurrent: true,
+                artwork: (nil, "Rent a Van"),
+            )
+            TrackRow(
+                title: "Into You",
+                subtitle: "Tom Doolie",
+                duration: 245,
+                artwork: (nil, "Into You"),
+                action: {},
+            ) {
+                Button("Ajouter à une playlist", systemImage: "text.badge.plus") {}
+                Button("Voir l'album", systemImage: "square.stack") {}
+            }
+            TrackRow(
+                title: "Un titre bien trop long pour tenir sur une seule ligne de la liste",
+                subtitle: "Un crédit d'artiste lui aussi beaucoup trop long, feat. quelqu'un",
+                duration: 3725,
+                artwork: (nil, "long"),
+            )
+            TrackRow(title: "Sans pochette répétée", subtitle: nil, duration: 64)
+
+            HStack(spacing: 16) {
+                ArtistPortrait(name: "Simon & Garfunkel")
+                ArtistPortrait(name: "NAYEON")
+                ArtistPortrait(name: "Artiste inconnu")
+                ArtistPortrait(name: "Lenny Loops", size: 96)
+            }
+            .padding(.top, SonicSpacing.inSection)
+
+            EmptyState(
+                title: "Aucune musique",
+                detail: "Importe des fichiers, ou dépose-les dans Fichiers.",
+            ) {
+                PrimaryPill(title: "Importer des fichiers", systemImage: "square.and.arrow.down") {}
+            }
+        }
+    }
+}
+
+// MARK: - Tuiles
+
+private struct TilesSection: View {
+
+    private let albums = [
+        ("Doughnut", "TWICE"),
+        ("Blissful Dreams", "Lenny Loops, 96 Zeus"),
+        ("Rehab", "Tom Doolie"),
+        ("Mavericks", "Tom Doolie"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SonicSpacing.inSection) {
+            SectionTitle("Pochettes de secours")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                ForEach(albums, id: \.0) { album in
+                    AlbumTile(title: album.0, subtitle: album.1, seed: album.0)
+                }
+            }
+            HStack(spacing: 12) {
+                FallbackArtwork(seed: "Rent a Van")
+                    .frame(width: 96, height: 96)
+                    .clipShape(.rect(cornerRadius: SonicRadius.cover))
+                Artwork(url: nil, seed: "Into You", cornerRadius: SonicRadius.thumbnail)
+                    .frame(width: 44, height: 44)
+            }
+        }
+    }
+}
+
+// MARK: - Images réelles
+
+/// Les pochettes quand l'image existe : le chemin d'`AsyncImage`, que les
+/// pochettes de secours ne montrent jamais. Deux images **non carrées** —
+/// une vraie pochette l'est rarement tout à fait —, pour voir que chaque
+/// composant la rogne à son cadre au lieu de déborder.
+///
+/// Les images sont dessinées au lancement dans le dossier temporaire : aucun
+/// binaire dans le dépôt, et ce qu'elles montrent se lit ici. Leurs bords
+/// sont à l'encre et leur milieu à l'accent : une pochette bien rognée ne
+/// montre que l'accent et le disque, une qui déborde laisse paraître l'encre
+/// hors de son cadre.
+private struct ImagesSection: View {
+
+    @State private var landscape: URL?
+    @State private var portrait: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SonicSpacing.inSection) {
+            SectionTitle("Images réelles · paysage, portrait")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                AlbumTile(title: "Paysage", subtitle: "2:1", artworkURL: landscape, seed: "Paysage")
+                AlbumTile(title: "Portrait", subtitle: "1:2", artworkURL: portrait, seed: "Portrait")
+            }
+            HStack(spacing: 16) {
+                Artwork(url: landscape, seed: "Paysage")
+                    .frame(width: 44, height: 44)
+                Artwork(url: portrait, seed: "Portrait")
+                    .frame(width: 44, height: 44)
+                ArtistPortrait(name: "Paysage", artworkURL: landscape)
+                ArtistPortrait(name: "Portrait", artworkURL: portrait)
+                ArtistPortrait(name: "Paysage", artworkURL: landscape, size: 96)
+            }
+        }
+        .task {
+            landscape = SampleCover.write(.landscape)
+            portrait = SampleCover.write(.portrait)
+        }
+    }
+}
+
+/// Une pochette d'essai, dessinée par `ImageRenderer` puis écrite en PNG.
+private enum SampleCover {
+
+    enum Shape: String {
+        case landscape, portrait
+    }
+
+    /// L'image écrite, ou `nil` si le rendu ou l'écriture échoue — la
+    /// pochette de secours reste alors, comme pour une vraie pochette
+    /// illisible.
+    static func write(_ shape: Shape) -> URL? {
+        let wide = shape == .landscape
+        let renderer = ImageRenderer(content: cover(wide: wide))
+        renderer.scale = 2
+        guard let data = renderer.uiImage?.pngData() else { return nil }
+        let url = URL.temporaryDirectory.appending(path: "sonic-gallery-\(shape.rawValue).png")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// Le grand côté en trois bandes : encre, accent, encre — dans les
+    /// proportions qu'un rognage au centre retire tout juste.
+    private static func cover(wide: Bool) -> some View {
+        let edge = wide ? CGSize(width: 60, height: 120) : CGSize(width: 120, height: 60)
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        return layout {
+            Color.sonicInk.frame(width: edge.width, height: edge.height)
+            Color.sonicAccent.frame(width: 120, height: 120)
+            Color.sonicInk.frame(width: edge.width, height: edge.height)
+        }
+        .overlay { Circle().fill(Color.sonicOnAccent).frame(width: 48, height: 48) }
+    }
+}
+#endif

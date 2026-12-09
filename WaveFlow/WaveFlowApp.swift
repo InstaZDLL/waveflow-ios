@@ -21,12 +21,27 @@ struct WaveFlowApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(libraryStore)
-                .environment(player)
-                .environment(playlistStore)
-                .environment(serverConnection)
+            #if DEBUG
+            // La galerie des fondations de Sonic : seulement par argument de
+            // lancement, jamais depuis l'interface (voir `SonicGallery`).
+            if SonicGallery.isRequested {
+                SonicGallery(pages: SonicGallery.requestedPages)
+            } else {
+                root
+            }
+            #else
+            root
+            #endif
         }
+    }
+
+    private var root: some View {
+        RootView()
+            .sonicTheme()
+            .environment(libraryStore)
+            .environment(player)
+            .environment(playlistStore)
+            .environment(serverConnection)
     }
 
     /// Le stockage des playlists, ouvert au démarrage.
@@ -35,7 +50,16 @@ struct WaveFlowApp: App {
     /// paliers plutôt que d'empêcher le démarrage, et rédige ce qu'il faut en
     /// dire à l'utilisateur. Refuser de démarrer le forcerait à désinstaller —
     /// donc à perdre `Documents`, et avec lui toute sa musique importée.
+    ///
+    /// La galerie n'ouvre pas le vrai magasin : elle n'en lit rien, et une
+    /// ouverture qui remplacerait un magasin illisible le ferait sans que
+    /// l'avis de récupération soit jamais montré — `RootView` n'est pas monté.
     private static func makePlaylistStore() -> PlaylistStore {
+        #if DEBUG
+        if SonicGallery.isRequested {
+            return PlaylistStore(repository: InMemoryPlaylistRepository())
+        }
+        #endif
         let opening = PlaylistPersistence.open()
         return PlaylistStore(repository: opening.repository, storageNotice: opening.outcome.notice)
     }

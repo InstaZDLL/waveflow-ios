@@ -25,9 +25,11 @@ struct ArtistsScreen: View {
                             artworkCornerRadius: 24,
                         )
                     }
+                    .sonicRow()
                 }
                 .listStyle(.plain)
             }
+            .sonicPage()
             .navigationTitle("Artistes")
             .sourcePicker()
             .navigationDestination(for: Artist.self) { artist in

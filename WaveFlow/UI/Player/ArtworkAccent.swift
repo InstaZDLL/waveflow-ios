@@ -8,8 +8,10 @@ import UIKit
 /// est une approximation suffisante pour un fond.
 nonisolated enum ArtworkAccent {
 
-    /// Teinte de repli quand le morceau n'a pas de pochette.
-    static let fallback = Color.waveEmeraldDark
+    /// Teinte de repli quand le morceau n'a pas de pochette : la nappe par
+    /// défaut de Sonic (`atmosphere`), comme au lot 0 d'Android. Le lecteur
+    /// étant forcé en sombre, c'est celle du sombre.
+    static let fallback = Color.sonicAtmosphere
 
     static func color(for url: URL?) async -> Color {
         guard let url else { return fallback }

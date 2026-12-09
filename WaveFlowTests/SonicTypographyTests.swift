@@ -1,0 +1,118 @@
+import CoreText
+import Foundation
+import Testing
+@testable import WaveFlow
+
+/// Les polices de Sonic sont chargées, et portent les axes que la spec
+/// demande.
+///
+/// Ces tests exigent CoreText et l'app hôte (qui déclare `UIAppFonts`) : ils
+/// sont exclus du harnais Linux. Une police introuvable ne fait pas d'erreur —
+/// CoreText rend en silence une police du système à la place —, d'où la
+/// vérification du nom de famille.
+struct SonicTypographyTests {
+
+    @Test func dmSansIsBundledAndRegistered() {
+        let font = SonicFonts.dmSans(size: 16, weight: 560)
+        #expect(CTFontCopyFamilyName(font) as String == "DM Sans")
+    }
+
+    @Test func playfairItalicIsBundledAndRegistered() {
+        let font = SonicFonts.playfairItalic(size: 30, weight: 400)
+        #expect(CTFontCopyFamilyName(font) as String == "Playfair Display")
+        #expect(CTFontGetSymbolicTraits(font).contains(.traitItalic))
+    }
+
+    /// Les graisses de la spec sont posées sur l'axe, y compris celles qui
+    /// n'ont pas d'instance nommée (560, 620, 640).
+    @Test func eachRoleGetsItsWeightOnTheAxis() throws {
+        for role in SonicTextRole.allCases {
+            let font = SonicFonts.font(for: role, size: role.size, boldText: false)
+            #expect(try axis(SonicFonts.weightAxis, of: font) == role.weight, "\(role)")
+        }
+    }
+
+    /// La taille optique suit la taille affichée, bornée à la plage de la
+    /// police (9 à 40) : un titre agrandi par Dynamic Type ne la dépasse pas.
+    @Test func opticalSizeFollowsTheDisplayedSize() throws {
+        func opsz(_ size: CGFloat) throws -> CGFloat {
+            try axis(SonicFonts.opticalSizeAxis, of: SonicFonts.dmSans(size: size, weight: 480))
+        }
+        #expect(try opsz(5) == 9)
+        #expect(try opsz(14) == 14)
+        #expect(try opsz(32) == 32)
+        #expect(try opsz(53) == 40)
+    }
+
+    /// Playfair porte lui aussi sa graisse sur l'axe : « Texte en gras »
+    /// passe le salut de 400 à 600. Le seul rôle à 400 ne prouve rien seul —
+    /// c'est le défaut de l'axe, qu'une police sans variation donne aussi.
+    @Test func greetingTakesBoldTextOnTheAxis() throws {
+        let font = SonicFonts.font(for: .greeting, size: 30, boldText: true)
+        #expect(CTFontCopyFamilyName(font) as String == "Playfair Display")
+        #expect(try axis(SonicFonts.weightAxis, of: font) == 600)
+    }
+
+    /// « Texte en gras » épaissit le texte de Sonic comme celui du système.
+    @Test func boldTextAddsWeight() throws {
+        let font = SonicFonts.font(for: .body, size: 14, boldText: true)
+        #expect(try axis(SonicFonts.weightAxis, of: font) == 680)
+    }
+
+    /// L'OFL veut le texte de la licence dans chaque copie distribuée de la
+    /// police : il voyage dans le bundle, à côté d'elle, avec son copyright.
+    @Test(arguments: [
+        ("OFL-DMSans", "Copyright 2014 The DM Sans Project Authors"),
+        ("OFL-PlayfairDisplay", "Copyright 2017 The Playfair Display Project Authors"),
+    ])
+    func fontLicenceShipsInTheBundle(resource: String, copyright: String) throws {
+        let url = try #require(Bundle.main.url(forResource: resource, withExtension: "txt"))
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.hasPrefix(copyright))
+        #expect(text.contains("SIL OPEN FONT LICENSE Version 1.1"))
+        // Le texte entier, pas son seul titre : sa dernière clause y est.
+        #expect(text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .hasSuffix("OTHER DEALINGS IN THE FONT SOFTWARE."))
+    }
+
+    /// La spec veut des chiffres tabulaires pour les durées et compteurs, et
+    /// `smallMeta` les demande (`tnum`) — mais le DM Sans variable embarqué,
+    /// le même fichier qu'Android, n'a pas cette fonction OpenType
+    /// (`CTFontCopyFeatures` ne la liste pas, ni aucun jeu stylistique à
+    /// chasse fixe). CoreText ignore la demande sans rien dire, comme
+    /// Compose.
+    ///
+    /// Ce test fige le constat pour que la doc reste vraie : s'il tombe, la
+    /// police a gagné `tnum` — inverser alors l'attente, et retirer l'écart
+    /// de `docs/design/sonic-editorial-ios.md`. La mesure est celle d'une
+    /// ligne composée et non l'avance du glyphe lu dans la table `cmap` :
+    /// `tnum` est une substitution que seule la mise en forme applique.
+    @Test func bundledDMSansHasNoTabularDigits() {
+        func width(_ font: CTFont, _ text: String) -> Double {
+            let attributed = NSAttributedString(
+                string: text,
+                attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font],
+            )
+            return CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), nil, nil, nil)
+        }
+        let smallMeta = SonicFonts.font(for: .smallMeta, size: 13, boldText: false)
+        #expect(CTFontCopyFamilyName(smallMeta) as String == "DM Sans")
+        #expect(width(smallMeta, "1111") < width(smallMeta, "0000") * 0.6)
+    }
+
+    /// La valeur de l'axe [tag] dans [font].
+    ///
+    /// `CTFontCopyVariation` **omet** un axe posé sur sa valeur par défaut :
+    /// Playfair à 400 (son défaut) rend `[:]`, à 600 il rend `[wght: 600]`.
+    /// Un axe absent vaut donc son défaut, lu dans la description des axes —
+    /// à condition que la police porte bien cet axe.
+    private func axis(_ tag: Int, of font: CTFont) throws -> CGFloat {
+        if let value = (CTFontCopyVariation(font) as? [Int: CGFloat])?[tag] { return value }
+        let axes = try #require(CTFontCopyVariationAxes(font) as? [[String: Any]])
+        let described = try #require(
+            axes.first { ($0[kCTFontVariationAxisIdentifierKey as String] as? Int) == tag },
+            "la police n'a pas l'axe \(tag)",
+        )
+        return try #require(described[kCTFontVariationAxisDefaultValueKey as String] as? CGFloat)
+    }
+}

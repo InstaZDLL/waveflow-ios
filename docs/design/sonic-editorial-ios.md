@@ -1,0 +1,242 @@
+# Sonic Editorial sur iOS
+
+Sonic Editorial est la direction artistique commune de WaveFlow Android et
+iOS (décision du 9 décembre 2026). Sa spec fait foi, et ce document ne la
+recopie pas :
+[`sonic-editorial.md`](https://github.com/InstaZDLL/waveflow-android/blob/main/docs/design/sonic-editorial.md)
+(waveflow-android) — principes, couleur et contrastes, typographie, formes,
+mouvement, le sillage, composants, écrans.
+
+Ici, **seulement ce qu'iOS adapte**. Le but n'est ni un portage pixel par
+pixel ni un clone d'Apple Music : une app WaveFlow qui semble conçue pour
+iOS. Le jour où Sonic Editorial deviendra une spec commune WaveFlow Mobile,
+chaque section ci-dessous deviendra la colonne iOS du tableau correspondant.
+
+Cible : **iOS 26.5**. Aucun repli antérieur à iOS 26 n'est prévu ni
+nécessaire : le verre natif, `tabViewBottomAccessory` et les API de
+navigation d'iOS 26 sont tenus pour acquis.
+
+## 1. Le verre sert la navigation, le ton sert le contenu
+
+La spec Android pose « profondeur par le ton, pas de verre ». iOS 26 apporte
+Liquid Glass à tous ses contrôles de navigation ; on ne le combat pas, on ne
+le refait pas non plus.
+
+| Ce qui est | Qui le dessine | Matière |
+| --- | --- | --- |
+| Barre d'onglets, barres de navigation, barre de recherche | iOS | verre natif |
+| Menus contextuels, `Menu`, sheets, popovers, alertes | iOS | verre natif |
+| Le mini-lecteur (`tabViewBottomAccessory`) | iOS, contenu WaveFlow | verre natif — étape 2 |
+| Pages, listes, grilles, pochettes, Now Playing, accueil | WaveFlow | **le ton de Sonic** |
+
+Règles :
+
+- **Ne jamais recréer le verre à la main** (`.ultraThinMaterial` en guise de
+  barre, flou maison) : il ne suivrait ni les réglages d'accessibilité ni
+  les évolutions du système.
+- Le contenu garde les trois niveaux de Sonic : la toile (`canvas`) sous ce
+  qui défile, la surface (`surface`) pour une mise en avant ou une pastille,
+  `floating` pour ce que **l'app** fait flotter elle-même. Les sheets et
+  menus natifs gardent leur matière : `floating` ne les repeint pas.
+- `raised` (la barre du dock sur Android) n'a pas d'emploi sur iOS tant que
+  la barre d'onglets est native. Le jeton existe pour la parité.
+
+## 2. Unités
+
+- **dp → pt** à raison d'un pour un : les rayons, gouttières et tailles de
+  la spec se lisent en points.
+- **Cibles : 44 pt** (HIG d'Apple) au lieu de 48 dp. Le bouton de lecture du
+  lecteur reste à 72 pt, la ligne de liste à 56 pt.
+- **sp → styles Dynamic Type** : chaque rôle de texte garde la taille de la
+  spec à la taille de texte par défaut, et suit la courbe d'un style système
+  (`@ScaledMetric(relativeTo:)`), celui dont la taille par défaut est la plus
+  proche :
+
+  | Rôle Sonic | Taille | Graisse | Suit |
+  | --- | --- | --- | --- |
+  | Titre d'écran | 32 | 640 | `.largeTitle` |
+  | Mise en avant | 26 | 620 | `.title` |
+  | Section | 20 | 600 | `.title3` |
+  | Titre de piste | 16 | 560 | `.callout` |
+  | Titre du mini-lecteur | 15 | 560 | `.subheadline` |
+  | Corps / métadonnées | 14 | 480 | `.subheadline` |
+  | Petite métadonnée | 13 | 500, chiffres tabulaires (voir écarts) | `.footnote` |
+  | Étiquette | 12 | 620, capitales | `.caption` |
+  | Salut (Playfair italique) | 30 | 400 | `.title` |
+
+  « Rien sous 12 » vaut à la taille par défaut ; aux tailles réduites de
+  Dynamic Type, le texte suit le système vers le bas, comme le texte du
+  système lui-même.
+
+## 3. Typographie
+
+- **DM Sans variable** (`DMSans[opsz,wght]`) et **Playfair Display italique**
+  sont embarquées (`WaveFlow/Resources/Fonts/`, déclarées dans `UIAppFonts`
+  d'`Info.plist` — aucune clé `INFOPLIST_KEY_*` ne couvre `UIAppFonts`).
+  Le texte de leur licence OFL est livré avec elles, dans le bundle ; la
+  notice de provenance est dans `licences/polices/`.
+- SwiftUI n'expose pas les axes d'une police variable : `Font.custom` donne
+  l'instance par défaut, et `.weight(_:)` ne connaît que les neuf graisses
+  nommées. Les axes passent par CoreText (`kCTFontVariationAttribute`) :
+  graisse `wght` à la valeur de la spec (480, 560, 620, 640 compris) et taille
+  optique `opsz` réglée sur la **taille affichée**, Dynamic Type compris
+  (bornée à 9…40). Vérifié par `SonicTypographyTests`, qui lit les axes de la
+  police obtenue — et son nom de famille, une police absente étant remplacée
+  en silence.
+- **Texte en gras** (Accessibilité) : le système épaissit son texte, pas une
+  police embarquée. Sonic ajoute 200 à la graisse quand
+  `legibilityWeight == .bold` — le pas du régulier au demi-gras du système.
+- L'étiquette s'écrit en capitales par `.textCase(.uppercase)` : le texte
+  reste en casse normale pour VoiceOver.
+
+## 4. Couleur
+
+Les valeurs et les contrastes sont ceux de la spec. Sur iOS :
+
+- **Couleurs dynamiques en code**, pas d'asset catalog : la valeur n'existe
+  qu'à un endroit (`SonicPalette.swift`, Foundation pur), et le test de
+  contraste lit celle que l'app affiche, sous Linux comme sur Mac.
+- **`AccentColor`** reste dans l'asset catalog — iOS la lit lui-même pour ce
+  qu'il dessine sans l'app (alertes, sélecteur de fichiers). `SonicThemeTests`
+  vérifie, sur le catalogue compilé, qu'elle égale l'accent de Sonic dans les
+  deux apparences.
+- **Les styles hiérarchiques d'iOS portent les encres de Sonic** :
+  `sonicPage()`, posé sur le contenu de chaque écran, pointe `.primary`,
+  `.secondary` et `.tertiary` sur `ink`, `ink2` et `ink3`. Un écran continue
+  d'écrire `.foregroundStyle(.secondary)` ; Sonic lui donne sa valeur. Pas à
+  la racine : les boutons natifs des barres lisent aussi ce style, et
+  passaient de l'accent à l'encre. `sonicTheme()`, à la racine, ne pose que
+  la teinte. Même mécanisme dans un `Form` : ses boutons perdaient l'accent,
+  et le bouton destructif son rouge. Un écran en `Form` pose donc
+  `sonicFormPage()` — la toile, sans les encres.
+- **La toile sous les listes** : `sonicPage()` cache le fond des vues qui
+  défilent, mais une `List` en `.plain` peint encore chaque ligne du fond du
+  système ; `listRowBackground` ne se transmet pas depuis la liste, d'où
+  `sonicRow()` sur chaque ligne (fond transparent, séparateur `hairline`).
+- **Encre sur l'accent** : iOS écrit en blanc le libellé d'un bouton
+  `.borderedProminent` et d'une action de balayage, quelle que soit
+  l'apparence. Sur l'accent vif du sombre, le blanc ne tient que 1,9:1 :
+  - les boutons pleins prennent `onAccent` (`sonicProminentButton()`) ;
+  - les actions de balayage, dont iOS ne laisse pas choisir l'encre, prennent
+    l'accent du clair dans les deux apparences (`sonicAccentUnderWhite`,
+    5,5:1).
+
+### Écarts relevés dans la spec
+
+Mesurés par `SonicPaletteTests` sur les valeurs de la spec :
+
+- `ink` sur `canvas` en clair : **15,35:1**, annoncé 15,4 (arrondi) ;
+- `ink3` sur `floating` en sombre : **4,6:1**, annoncé 4,0. La règle « jamais
+  `ink3` sur `floating` en sombre » reste prudente, mais son motif chiffré est
+  faux.
+
+Les deux chiffres sont à corriger dans la spec Android.
+
+Et un écart de police, mesuré par `SonicTypographyTests` : la spec veut des
+**chiffres tabulaires** pour la petite métadonnée, mais le DM Sans variable
+(le même fichier sur les deux plateformes) n'a pas la fonction `tnum`, ni
+aucun jeu stylistique à chasse fixe. iOS la demande comme Android, sans
+effet : à 13 pt, « 1111 » mesure 17,4 pt et « 0000 » 35,6 pt, et une durée
+qui défile fait bouger ce qui la suit. À trancher pour les deux plateformes
+— une police qui porte `tnum`, ou des chiffres posés dans une largeur fixe.
+
+## 5. Mouvement et accessibilité
+
+La courbe `(0.22, 1, 0.36, 1)` et ses durées (180 / 320 / 900 ms) sont celles
+de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
+`.sonicLight`).
+
+- **Réduire les animations** (`accessibilityReduceMotion`) — la règle de la
+  spec : le sillage reste droit, la pochette ne recule plus, les fondus
+  restent. Ce qui bouge de forme ou de place saute à sa place
+  (`.sonicShape` rend `nil`) ; l'anneau d'attente du bouton de lecture ne
+  tourne plus, il bat en fondu.
+- **Réduire la transparence** (`accessibilityReduceTransparency`) : le verre
+  natif s'en charge seul. Le contenu de Sonic n'a aucun matériau ; ses
+  voiles — les pistes des deux sillages (encre à 14 %), celle de l'anneau
+  d'attente (accent à 18 %) et le halo de la tête du sillage — y deviennent
+  opaques (les pistes, composées sur la toile) ou disparaissent (le halo).
+  Le filet (`hairline`, 8 %) reste tel quel : un trait d'un point posé sur la
+  toile opaque, où rien ne passe derrière lui.
+- **VoiceOver** :
+  - le sillage est **un élément ajustable** : « Position dans le morceau »,
+    sa valeur en toutes lettres (« 1 minute 23 secondes sur 4 minutes
+    5 secondes » — « 1:23 » se lit mal à voix haute), et un balayage vertical
+    avance ou recule de 5 secondes, le pas du clavier sur Android ;
+  - une ligne de titre est un arrêt (titre, seconde ligne, durée), son menu un
+    autre ; le morceau courant s'annonce « Morceau courant » ;
+  - une bascule (`ToggleIcon`) porte le trait `isToggle` et son état ;
+  - un titre de section est un en-tête (rotor) ;
+  - pochettes, portraits d'artiste et onde sont muets : ce qu'ils montrent est
+    écrit à côté.
+- **Dynamic Type** : voir § 2 ; les lignes grandissent plutôt que de couper.
+
+## 6. Gestes et présentations
+
+- **Retour** : le geste de bord natif de `NavigationStack`. Rien ne le
+  remplace ni ne le bloque.
+- **File, paroles, « Plus »** : des sheets natives (détentes, glisser pour
+  fermer) — étape 2.
+- **Menus de ligne** : le menu « ⋯ » de `TrackRow` est le chemin visible ;
+  l'appui long (`contextMenu`) et le balayage (`swipeActions`) restent les
+  gestes d'iOS pour les mêmes actions.
+- **Now Playing** est présenté en `fullScreenCover`, fermé par le chevron ou
+  le glissement vers le bas — étape 2. Jusque-là, le lecteur existant reste
+  forcé en sombre (`preferredColorScheme(.dark)`) ; la spec veut qu'il honore
+  le clair, ce que fera sa recomposition.
+
+## 7. Où vit quoi
+
+| Fichier | Contenu |
+| --- | --- |
+| `UI/Sonic/SonicPalette.swift` | jetons, contraste WCAG, rayons, espace, mouvement, teinte de repli (Foundation, harnais Linux) |
+| `UI/Sonic/SonicTheme.swift` | `Color.sonic…`, `Animation.sonic…`, `sonicTheme()`, `sonicPage()`, `sonicFormPage()`, `sonicRow()`, `sonicProminentButton()` |
+| `UI/Sonic/SonicTypography.swift` | rôles de texte, `sonicFont(_:)` |
+| `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark` |
+| `UI/Debug/SonicGallery.swift` | la galerie (Debug seulement) |
+
+La pochette de secours et le portrait d'un artiste tirent leur teinte du
+`hashCode` de Java (`SonicSeed.javaHash`), pas du `hashValue` de Swift,
+ensemencé au hasard à chaque lancement : un album sans pochette a la même
+teinte d'une ouverture à l'autre, et la même que sur Android.
+
+## 8. Voir les composants
+
+Une galerie, **Debug seulement**, inaccessible depuis l'interface : elle ne
+s'ouvre que par un argument de lancement.
+
+```bash
+xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery controls
+```
+
+`--terminate-running-process` relance l'app si elle tourne déjà : sans lui,
+le nouvel argument n'est pas lu. Pages : `palette`, `type`, `controls`,
+`rows`, `tiles`, `images` (des pochettes réelles non carrées, dessinées au
+lancement), `form` (seule : un `Form` défile lui-même) ; sans page, toutes
+les autres défilent ; sur `controls`, la position du
+sillage avance comme dans le lecteur. L'apparence, la taille de texte et « Réduire les animations » se
+règlent sur le simulateur, comme un utilisateur le ferait :
+
+```bash
+xcrun simctl ui <udid> appearance dark
+xcrun simctl ui <udid> content_size accessibility-extra-large
+```
+
+`simctl ui` ne connaît pas « Réduire les animations » : on écrit le réglage,
+puis on prévient le système, et l'app ouverte le reçoit sans relancement —
+ce qui montre aussi qu'un composant suit la bascule en cours d'affichage :
+
+```bash
+xcrun simctl spawn <udid> defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.status
+```
+
+## 9. Étapes
+
+1. **Fondations** (ce document) : jetons, typographie, composants partagés, la
+   palette appliquée aux écrans existants — couleurs et fonds, pas de mise en
+   page. Le mini-lecteur et Now Playing gardent leur composition.
+2. Adaptation des écrans : Now Playing, mini-lecteur (verre natif, mais
+   reconnaissable comme WaveFlow), accueil, bibliothèque, albums.
+3. Validation visuelle sur simulateur.
+4. Catalogue distant du serveur WaveFlow.

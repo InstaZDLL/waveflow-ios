@@ -20,5 +20,15 @@
 	     dans une zone d'échange. -->
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+
+	<!-- Les polices de Sonic Editorial, sous licence OFL (texte à côté
+	     d'elles, notice dans licences/polices/). Le groupe synchronisé les copie à la racine du
+	     bundle, d'où ces noms sans dossier. Aucune clé INFOPLIST_KEY_* ne
+	     couvre UIAppFonts : elle ne peut vivre qu'ici. -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>DMSans.ttf</string>
+		<string>PlayfairDisplay-Italic.ttf</string>
+	</array>
 </dict>
 </plist>

@@ -23,7 +23,7 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
                     .font(.body)
-                    .foregroundStyle(isCurrent ? Color.waveEmerald : .primary)
+                    .foregroundStyle(isCurrent ? AnyShapeStyle(Color.sonicAccent) : AnyShapeStyle(.primary))
                     .lineLimit(1)
                 Text(song.displayArtist)
                     .font(.subheadline)
@@ -36,13 +36,15 @@ struct SongRow: View {
             if isCurrent {
                 Image(systemName: "waveform")
                     .font(.caption)
-                    .foregroundStyle(Color.waveEmerald)
+                    .foregroundStyle(Color.sonicAccent)
                     .accessibilityLabel("Morceau en cours")
             } else if song.duration > 0 {
                 Text(formatDuration(song.duration))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    // « 4:05 » se lit comme une heure.
+                    .accessibilityLabel(spokenDuration(song.duration))
             }
         }
         .contentShape(.rect)

@@ -56,4 +56,38 @@ struct DurationFormatTests {
         #expect(formatTotalDuration(3660) == "1 h 01")
         #expect(formatTotalDuration(8640) == "2 h 24")
     }
+
+    // MARK: - Temps restant
+
+    /// Le restant s'écrit en négatif, avec le moins typographique.
+    @Test func remainingIsNegative() {
+        #expect(formatRemaining(duration: 245, position: 178) == "\u{2212}1:07")
+        #expect(formatRemaining(duration: 245, position: 0) == "\u{2212}4:05")
+    }
+
+    /// La dernière seconde s'écrit « 0:00 », jamais « −0:00 » ; une position
+    /// qui dépasse la durée (le dernier tic) non plus.
+    @Test func remainingEndsAtPlainZero() {
+        #expect(formatRemaining(duration: 245, position: 244.5) == "0:00")
+        #expect(formatRemaining(duration: 245, position: 300) == "0:00")
+        #expect(formatRemaining(duration: .nan, position: 0) == "0:00")
+    }
+
+    // MARK: - Durée dite
+
+    @Test func spokenDurationNamesEachUnit() {
+        #expect(spokenDuration(65) == "1 minute 5 secondes")
+        #expect(spokenDuration(3725) == "1 heure 2 minutes 5 secondes")
+        #expect(spokenDuration(7322) == "2 heures 2 minutes 2 secondes")
+    }
+
+    /// Zéro et un au singulier ; les unités nulles se taisent.
+    @Test func spokenDurationIsSingularUpToOneAndSkipsZeroUnits() {
+        #expect(spokenDuration(0) == "0 seconde")
+        #expect(spokenDuration(1) == "1 seconde")
+        #expect(spokenDuration(240) == "4 minutes")
+        #expect(spokenDuration(3600) == "1 heure")
+        #expect(spokenDuration(-3) == "0 seconde")
+        #expect(spokenDuration(.infinity) == "0 seconde")
+    }
 }

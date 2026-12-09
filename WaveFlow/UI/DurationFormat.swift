@@ -25,3 +25,33 @@ nonisolated func formatTotalDuration(_ seconds: TimeInterval) -> String {
     guard minutes >= 60 else { return "\(minutes) min" }
     return String(format: "%d h %02d", minutes / 60, minutes % 60)
 }
+
+/// Le temps restant, en négatif — « −1:07 » —, sauf dans la dernière
+/// seconde : « −0:00 » n'est pas un temps qu'on lit, la fin s'écrit « 0:00 ».
+///
+/// Le restant plutôt que la durée totale, à droite du sillage : c'est ce
+/// qu'on se demande en écoutant (spec Sonic Editorial, Now Playing). Le signe
+/// est le moins typographique (U+2212), de la largeur des chiffres.
+nonisolated func formatRemaining(duration: TimeInterval, position: TimeInterval) -> String {
+    let remaining = duration - position
+    guard remaining.isFinite, remaining >= 1 else { return formatDuration(0) }
+    return "\u{2212}" + formatDuration(remaining)
+}
+
+/// Une durée dite en toutes lettres, pour VoiceOver : « 1 minute 5 secondes ».
+///
+/// « 1:05 » se lit mal à voix haute — selon la voix, comme une heure du jour.
+/// Les unités nulles se taisent (« 4 minutes », pas « 4 minutes 0 seconde »),
+/// sauf quand tout est nul. Zéro et un au singulier, comme le veut le
+/// français.
+nonisolated func spokenDuration(_ seconds: TimeInterval) -> String {
+    let total = seconds.isFinite ? Int(max(seconds, 0)) : 0
+    let parts = [
+        (total / 3600, "heure"),
+        ((total % 3600) / 60, "minute"),
+        (total % 60, "seconde"),
+    ]
+    .filter { $0.0 > 0 }
+    .map { count, unit in "\(count) \(unit)\(count > 1 ? "s" : "")" }
+    return parts.isEmpty ? "0 seconde" : parts.joined(separator: " ")
+}

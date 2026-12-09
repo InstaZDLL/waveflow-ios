@@ -26,7 +26,10 @@ struct ArtworkView: View {
 
     private var placeholder: some View {
         ZStack {
-            Rectangle().fill(.quaternary)
+            // La surface de Sonic, pas `.quaternary` : sous `sonicPage()`,
+            // les niveaux hiérarchiques sont les encres, et le quatrième en
+            // dérive — un bloc sombre là où il fallait un fond discret.
+            Rectangle().fill(Color.sonicSurface)
             Image(systemName: "music.note")
                 .font(.system(size: 18))
                 .foregroundStyle(.secondary)

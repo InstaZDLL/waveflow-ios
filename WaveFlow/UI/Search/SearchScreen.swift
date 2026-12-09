@@ -34,6 +34,7 @@ struct SearchScreen: View {
             ) {
                 resultList(results)
             }
+            .sonicPage()
             .navigationTitle("Recherche")
             .sourcePicker()
             .navigationDestination(for: Album.self) { album in
@@ -79,6 +80,7 @@ struct SearchScreen: View {
                             }
                             .buttonStyle(.plain)
                             .addToPlaylistMenu(for: song, selection: $songToAdd)
+                            .sonicRow()
                         }
                     }
                 }
@@ -93,6 +95,7 @@ struct SearchScreen: View {
                                     subtitle: album.displayArtist,
                                 )
                             }
+                            .sonicRow()
                         }
                     }
                 }
@@ -108,6 +111,7 @@ struct SearchScreen: View {
                                     artworkCornerRadius: 24,
                                 )
                             }
+                            .sonicRow()
                         }
                     }
                 }

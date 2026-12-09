@@ -75,9 +75,13 @@ reviews:
         conteneur jette l'état de ses enfants — la pile de navigation vit dans
         `RootView` précisément pour ça), les `task`/`onChange` mal clés,
         l'accessibilité (`accessibilityLabel` sur les boutons à icône seule,
-        cible tactile >= 44pt, contraste), et le respect du thème : couleurs
-        sémantiques d'iOS ou palette de `Theme.swift`, jamais de valeur codée
-        en dur. Le rendu doit rester piloté par un état immuable.
+        cible tactile >= 44pt, contraste), et le respect de Sonic Editorial :
+        jetons de `UI/Sonic/` (`Color.sonicCanvas`, `.sonicInk2`,
+        `.sonicAccent`…) ou styles sémantiques d'iOS (`.primary`,
+        `.secondary`, `.tertiary`, que `sonicPage()` pointe sur les encres),
+        texte en `.sonicFont(_:)`, jamais de valeur codée en dur. Le verre
+        Liquid Glass reste natif (barres, onglets, menus, sheets) : jamais
+        recréé à la main. Le rendu doit rester piloté par un état immuable.
     - path: "WaveFlow/Info.plist"
       instructions: >-
         Vérifie que `UIBackgroundModes` contient bien `audio` (sans quoi le son
