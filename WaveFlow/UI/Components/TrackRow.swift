@@ -11,10 +11,12 @@ import SwiftUI
 /// Le morceau courant — qu'il joue ou soit en pause — prend l'accent et
 /// l'onde à la place de sa durée ; VoiceOver l'annonce « Morceau courant ».
 ///
-/// La ligne ne porte pas son geste : l'appelant la pose dans un `Button` ou un
-/// `NavigationLink`, et y ajoute au besoin un `contextMenu` ou des
-/// `swipeActions` — les gestes d'iOS. Le menu « ⋯ » ([menu]) est le chemin
-/// visible vers les mêmes actions.
+/// La ligne porte son geste principal ([action] : lire, ouvrir), sur tout
+/// sauf le menu « ⋯ » ([menu]), qui reste à côté. Posée entière dans un
+/// `Button`, elle y enfermerait le menu : VoiceOver lit un bouton comme un
+/// seul élément, et les options deviendraient inatteignables. L'appelant y
+/// ajoute au besoin un `contextMenu` ou des `swipeActions` — les gestes
+/// d'iOS ; le menu est le chemin visible vers les mêmes actions.
 struct TrackRow<MenuItems: View>: View {
 
     let title: String
@@ -26,15 +28,24 @@ struct TrackRow<MenuItems: View>: View {
     /// La vignette ; `nil` sur la page d'un album, où la pochette ne se
     /// répète pas à chaque ligne.
     var artwork: (url: URL?, seed: String)?
+    /// Le geste principal de la ligne ; `nil` pour une ligne inerte.
+    var action: (() -> Void)?
     @ViewBuilder var menu: () -> MenuItems
 
     var body: some View {
         HStack(spacing: 4) {
-            summary
-                // Une ligne, un arrêt pour VoiceOver : titre, seconde ligne et
-                // durée lus d'une traite. Le menu reste un arrêt à part.
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(isCurrent ? "Morceau courant" : "")
+            Group {
+                if let action {
+                    Button(action: action) { summary.contentShape(.rect) }
+                        .buttonStyle(.plain)
+                } else {
+                    summary
+                }
+            }
+            // Une ligne, un arrêt pour VoiceOver : titre, seconde ligne et
+            // durée lus d'une traite. Le menu reste un arrêt à part.
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(isCurrent ? "Morceau courant" : "")
 
             if MenuItems.self != EmptyView.self {
                 Menu(content: menu) {
@@ -94,6 +105,7 @@ extension TrackRow where MenuItems == EmptyView {
         duration: TimeInterval = 0,
         isCurrent: Bool = false,
         artwork: (url: URL?, seed: String)? = nil,
+        action: (() -> Void)? = nil,
     ) {
         self.init(
             title: title,
@@ -101,6 +113,7 @@ extension TrackRow where MenuItems == EmptyView {
             duration: duration,
             isCurrent: isCurrent,
             artwork: artwork,
+            action: action,
             menu: { EmptyView() },
         )
     }

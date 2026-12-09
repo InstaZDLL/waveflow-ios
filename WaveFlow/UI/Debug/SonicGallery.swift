@@ -249,6 +249,7 @@ private struct RowsSection: View {
                 subtitle: "Tom Doolie",
                 duration: 245,
                 artwork: (nil, "Into You"),
+                action: {},
             ) {
                 Button("Ajouter à une playlist", systemImage: "text.badge.plus") {}
                 Button("Voir l'album", systemImage: "square.stack") {}
