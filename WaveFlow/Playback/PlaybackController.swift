@@ -33,6 +33,14 @@ final class PlaybackController {
     var repeatMode: RepeatMode { playbackQueue.repeatMode }
     var currentSong: Song? { playbackQueue.current }
 
+    // L'ordre de traversée, aléatoire et répétition compris : ce que le
+    // lecteur annonce (« Piste 2 sur 7 », « Ensuite · titre ») et ce que la
+    // feuille de la file liste. Relayé tel quel, voir [PlaybackQueue].
+    var currentPosition: Int? { playbackQueue.currentPosition }
+    var nextUp: Song? { playbackQueue.nextUp }
+    var upcoming: [Song] { playbackQueue.upcoming }
+    var previousInOrder: [Song] { playbackQueue.previousInOrder }
+
     /// Avancement dans le morceau, entre 0 et 1 (0 si la durée est inconnue).
     var progress: Double {
         guard duration > 0 else { return 0 }
@@ -114,6 +122,10 @@ final class PlaybackController {
     func skipNext() { apply(playbackQueue.next(userInitiated: true)) }
 
     func skipPrevious() { apply(playbackQueue.previous(elapsed: position)) }
+
+    /// Joue le morceau placé à [position] dans l'ordre de traversée (à partir
+    /// de 1) — un appui dans la feuille de la file.
+    func jump(toPosition position: Int) { apply(playbackQueue.jump(toPosition: position)) }
 
     func seek(to seconds: TimeInterval) {
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)

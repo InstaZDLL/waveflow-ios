@@ -190,6 +190,146 @@ struct PlaybackQueueTests {
         #expect(queue.current?.id == "3")
     }
 
+    // MARK: - Ce qui vient
+
+    @Test func nextUpIsTheFollowingSongInNaturalOrder() {
+        var queue = PlaybackQueue()
+        queue.load(songs(3), startingAt: 0)
+
+        #expect(queue.nextUp?.id == "2")
+    }
+
+    /// Fin de file sans répétition : rien à nommer, le dock dit « File ».
+    @Test func nextUpAtTheEndWithoutRepeatIsNil() {
+        var queue = PlaybackQueue()
+        queue.load(songs(3), startingAt: 2)
+
+        #expect(queue.nextUp == nil)
+    }
+
+    @Test func nextUpAtTheEndWithRepeatAllIsTheFirstSong() {
+        var queue = PlaybackQueue()
+        queue.load(songs(3), startingAt: 2)
+        queue.repeatMode = .all
+
+        #expect(queue.nextUp?.id == "1")
+    }
+
+    @Test func nextUpOfASingleSongUnderRepeatAllIsItself() {
+        var queue = PlaybackQueue()
+        queue.load(songs(1), startingAt: 0)
+        queue.repeatMode = .all
+
+        #expect(queue.nextUp?.id == "1")
+    }
+
+    /// En répétition d'un titre, c'est lui qui rejoue : la file n'a pas de
+    /// suivant à nommer, même en son milieu.
+    @Test func nextUpUnderRepeatOneIsNil() {
+        var queue = PlaybackQueue()
+        queue.load(songs(3), startingAt: 0)
+        queue.repeatMode = .one
+
+        #expect(queue.nextUp == nil)
+    }
+
+    /// Ce que le dock annonce est ce qui joue ensuite, en aléatoire comme en
+    /// répétition : la file entière parcourue, rebouclage compris, chaque
+    /// annonce comparée à ce que la fin naturelle du morceau charge vraiment.
+    /// Le voisin de liste (`songs[currentIndex + 1]`) échouerait dès le
+    /// premier pas de l'ordre tiré qui n'est pas celui de la liste.
+    @Test(arguments: [RepeatMode.off, .all])
+    func nextUpUnderShuffleIsWhatPlaysNext(repeatMode: RepeatMode) {
+        var queue = PlaybackQueue()
+        queue.loadShuffled(songs(8), startingAt: 3)
+        queue.repeatMode = repeatMode
+
+        for _ in 0..<10 {
+            let announced = queue.nextUp
+            let step = queue.next(userInitiated: false)
+            if let announced {
+                #expect(step == .play)
+                #expect(queue.current?.id == announced.id)
+            } else {
+                #expect(repeatMode == .off)
+                #expect(step == .stop)
+                return
+            }
+        }
+        #expect(repeatMode == .all)
+    }
+
+    /// Avant, courant et après recomposent la file : chaque morceau une fois,
+    /// dans l'ordre où la traversée les visite.
+    @Test func previousAndUpcomingSplitTheShuffledOrderAroundTheCurrentSong() {
+        var queue = PlaybackQueue()
+        queue.loadShuffled(songs(6), startingAt: 4)
+
+        var visited = [queue.current?.id]
+        _ = queue.next(userInitiated: true)
+        visited.append(queue.current?.id)
+        let upcoming = queue.upcoming.map(\.id)
+        _ = queue.next(userInitiated: true)
+
+        #expect(queue.previousInOrder.map(\.id) == visited.compactMap { $0 })
+        #expect(queue.current?.id == upcoming.first)
+        #expect(queue.upcoming.map(\.id) == Array(upcoming.dropFirst()))
+        let all = queue.previousInOrder + [queue.current].compactMap { $0 } + queue.upcoming
+        #expect(Set(all.map(\.id)).count == 6)
+        #expect(all.count == 6)
+    }
+
+    @Test func upcomingIsInNaturalOrderWithoutShuffle() {
+        var queue = PlaybackQueue()
+        queue.load(songs(4), startingAt: 1)
+
+        #expect(queue.previousInOrder.map(\.id) == ["1"])
+        #expect(queue.upcoming.map(\.id) == ["3", "4"])
+    }
+
+    /// « Piste n sur N » compte dans l'ordre de traversée : une file mélangée
+    /// démarre à la piste 1, quel que soit le rang du morceau dans la liste.
+    @Test func currentPositionCountsInTheTraversalOrder() {
+        var queue = PlaybackQueue()
+        queue.load(songs(5), startingAt: 2)
+        #expect(queue.currentPosition == 3)
+
+        queue.loadShuffled(songs(5), startingAt: 2)
+        #expect(queue.currentPosition == 1)
+        _ = queue.next(userInitiated: true)
+        #expect(queue.currentPosition == 2)
+    }
+
+    @Test func jumpingToAPositionPlaysTheSongThere() {
+        var queue = PlaybackQueue()
+        queue.load(songs(5), startingAt: 0)
+
+        #expect(queue.jump(toPosition: 4) == .play)
+        #expect(queue.current?.id == "4")
+        #expect(queue.currentPosition == 4)
+    }
+
+    /// En aléatoire, sauter ne retire pas l'ordre : ce qui suivait le
+    /// morceau choisi le suit toujours.
+    @Test func jumpingUnderShuffleKeepsTheDrawnOrder() {
+        var queue = PlaybackQueue()
+        queue.loadShuffled(songs(6), startingAt: 0)
+        let after = queue.upcoming.map(\.id)
+
+        #expect(queue.jump(toPosition: 3) == .play)
+        #expect(queue.current?.id == after[1])
+        #expect(queue.upcoming.map(\.id) == Array(after.dropFirst(2)))
+    }
+
+    @Test func jumpingOutOfTheQueueIsRejected() {
+        var queue = PlaybackQueue()
+        queue.load(songs(3), startingAt: 1)
+
+        #expect(queue.jump(toPosition: 0) == nil)
+        #expect(queue.jump(toPosition: 4) == nil)
+        #expect(queue.current?.id == "2")
+    }
+
     // MARK: - File vide
 
     @Test func anEmptyQueueHasNothingToPlay() {
@@ -202,6 +342,11 @@ struct PlaybackQueueTests {
         // Au-delà du seuil aussi : sans rien qui joue, il n'y a pas plus à
         // rembobiner qu'à reculer.
         #expect(queue.previous(elapsed: PlaybackQueue.restartThreshold + 1) == nil)
+        #expect(queue.nextUp == nil)
+        #expect(queue.currentPosition == nil)
+        #expect(queue.upcoming.isEmpty)
+        #expect(queue.previousInOrder.isEmpty)
+        #expect(queue.jump(toPosition: 1) == nil)
     }
 
     // MARK: - Modes
