@@ -16,14 +16,14 @@ une part réelle du code.
 | `SwiftUI`, `AVFoundation`, `MediaPlayer`, `UIKit`, `CryptoKit`, `UniformTypeIdentifiers` | absent |
 
 Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `PlaylistRepository`,
-`InMemoryPlaylistRepository`, `DurationFormat` et `Labels`, se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`InMemoryPlaylistRepository`, `DurationFormat`, `Labels` et les jetons de Sonic (`UI/Sonic/SonicPalette.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
 Restent hors de portée : `LibraryScanner` (AVFoundation + CryptoKit), `PlaybackController` — mais
 plus la file de lecture, extraite dans `Model/PlaybackQueue.swift` justement pour être vérifiable
 ici —, tout `UI/` sauf
-les deux helpers ci-dessus, `MusicImporter` (`startAccessingSecurityScopedResource` n'existe pas
+les trois fichiers ci-dessus, `MusicImporter` (`startAccessingSecurityScopedResource` n'existe pas
 dans swift-corelibs-foundation), et `LibraryStore` (`@Observable` exige un `import Observation`
 explicite hors iOS, où SwiftUI le réexporte). Pour ces fichiers : relire attentivement, ne jamais
 affirmer qu'un build a été vérifié, et laisser trancher la CI macOS.
@@ -35,7 +35,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Model/*.swift WaveFlow/Data/AppPaths.swift \
   WaveFlow/Data/MusicRepository.swift WaveFlow/Data/PlaylistRepository.swift \
   WaveFlow/Data/InMemoryPlaylistRepository.swift \
-  WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift
+  WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
+  WaveFlow/UI/Sonic/SonicPalette.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -180,7 +181,7 @@ Trois règles du contrat qui ne se devinent pas en lisant le code :
 - **Un code d'autorisation est consommé par sa première requête, même ratée.** Relancer le flux
   d'autorisation, jamais rejouer le code.
 
-Documentation de référence dans le dépôt frère `../waveflow-server` : `docs/api-v2-guide.md`,
+Documentation de référence dans le dépôt frère `../waveflow-server` : `docs/guides/api-v2-guide.md`,
 `docs/rfcs/RFC-003-waveflow-sync-v2.md` et `docs/rfcs/RFC-004-local-server-reconciliation.md`.
 
 **Côté interface**, la source est un mode et non un filtre : `RootView` montre les onglets locaux
@@ -190,11 +191,24 @@ le sélecteur soit lisible depuis chaque écran racine. La connexion passe par
 navigateur système sans que l'application ait à fournir de contexte — et sans qu'aucun mot de
 passe ne traverse un champ qu'elle contrôle.
 
+## Design : Sonic Editorial
+
+La direction artistique est **Sonic Editorial**, commune à Android et iOS. La spec qui fait foi est
+celle d'Android ([`sonic-editorial.md`](https://github.com/InstaZDLL/waveflow-android/blob/main/docs/design/sonic-editorial.md)) ;
+`docs/design/sonic-editorial-ios.md` ne dit que ce qu'iOS adapte. La règle qui ne se devine pas :
+**Liquid Glass sert la navigation, il ne définit pas le contenu**. Barres, onglets, menus, sheets
+restent natifs iOS 26 — ne jamais recréer leur verre à la main ; pages, listes et pochettes
+suivent les jetons de Sonic. Chaque écran pose `.sonicPage()` sur son contenu (avant ses
+`.toolbar`), et chaque ligne de `List` `.sonicRow()`. Une galerie Debug montre les composants,
+ouverte par l'argument de lancement `-SonicGallery <page>`.
+
 ## Projet Xcode
 
 `WaveFlow/` est un **file system synchronized group** : tout `.swift` déposé dedans est pris en
 compte sans toucher au `.pbxproj`. Seule exception d'appartenance : `Info.plist` — sans elle, le
 groupe le recopie comme ressource et le build échoue sur un conflit de commandes.
+Les polices (`Resources/Fonts/`) sont copiées à la racine du bundle et déclarées dans
+`UIAppFonts` d'`Info.plist`, qu'aucune clé `INFOPLIST_KEY_*` ne couvre.
 
 Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomAccessory`,
 `tabBarMinimizeBehavior`). Ne pas dupliquer dans `Info.plist` une clé déjà posée par un
@@ -212,26 +226,30 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
   chaînes de l'app sont écrites en dur, il n'y a rien à traduire.
 - Les commentaires expliquent le *pourquoi* — souvent la contrainte iOS ou la divergence avec
   Android. Garder cette densité plutôt que de commenter le *quoi*.
-- **Couleurs** : couleurs sémantiques d'iOS (`.primary`, `.secondary`…) ou palette de `Theme.swift`.
-  Jamais de valeur codée en dur dans une vue.
+- **Couleurs** : les jetons de Sonic Editorial (`Color.sonicCanvas`, `.sonicInk2`, `.sonicAccent`…,
+  valeurs dans `UI/Sonic/SonicPalette.swift`), ou les styles sémantiques d'iOS (`.primary`,
+  `.secondary`, `.tertiary`), que `sonicPage()` pointe sur les encres de Sonic. Jamais de valeur
+  codée en dur dans une vue. Texte : `.sonicFont(.trackTitle)` et les autres rôles, indexés sur
+  Dynamic Type.
 - Commits conventionnels (`feat:`, `chore:`, `fix:`), branche par défaut `main`, PR obligatoire
   (CodeRabbit review en français, `request_changes_workflow` actif).
 - Actions GitHub épinglées par SHA, permissions minimales.
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Dix suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Douze suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
-(le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests` et
-`ServerErrorTests`.
+(le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
+`ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec, `AccentColor`) et
+`SonicSeedTests` (la teinte des pochettes de secours, identique à Android).
 
-Six exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Sept exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `PlaylistPersistenceTests`, `LibraryScannerTests`,
-`PKCETests` (CryptoKit), `AuthClientTests` et `ServerConnectionTests` (interception par
-`URLProtocol`, via le helper commun `StubServer` — lui aussi exclu, c'est un outil et non une
-suite).
+`PKCETests` (CryptoKit), `SonicTypographyTests` (CoreText et les polices de l'app hôte),
+`AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
+`StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests
 réseau tournent donc en parallèle sans se voir. Ne pas revenir à un emplacement statique partagé,

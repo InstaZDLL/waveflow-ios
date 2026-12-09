@@ -65,10 +65,11 @@ WaveFlow/
 │  └─ PlaybackController.swift  AVPlayer, Now Playing, remote commands
 └─ UI/
    ├─ RootView.swift          Tabs + mini player + full-screen player
-   ├─ Theme.swift             Emerald palette
+   ├─ Sonic/                  Sonic Editorial tokens, type roles, theme modifiers
    ├─ DurationFormat.swift    m:ss / h:mm:ss
    ├─ Labels.swift            Count labels
-   ├─ Components/             ArtworkView, SongRow, MediaRow, LibraryStateContainer
+   ├─ Components/             Sonic components (Sillage, PlayButton, TrackRow…) and the older rows
+   ├─ Debug/SonicGallery.swift  Component gallery, Debug only (-SonicGallery)
    ├─ Library/LibraryScreen.swift   Song list
    ├─ Browse/                 Albums, Artists, their details, shared header
    ├─ Search/SearchScreen.swift     Songs, albums and artists in one list
@@ -186,4 +187,5 @@ CryptoKit are absent on Linux; anything touching those is left to CI.
 
 ## License
 
-[GPL-3.0](LICENSE) — same as WaveFlow desktop and Android.
+[GPL-3.0](LICENSE) — same as WaveFlow desktop and Android. The bundled fonts, DM Sans and
+Playfair Display, are under the SIL Open Font License 1.1: see [`licences/polices/`](licences/polices/).
