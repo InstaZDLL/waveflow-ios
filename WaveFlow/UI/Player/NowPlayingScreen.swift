@@ -133,7 +133,7 @@ struct NowPlayingScreen: View {
         HStack {
             Button { player.toggleShuffle() } label: {
                 Image(systemName: "shuffle")
-                    .foregroundStyle(player.shuffleEnabled ? Color.waveEmerald : .white.opacity(0.6))
+                    .foregroundStyle(player.shuffleEnabled ? Color.sonicAccent : .white.opacity(0.6))
             }
             .accessibilityLabel("Lecture aléatoire")
 
@@ -164,7 +164,7 @@ struct NowPlayingScreen: View {
 
             Button { player.cycleRepeatMode() } label: {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.6) : Color.waveEmerald)
+                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.6) : Color.sonicAccent)
             }
             .accessibilityLabel("Mode de répétition")
         }

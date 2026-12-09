@@ -58,6 +58,7 @@ struct PlaylistDetailScreen: View {
                 ContentUnavailableView("Playlist introuvable", systemImage: "music.note.list")
             }
         }
+        .sonicPage()
         .navigationTitle(playlist?.name ?? "Playlist")
         .navigationBarTitleDisplayMode(.inline)
         // Deux façons pour l'ordre optimiste de cesser d'avoir cours.
@@ -168,6 +169,7 @@ struct PlaylistDetailScreen: View {
                             store.remove(song.id, from: playlistId)
                         }
                     }
+                    .sonicRow()
                 }
                 .onMove { source, destination in
                     move(from: source, to: destination, within: songs)

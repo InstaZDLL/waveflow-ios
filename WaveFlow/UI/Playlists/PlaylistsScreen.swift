@@ -20,6 +20,7 @@ struct PlaylistsScreen: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+                .sonicPage()
                 .navigationTitle("Playlists")
                 .sourcePicker()
                 .toolbar {
@@ -76,7 +77,7 @@ struct PlaylistsScreen: View {
                 Text(message)
             } actions: {
                 Button("Réessayer") { store.retry() }
-                    .buttonStyle(.borderedProminent)
+                    .sonicProminentButton()
             }
         } else if store.isEmpty {
             ContentUnavailableView {
@@ -85,7 +86,7 @@ struct PlaylistsScreen: View {
                 Text("Crée-en une, puis appuie longuement sur un morceau pour l'y ajouter.")
             } actions: {
                 Button("Nouvelle playlist", systemImage: "plus", action: startCreating)
-                    .buttonStyle(.borderedProminent)
+                    .sonicProminentButton()
             }
         } else {
             list
@@ -115,7 +116,9 @@ struct PlaylistsScreen: View {
                     deleting = playlist
                 }
                 Button("Renommer", systemImage: "pencil") { startRenaming(playlist) }
-                    .tint(.waveEmerald)
+                    // Le libellé d'une action de balayage est blanc quelle que
+                    // soit l'apparence : l'accent qui porte le blanc.
+                    .tint(.sonicAccentUnderWhite)
             }
             .contextMenu {
                 Button("Renommer", systemImage: "pencil") { startRenaming(playlist) }
@@ -123,6 +126,7 @@ struct PlaylistsScreen: View {
                     deleting = playlist
                 }
             }
+            .sonicRow()
         }
         .listStyle(.plain)
     }

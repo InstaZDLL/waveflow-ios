@@ -94,7 +94,6 @@ struct RootView: View {
         }
         .environment(\.musicSource, $source)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tint(Color.waveEmerald)
         .environment(\.requestImport, ImportAction { importing = true })
         .fullScreenCover(isPresented: $showPlayer) {
             NowPlayingScreen()

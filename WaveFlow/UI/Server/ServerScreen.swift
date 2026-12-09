@@ -25,6 +25,7 @@ struct ServerScreen: View {
                     signIn
                 }
             }
+            .sonicPage()
             .navigationTitle("Serveur")
             .sourcePicker()
         }

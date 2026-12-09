@@ -29,9 +29,11 @@ struct LibraryScreen: View {
                     .buttonStyle(.plain)
                     .listRowInsets(.horizontal, 16)
                     .addToPlaylistMenu(for: song, selection: $songToAdd)
+                    .sonicRow()
                 }
                 .listStyle(.plain)
             }
+            .sonicPage()
             .navigationTitle("Titres")
             .sourcePicker()
             .toolbar {

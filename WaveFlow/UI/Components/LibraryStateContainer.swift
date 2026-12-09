@@ -20,7 +20,7 @@ struct LibraryStateContainer<Content: View>: View {
                 Text(message)
             } actions: {
                 Button("Réessayer", action: onRetry)
-                    .buttonStyle(.borderedProminent)
+                    .sonicProminentButton()
             }
         } else if library.isEmpty {
             emptyLibrary
@@ -40,7 +40,7 @@ struct LibraryStateContainer<Content: View>: View {
         } actions: {
             if let onImport {
                 Button("Importer des fichiers", systemImage: "square.and.arrow.down", action: onImport)
-                    .buttonStyle(.borderedProminent)
+                    .sonicProminentButton()
             }
         }
     }

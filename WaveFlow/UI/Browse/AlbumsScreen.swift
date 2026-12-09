@@ -30,6 +30,7 @@ struct AlbumsScreen: View {
                     .padding(16)
                 }
             }
+            .sonicPage()
             .navigationTitle("Albums")
             .sourcePicker()
             .navigationDestination(for: Album.self) { album in

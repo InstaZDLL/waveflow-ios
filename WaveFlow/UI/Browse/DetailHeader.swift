@@ -41,8 +41,7 @@ struct DetailHeader: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.waveEmerald)
+            .sonicProminentButton()
             .disabled(songs.isEmpty)
             .padding(.top, 4)
         }

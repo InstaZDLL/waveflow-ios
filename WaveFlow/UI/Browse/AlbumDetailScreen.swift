@@ -35,6 +35,7 @@ struct AlbumDetailScreen: View {
                             }
                             .buttonStyle(.plain)
                             .addToPlaylistMenu(for: song, selection: $songToAdd)
+                            .sonicRow()
                         }
                     } header: {
                         DetailHeader(
@@ -51,6 +52,7 @@ struct AlbumDetailScreen: View {
                 ContentUnavailableView("Album introuvable", systemImage: "square.stack.slash")
             }
         }
+        .sonicPage()
         .navigationTitle(album?.title ?? "Album")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $songToAdd) { AddToPlaylistSheet(song: $0) }
