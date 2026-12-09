@@ -11,8 +11,9 @@ struct AlbumTile: View {
     let title: String
     let subtitle: String
     var artworkURL: URL?
-    /// La graine de la pochette de secours : l'identifiant de l'album, pour
-    /// que deux albums du même nom ne prennent pas la même teinte.
+    /// La graine de la pochette de secours : le titre de l'album, comme
+    /// Android (`coverSeed = title`) — un album sans pochette a ainsi la même
+    /// teinte sur les deux téléphones.
     let seed: String
 
     var body: some View {

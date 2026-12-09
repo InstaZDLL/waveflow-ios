@@ -26,7 +26,7 @@ struct ArtworkView: View {
 
     private var placeholder: some View {
         ZStack {
-            // La surface de Sonic, pas `.quaternary` : sous `sonicTheme()`,
+            // La surface de Sonic, pas `.quaternary` : sous `sonicPage()`,
             // les niveaux hiérarchiques sont les encres, et le quatrième en
             // dérive — un bloc sombre là où il fallait un fond discret.
             Rectangle().fill(Color.sonicSurface)
