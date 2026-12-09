@@ -104,6 +104,9 @@ struct MiniPlayer: View {
             Label(song.title, systemImage: "music.note")
         }
         .accessibilityElement(children: .combine)
+        // Le sillage compact se tait (ses tics ne se lisent pas) : la position
+        // passe ici, dans les mots du grand sillage.
+        .accessibilityValue(spokenProgress(position: player.position, duration: player.duration))
         .accessibilityHint("Ouvre le lecteur")
         .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
         // Doublon du bouton voisin, sauf barre réduite, où il disparaît.

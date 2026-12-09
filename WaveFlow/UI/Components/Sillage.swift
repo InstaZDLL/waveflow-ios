@@ -78,11 +78,7 @@ struct Sillage: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Position dans le morceau")
-        .accessibilityValue(
-            hasDuration
-                ? "\(spokenDuration(displayed)) sur \(spokenDuration(duration))"
-                : "Durée inconnue",
-        )
+        .accessibilityValue(spokenProgress(position: displayed, duration: duration))
         .accessibilityAdjustableAction { direction in
             guard hasDuration else { return }
             let step = direction == .increment ? Self.accessibilityStep : -Self.accessibilityStep
