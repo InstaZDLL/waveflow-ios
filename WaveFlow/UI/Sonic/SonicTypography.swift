@@ -298,6 +298,9 @@ struct SonicCounter: View {
                 }
             }
         }
+        // Un temps se lit de gauche à droite dans toutes les langues ; en
+        // droite à gauche, la pile retournerait ses caractères : « 32:1 ».
+        .environment(\.layoutDirection, .leftToRight)
         // Un compteur ne se coupe pas : il garde sa largeur, même étroit.
         .fixedSize()
         .accessibilityElement(children: .ignore)
