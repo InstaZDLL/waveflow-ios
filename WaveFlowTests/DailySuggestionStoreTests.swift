@@ -102,6 +102,22 @@ struct DailySuggestionStoreTests {
         #expect(store.band?.song.id == shown)
     }
 
+    /// S11 et S12 : un stockage qui ne retient rien ne fige pas « Autre
+    /// suggestion » — le store compte les appuis en mémoire, et chacun tire
+    /// la suggestion de son rang.
+    @Test func countsPressesWhenTheStorageForgets() throws {
+        let store = makeStore(ForgetfulStorage())
+        store.update(library: library, history: [])
+
+        for presses in 1...2 {
+            store.showAnother()
+
+            let expected = DailySuggestion.draw(DailyDraw(day: today, presses: presses), library: library, history: [], now: SongFixture.now)
+            #expect(store.band?.song == expected.suggestion?.song)
+            #expect(store.band?.kind == expected.suggestion?.kind)
+        }
+    }
+
     /// S9 : une épinglée enregistrée, et qui vaut encore, passe avant celle
     /// que le store tient en mémoire — le disque fait foi, la mémoire n'est
     /// qu'un filet pour quand il n'a rien retenu.

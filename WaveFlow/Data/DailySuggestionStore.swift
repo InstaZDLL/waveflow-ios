@@ -35,7 +35,9 @@ final class DailySuggestionStore {
 
     /// Le dernier tirage fait ici, gardé aussi en mémoire (S12) : si
     /// l'écriture échouait, la suggestion, une fois écoutée, ne serait plus
-    /// tirée dans sa sorte, et la bande changerait sous les yeux.
+    /// tirée dans sa sorte, et la bande changerait sous les yeux. Il tient
+    /// aussi le dernier appui sur « Autre suggestion », que le stockage
+    /// aurait pu perdre : la bande ne changerait plus du tout.
     private var held: DailyDraw?
 
     /// Le jour que la bande montre : « Autre suggestion » s'y applique, et non
@@ -73,8 +75,21 @@ final class DailySuggestionStore {
     /// d'après ce qui est enregistré et non d'après l'écran (S11).
     func showAnother() {
         let day = shownDay ?? DailyDraw.day(of: now(), in: timeZone())
-        storage.save(DailyDraw.afterPress(storage.load(), on: day))
+        let pressed = DailyDraw.afterPress(known(on: day), on: day)
+        held = pressed
+        storage.save(pressed)
         recompute()
+    }
+
+    /// Le tirage de [day] tel qu'enregistré — sauf si la mémoire compte plus
+    /// d'appuis que lui : le stockage n'a pas retenu le dernier, et le relire
+    /// ramènerait la bande à la suggestion déjà refusée. Les appuis d'un jour
+    /// ne font que croître, un compte plus petit sur disque ne peut donc être
+    /// qu'une écriture perdue.
+    private func known(on day: Int) -> DailyDraw {
+        let stored = DailyDraw.current(storage.load(), on: day)
+        guard let held, held.day == day, held.presses > stored.presses else { return stored }
+        return DailyDraw(day: day, presses: held.presses)
     }
 
     private func recompute() {
@@ -83,10 +98,11 @@ final class DailySuggestionStore {
         let date = now()
         let zone = timeZone()
         let today = DailyDraw.day(of: date, in: zone)
-        let base = DailyDraw.current(storage.load(), on: today)
+        let base = known(on: today)
 
         // Une épinglée enregistrée, et qui vaut encore, passe avant celle
-        // tenue en mémoire. Disparue, elle ne compte plus (S9).
+        // tenue en mémoire pour le même appui. Disparue, elle ne compte plus
+        // (S9).
         let storedIsValid = base.pinned?.resolved(in: library) != nil
         let effective = held.flatMap { held in
             !storedIsValid && held.day == base.day && held.presses == base.presses ? held : nil
