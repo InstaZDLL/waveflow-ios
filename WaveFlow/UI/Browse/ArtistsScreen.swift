@@ -14,7 +14,7 @@ struct ArtistsScreen: View {
             LibraryStateContainer(
                 library: store.library,
                 onRetry: { store.retry() },
-                onImport: requestImport,
+                onImport: { requestImport() },
             ) {
                 List(store.library.artists) { artist in
                     NavigationLink(value: artist) {

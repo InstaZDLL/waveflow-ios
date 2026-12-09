@@ -4,7 +4,39 @@ import UniformTypeIdentifiers
 /// Ouvre le sélecteur de fichiers. Porté par l'environnement plutôt que passé
 /// de vue en vue : n'importe quel écran vide doit pouvoir proposer l'import.
 extension EnvironmentValues {
-    @Entry var requestImport: () -> Void = {}
+    @Entry var requestImport = ImportAction.none
+}
+
+/// L'action d'import, appelée comme une fonction : `requestImport()`.
+///
+/// Une structure plutôt qu'une closure nue, sur le modèle d'`OpenURLAction` :
+/// SwiftUI compare les valeurs d'environnement pour savoir quelles vues
+/// relire, et deux closures ne se comparent pas. Chaque rendu de `RootView`
+/// en fabrique une neuve — tous les écrans qui la lisent seraient invalidés à
+/// chaque fois. L'égalité porte donc sur ce que fait l'action, pas sur sa
+/// closure : il n'en existe que deux, celle que pose `RootView` et la valeur
+/// par défaut, qui ne fait rien.
+nonisolated struct ImportAction: Equatable {
+
+    static let none = ImportAction(handler: nil)
+
+    private let handler: (@MainActor () -> Void)?
+
+    init(_ handler: @escaping @MainActor () -> Void) {
+        self.handler = handler
+    }
+
+    private init(handler: (@MainActor () -> Void)?) {
+        self.handler = handler
+    }
+
+    @MainActor func callAsFunction() {
+        handler?()
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        (lhs.handler == nil) == (rhs.handler == nil)
+    }
 }
 
 /// Racine de l'application : les onglets, le mini-lecteur et le lecteur plein
@@ -63,7 +95,7 @@ struct RootView: View {
         .environment(\.musicSource, $source)
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(Color.waveEmerald)
-        .environment(\.requestImport) { importing = true }
+        .environment(\.requestImport, ImportAction { importing = true })
         .fullScreenCover(isPresented: $showPlayer) {
             NowPlayingScreen()
         }

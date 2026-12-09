@@ -18,7 +18,7 @@ struct LibraryScreen: View {
             LibraryStateContainer(
                 library: store.library,
                 onRetry: { store.retry() },
-                onImport: requestImport,
+                onImport: { requestImport() },
             ) {
                 List(store.library.songs) { song in
                     Button {
@@ -36,7 +36,7 @@ struct LibraryScreen: View {
             .sourcePicker()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Importer", systemImage: "plus", action: requestImport)
+                    Button("Importer", systemImage: "plus") { requestImport() }
                 }
                 if !store.library.songs.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {

@@ -379,7 +379,9 @@ struct ServerConnectionTests {
 
     private let expiry = Date(timeIntervalSince1970: 10_000)
 
-    private static func tokens(access: String, refresh: String) -> Data {
+    // `nonisolated` : appelée depuis les réponses du serveur simulé, qui sont
+    // des closures `@Sendable` hors du main actor.
+    private nonisolated static func tokens(access: String, refresh: String) -> Data {
         Data("""
             {
               "access_token": "\(access)",

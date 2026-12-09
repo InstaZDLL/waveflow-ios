@@ -16,7 +16,7 @@ struct AlbumsScreen: View {
             LibraryStateContainer(
                 library: store.library,
                 onRetry: { store.retry() },
-                onImport: requestImport,
+                onImport: { requestImport() },
             ) {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 20) {

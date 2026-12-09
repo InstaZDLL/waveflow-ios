@@ -154,7 +154,9 @@ struct AuthClientTests {
 
     // MARK: - Fixtures
 
-    private static let tokens = Data("""
+    // `nonisolated` : lue depuis les réponses du serveur simulé, qui sont des
+    // closures `@Sendable` hors du main actor.
+    private nonisolated static let tokens = Data("""
         {
           "access_token": "wfa_abc",
           "refresh_token": "wfr_def",

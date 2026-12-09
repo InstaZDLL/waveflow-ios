@@ -45,7 +45,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     }
 
     deinit {
-        Self.registryLock.withLock { Self.registry.removeValue(forKey: id) }
+        Self.registryLock.withLock { _ = Self.registry.removeValue(forKey: id) }
     }
 
     /// Installe la réponse à rendre. Sans elle, une requête échoue franchement
