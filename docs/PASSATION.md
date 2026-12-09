@@ -84,7 +84,7 @@ Le coût est dans les tests : le simulateur démarré et l'hôte de test. `Libra
 - **jamais de simulateur qui démarre pendant une checklist** — `sim.sh start` refuse ; les tests tournent d'ailleurs sur le simulateur du slot, que `sim.sh stop` refuse d'arrêter pendant ce temps ;
 - les ouvriers peuvent être plusieurs à lire et écrire du code, mais leurs checklists se suivent (~5 min chacune) : **deux ouvriers par vague**, trois seulement si l'un d'eux construit peu.
 
-Chaque slot a son simulateur, « WaveFlow slot N » (iPhone 17 Pro, runtime iOS le plus récent), et son DerivedData dans le dossier git de son worktree.
+Chaque slot a son simulateur, « WaveFlow slot N » (iPhone 17 Pro, runtime iOS le plus récent), et son DerivedData **hors de `~/Documents`**, dans `~/Library/Developer/waveflow-wi/<worktree>/` (journaux et captures restent dans le dossier git du worktree). Ce DerivedData ne part pas avec le worktree : le coordinateur l'efface au nettoyage, avec le worktree, la branche et le simulateur du slot.
 
 ## Pièges
 
@@ -94,7 +94,7 @@ Ceux du code sont dans `CLAUDE.md`. Ceux de méthode :
 - **Prouver chaque test par retrait.** Sur la session serveur, trois tests passaient sans le code qu'ils prétendaient couvrir — chaque fois parce qu'une annulation devançait la garde visée. Quand un chemin n'est pas atteignable par un test, le dire dans le commentaire.
 - **Vérifier sur simulateur ce qui se voit** : un « Edit » anglais au milieu de l'interface française n'est apparu que là.
 - **Build propre pour les avertissements** : un build incrémental tait ceux des fichiers qu'il ne recompile pas.
-- **Une demande d'accès macOS aux « Documents » bloque `xcodebuild` en silence.** Le DerivedData des worktrees est sous `~/Documents` : quand un test échoue, la symbolication de XCTest ouvre des fichiers là, et macOS demande au simulateur l'accès au dossier. Tant que la demande reste sans réponse, la checklist pend à 0 % de CPU au lieu d'échouer (2 h 14 constatées). Un test hébergé dans le simulateur ne lit jamais l'arborescence source (`#filePath`) : il lit ce que le bundle compile. Devant une checklist muette, regarder le CPU avant d'attendre. Correctif d'outillage à faire : sortir le DerivedData de `~/Documents`.
+- **Une demande d'accès macOS aux « Documents » bloque `xcodebuild` en silence.** Le DerivedData des worktrees est sous `~/Documents` : quand un test échoue, la symbolication de XCTest ouvre des fichiers là, et macOS demande au simulateur l'accès au dossier. Tant que la demande reste sans réponse, la checklist pend à 0 % de CPU au lieu d'échouer (2 h 14 constatées). Un test hébergé dans le simulateur ne lit jamais l'arborescence source (`#filePath`) : il lit ce que le bundle compile. Devant une checklist muette, regarder le CPU avant d'attendre. Les retraits de validation, qui font échouer des tests exprès, y tombaient à chaque fois. Corrigé le 9 décembre 2026 : `setup-worktree.sh` place le DerivedData hors de `~/Documents`, et `checks.sh` refuse un slot qui l'y a encore.
 - **Une image remplie déborde de son cadre** si l'on rogne l'image elle-même : `scaledToFill` lui donne la taille remplie. Poser l'image en `overlay` d'un `Color.clear` qui prend le cadre, puis rogner (vu au simulateur sur la galerie, page `images`). L'ancien `ArtworkView`, encore utilisé par les écrans, a le même motif : à remplacer par `Artwork` en phase 2.
 - **`sim.sh shot` juste après un lancement** peut rendre l'écran de lancement blanc, jugé stable à tort : reprendre une capture avant de conclure. Défaut d'outillage connu, à corriger.
 
