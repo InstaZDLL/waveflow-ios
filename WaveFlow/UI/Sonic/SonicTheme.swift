@@ -113,9 +113,28 @@ extension View {
     /// eux aussi ce style, et passaient de l'accent à l'encre (vu sur le
     /// simulateur). Posée sur le contenu, la page n'atteint pas les `.toolbar`
     /// écrits après elle, ni les sheets, qui gardent leurs couleurs natives.
+    /// Pour la même raison, un `Form` prend [sonicFormPage].
     func sonicPage() -> some View {
         foregroundStyle(Color.sonicInk, Color.sonicInk2, Color.sonicInk3)
-            .scrollContentBackground(.hidden)
+            .sonicCanvas()
+    }
+
+    /// Une page de Sonic dont le contenu est un `Form` : la toile, **sans**
+    /// les encres.
+    ///
+    /// Les boutons d'un `Form` lisent le style de premier plan comme ceux
+    /// d'une barre : sous [sonicPage], « Se connecter » perdait l'accent et
+    /// « Se déconnecter » (`.destructive`) son rouge, tous deux passés à
+    /// l'encre (vu sur le simulateur, page `form` de la galerie). Un
+    /// formulaire n'est fait que de contrôles natifs : il garde leurs
+    /// couleurs, la teinte de [sonicTheme] comprise.
+    func sonicFormPage() -> some View {
+        sonicCanvas()
+    }
+
+    /// La toile derrière le contenu, à la place du fond du système.
+    private func sonicCanvas() -> some View {
+        scrollContentBackground(.hidden)
             .background(Color.sonicCanvas)
     }
 

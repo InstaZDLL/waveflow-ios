@@ -9,7 +9,7 @@ import SwiftUI
 ///
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery controls
 ///
-/// La page (`palette`, `type`, `controls`, `rows`, `tiles`) tient sur un
+/// La page (`palette`, `type`, `controls`, `rows`, `tiles`, `form`) tient sur un
 /// écran d'iPhone, pour qu'une capture la montre entière ; sans page, tout
 /// défile. La page `controls` n'est pas figée pour autant : sa position
 /// avance comme celle du lecteur, et deux captures n'y montrent pas le même
@@ -20,7 +20,7 @@ import SwiftUI
 struct SonicGallery: View {
 
     enum Page: String, CaseIterable {
-        case palette, type, controls, rows, tiles
+        case palette, type, controls, rows, tiles, form
     }
 
     /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
@@ -42,15 +42,25 @@ struct SonicGallery: View {
     let pages: [Page]
 
     var body: some View {
+        if pages == [.form] {
+            // Un `Form` défile lui-même : pas dans la colonne des autres pages.
+            FormSection().sonicTheme()
+        } else {
+            column
+        }
+    }
+
+    private var column: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SonicSpacing.sectionGap) {
-                ForEach(pages, id: \.self) { page in
+                ForEach(pages.filter { $0 != .form }, id: \.self) { page in
                     switch page {
                     case .palette: PaletteSection()
                     case .type: TypeSection()
                     case .controls: ControlsSection()
                     case .rows: RowsSection()
                     case .tiles: TilesSection()
+                    case .form: EmptyView()
                     }
                 }
             }
@@ -60,6 +70,34 @@ struct SonicGallery: View {
         }
         .sonicPage()
         .sonicTheme()
+    }
+}
+
+// MARK: - Formulaire
+
+/// Les contrôles natifs d'un `Form` sur une page de Sonic — ceux de l'écran
+/// Serveur : une valeur, un bouton, un bouton désactivé, un bouton
+/// destructif. Ils doivent garder l'accent et le rouge du système.
+private struct FormSection: View {
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Compte") {
+                    LabeledContent("Serveur", value: "music.exemple.com")
+                    LabeledContent("Utilisateur", value: "nayeon")
+                }
+                Section {
+                    Button("Se connecter") {}
+                    Button("Connexion impossible") {}.disabled(true)
+                    Button("Se déconnecter", role: .destructive) {}
+                } footer: {
+                    Text("La connexion s'ouvre dans le navigateur.")
+                }
+            }
+            .sonicFormPage()
+            .navigationTitle("Formulaire")
+        }
     }
 }
 

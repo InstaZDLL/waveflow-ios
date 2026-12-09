@@ -199,7 +199,8 @@ celle d'Android ([`sonic-editorial.md`](https://github.com/InstaZDLL/waveflow-an
 **Liquid Glass sert la navigation, il ne définit pas le contenu**. Barres, onglets, menus, sheets
 restent natifs iOS 26 — ne jamais recréer leur verre à la main ; pages, listes et pochettes
 suivent les jetons de Sonic. Chaque écran pose `.sonicPage()` sur son contenu (avant ses
-`.toolbar`), et chaque ligne de `List` `.sonicRow()`. Une galerie Debug montre les composants,
+`.toolbar`) — `.sonicFormPage()` pour un `Form`, dont les boutons perdraient sinon l'accent et le
+rouge du système —, et chaque ligne de `List` `.sonicRow()`. Une galerie Debug montre les composants,
 ouverte par l'argument de lancement `-SonicGallery <page>`.
 
 ## Projet Xcode
