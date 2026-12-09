@@ -335,6 +335,13 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
   de `List` ajoute un chevron que Sonic n'a pas. Les pages s'ouvrent par
   `openRoute` (environnement), ce qui laisse un menu de ligne (« Voir
   l'album ») ouvrir une page sans recevoir la pile.
+- **Pas de mise en page large, pour l'instant.** Android passe les lignes
+  (artistes, titres, playlists) sur deux colonnes dès 680 dp, et met la
+  pochette de l'en-tête à côté du nom dès 600 dp (`COLLECTION_SIDE_BY_SIDE`).
+  iOS ne reprend ni l'un ni l'autre : les lignes restent sur une colonne et
+  l'en-tête empilé, sur iPhone en paysage comme sur iPad (la cible couvre
+  les deux). Seule la grille d'albums gagne des colonnes avec la largeur —
+  celle du contenu, marges de sécurité retirées.
 - **Menus de ligne** : *Ajouter à une playlist*, *Voir l'album*, *Voir
   l'artiste* ; la page d'un album n'a pas « Voir l'album », celle d'un artiste
   pas « Voir l'artiste ». Sur la page d'une playlist, *Retirer de la

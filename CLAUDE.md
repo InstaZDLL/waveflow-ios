@@ -257,7 +257,8 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quatorze suites tour
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android), `AtmosphereTests`
 (la nappe du lecteur, lisible pour toute teinte), `QueueTextTests` (ce que le lecteur dit de
 la file, VoiceOver compris), `LibraryRulesTests`
-(tris permis par catégorie, choix gardé par catégorie, comptes, grille d'albums) et
+(tris permis par catégorie, choix gardé par catégorie, comptes, état de la pastille Playlists,
+grille d'albums, tri mémorisé tant que rien ne change) et
 `CollectionRulesTests` (la ligne « Album · 9 titres · 42 min », la pochette et le repli de l'en-tête).
 
 Dix exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
