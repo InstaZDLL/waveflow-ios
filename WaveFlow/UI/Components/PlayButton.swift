@@ -54,7 +54,6 @@ private struct BufferingRing: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var turning = false
 
     var body: some View {
         ZStack {
@@ -64,20 +63,37 @@ private struct BufferingRing: View {
                 reduceTransparency ? Color.sonicVeil(.accent, opacity: 0.18) : Color.sonicAccent.opacity(0.18),
                 lineWidth: 2,
             )
-            Circle()
-                .trim(from: 0, to: reduceMotion ? 1 : 0.28)
-                .stroke(Color.sonicAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(turning && !reduceMotion ? 360 : 0))
-                .opacity(reduceMotion && turning ? 0.35 : 1)
-        }
-        .onAppear {
-            withAnimation(reduceMotion
-                ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
-                : .linear(duration: 1).repeatForever(autoreverses: false)) {
-                turning = true
-            }
+            // Une vue neuve à chaque bascule du réglage : une animation
+            // répétée ne se remplace pas, elle reste celle de l'apparition.
+            // Sans cette identité, l'anneau affiché pendant la bascule se
+            // figeait — arc complet immobile dans un sens, arc arrêté sans
+            // battement dans l'autre.
+            BufferingArc(reduceMotion: reduceMotion)
+                .id(reduceMotion)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// L'arc de l'anneau, qui lance son animation en apparaissant.
+private struct BufferingArc: View {
+
+    let reduceMotion: Bool
+    @State private var turning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: reduceMotion ? 1 : 0.28)
+            .stroke(Color.sonicAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .rotationEffect(.degrees(turning && !reduceMotion ? 360 : 0))
+            .opacity(reduceMotion && turning ? 0.35 : 1)
+            .onAppear {
+                withAnimation(reduceMotion
+                    ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
+                    : .linear(duration: 1).repeatForever(autoreverses: false)) {
+                    turning = true
+                }
+            }
     }
 }
 
