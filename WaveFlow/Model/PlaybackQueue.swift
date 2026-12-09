@@ -230,6 +230,9 @@ nonisolated struct PlaybackQueue: Sendable {
     /// - Returns: `nil` si la position ne désigne aucun morceau — la file
     ///   reste alors où elle était.
     mutating func jump(toPosition position: Int) -> PlaybackStep? {
+        // Avant la soustraction : `Int.min - 1` déborde, et un débordement
+        // arrête l'app au lieu de rendre `nil`.
+        guard position > 0 else { return nil }
         let target = position - 1
         guard order.indices.contains(target) else { return nil }
         cursor = target

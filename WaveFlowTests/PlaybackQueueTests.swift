@@ -330,6 +330,17 @@ struct PlaybackQueueTests {
         #expect(queue.current?.id == "2")
     }
 
+    /// Une position nulle ou négative est refusée avant tout calcul :
+    /// `Int.min - 1` déborderait et arrêterait l'app.
+    @Test func jumpingToANonPositivePositionIsRejected() {
+        var queue = PlaybackQueue()
+        queue.load(songs(3), startingAt: 1)
+
+        #expect(queue.jump(toPosition: -1) == nil)
+        #expect(queue.jump(toPosition: Int.min) == nil)
+        #expect(queue.current?.id == "2")
+    }
+
     // MARK: - File vide
 
     @Test func anEmptyQueueHasNothingToPlay() {
