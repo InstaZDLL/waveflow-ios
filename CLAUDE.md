@@ -247,10 +247,11 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Treize suites tourne
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android) et `AtmosphereTests`
 (la nappe du lecteur, lisible pour toute teinte).
 
-Huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Neuf exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `PlaylistPersistenceTests`, `LibraryScannerTests`,
 `PKCETests` (CryptoKit), `SonicTypographyTests` (CoreText et les polices de l'app hôte),
 `SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
+`ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
 `AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 

@@ -24,7 +24,9 @@ struct NowPlayingScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
-    /// La couleur d'ensemble de la pochette en cours, d'où vient la nappe.
+    /// La couleur d'ensemble de la dernière pochette lue par l'écran. Elle
+    /// tient la nappe pendant qu'une pochette encore jamais lue se charge :
+    /// l'ancienne lumière passe à la nouvelle sans repasser par celle de Sonic.
     @State private var dominant: SonicRGB?
 
     /// La file peut se vider pendant que l'écran redescend : on garde le
@@ -34,7 +36,11 @@ struct NowPlayingScreen: View {
     @State private var showsQueue = false
 
     var body: some View {
-        let pool = Atmosphere.pool(dominant: dominant, dark: colorScheme == .dark)
+        // Le cache d'abord : une pochette déjà lue donne sa nappe dès la
+        // première image, sans fondu à chaque ouverture du lecteur. Le fondu
+        // reste pour un vrai changement de morceau.
+        let accent = ArtworkAccent.cached(for: player.currentSong?.artworkURL) ?? dominant
+        let pool = Atmosphere.pool(dominant: accent, dark: colorScheme == .dark)
         ZStack {
             AtmosphereBackground(pool: pool)
 
