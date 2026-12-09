@@ -4,10 +4,11 @@
 
 ## État de `main`
 
-- `main` à `fb8a641` (9 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
+- `main` à `8fba727` (9 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session ; elle ne lit encore rien du serveur.
-- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert.
+- **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
+- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 153 tests ; 230 sous Xcode.
 
 ### Avertissements de référence (build propre de `main`)
 
@@ -16,10 +17,19 @@
 ## Feuille de route
 
 1. ~~**Avertissements Xcode 27**~~ — fait : #33. La cible de déploiement reste iOS 26.5.
-2. **Catalogue distant**, en deux temps :
+2. **Sonic Editorial**, la direction artistique d'Android V3 adaptée en SwiftUI, en quatre phases :
+   - ~~fondations du design system~~ — fait : #34 ;
+   - adaptation des écrans (accueil, bibliothèque, albums, playlists, lecteur, mini-lecteur) ;
+   - validation visuelle sur simulateur : clair et sombre, accessibilité, comparaison avec Android V3 ;
+   - seulement ensuite, le catalogue distant (point 3).
+
+   Règles tranchées : le verre natif d'iOS 26 sert la navigation (barre d'onglets, barres de navigation, menus, sheets, popovers), jamais le contenu ; le mini-lecteur est Sonic avec un verre natif maîtrisé ; aucun Liquid Glass recréé à la main ; pas de repli avant iOS 26 (cible 26.5) ; Dynamic Type, VoiceOver, « Réduire les animations » et « Réduire la transparence » respectés. La spec iOS ne documente que les adaptations, sans recopier celle d'Android.
+
+   Décisions **à faire remonter** : les chiffres tabulaires (DM Sans variable n'a pas de `tnum`, sur iOS comme sur Android : les durées changent de largeur) ; deux contrastes faux dans la spec Android (`ink` sur `canvas` en clair, 15,35:1 ; `ink3` sur `floating` en sombre, 4,6:1), à signaler à l'agent Android.
+3. **Catalogue distant** (serveur WaveFlow v2.5 stable), en deux temps :
    - lecture seule sans audio : `/api/v2/libraries`, `/tracks`, `/albums`, `/artists`, `/search`. Exerce le client authentifié, le rafraîchissement sur 401 et la pagination sans toucher à `AVPlayer` ;
    - pochettes (`/artwork/{hash}`) et lecture (`stream?format=raw` avec en-tête `Bearer` — les tickets scellés sont réservés aux navigateurs).
-3. **Synchronisation des données utilisateur** : `/sync/snapshot` → curseur → `/sync/changes` → ack. Le WebSocket n'est qu'un réveil, jamais une livraison d'état.
+4. **Synchronisation des données utilisateur** : `/sync/snapshot` → curseur → `/sync/changes` → ack. Le WebSocket n'est qu'un réveil, jamais une livraison d'état.
 
 Décisions déjà prises : Authorization Code + PKCE par le navigateur système (aucun formulaire de mot de passe) ; sélecteur de source en tête d'écran, ni onglet en plus ni listes mêlées (RFC-003 interdit la fusion des catalogues tant que le rapprochement par empreinte n'existe pas).
 
@@ -30,6 +40,7 @@ Décisions **à faire remonter, pas à deviner** : la pagination (l'API pagine p
 | Vague | Cartes | État |
 |---|---|---|
 | 0 | Outillage : skill `wi-worker`, scripts, relecteur `wi-reviewer`, ce document | en cours |
+| Sonic 1 | Fondations de Sonic Editorial (un ouvrier, slot 1) | fusionnée : #34 |
 
 Issues hors vague : aucune.
 
@@ -83,6 +94,8 @@ Ceux du code sont dans `CLAUDE.md`. Ceux de méthode :
 - **Prouver chaque test par retrait.** Sur la session serveur, trois tests passaient sans le code qu'ils prétendaient couvrir — chaque fois parce qu'une annulation devançait la garde visée. Quand un chemin n'est pas atteignable par un test, le dire dans le commentaire.
 - **Vérifier sur simulateur ce qui se voit** : un « Edit » anglais au milieu de l'interface française n'est apparu que là.
 - **Build propre pour les avertissements** : un build incrémental tait ceux des fichiers qu'il ne recompile pas.
+- **Une demande d'accès macOS aux « Documents » bloque `xcodebuild` en silence.** Le DerivedData des worktrees est sous `~/Documents` : quand un test échoue, la symbolication de XCTest ouvre des fichiers là, et macOS demande au simulateur l'accès au dossier. Tant que la demande reste sans réponse, la checklist pend à 0 % de CPU au lieu d'échouer (2 h 14 constatées). Un test hébergé dans le simulateur ne lit jamais l'arborescence source (`#filePath`) : il lit ce que le bundle compile. Devant une checklist muette, regarder le CPU avant d'attendre. Correctif d'outillage à faire : sortir le DerivedData de `~/Documents`.
+- **Une image remplie déborde de son cadre** si l'on rogne l'image elle-même : `scaledToFill` lui donne la taille remplie. Poser l'image en `overlay` d'un `Color.clear` qui prend le cadre, puis rogner (vu au simulateur sur la galerie, page `images`). L'ancien `ArtworkView`, encore utilisé par les écrans, a le même motif : à remplacer par `Artwork` en phase 2.
 - **`sim.sh shot` juste après un lancement** peut rendre l'écran de lancement blanc, jugé stable à tort : reprendre une capture avant de conclure. Défaut d'outillage connu, à corriger.
 
 ## Conventions
