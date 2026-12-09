@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import WaveFlow
 
@@ -34,6 +35,42 @@ struct PlaylistPersistenceTests {
         try await opening.repository.create(name: "Été")
         var emissions = opening.repository.playlists().makeAsyncIterator()
         #expect(try #require(await emissions.next()).map(\.name) == ["Été"])
+
+        // L'historique aussi, dans la même base.
+        try await expectHistoryWorks(opening.history)
+    }
+
+    /// Une base écrite avant l'historique d'écoute — celle de tout appareil
+    /// qui met l'application à jour — s'ouvre normalement, playlists
+    /// comprises : SwiftData migre seul l'ajout d'une entité.
+    ///
+    /// C'est la garantie qui compte le plus ici. Une ouverture ratée ne
+    /// planterait pas — la dégradation par paliers écarterait la base — mais
+    /// toutes les playlists seraient perdues à la mise à jour.
+    @Test func opensAStoreWrittenBeforeThePlayHistory() async throws {
+        defer { removeDirectory() }
+        try writeStoreWithoutPlayHistory(containing: "Avant")
+
+        let opening = PlaylistPersistence.open(in: directory)
+
+        #expect(opening.outcome == .opened)
+        var emissions = opening.repository.playlists().makeAsyncIterator()
+        #expect(try #require(await emissions.next()).map(\.name) == ["Avant"])
+        try await expectHistoryWorks(opening.history)
+    }
+
+    /// L'historique rendu par l'ouverture est bien celui de la base sur
+    /// disque : relu par une seconde ouverture, comme après un relancement.
+    /// Un dépôt en mémoire passerait `expectHistoryWorks` mais pas ce test.
+    @Test func keepsThePlayHistoryAcrossOpenings() async throws {
+        defer { removeDirectory() }
+        let date = Date(timeIntervalSince1970: 1_000)
+
+        try await PlaylistPersistence.open(in: directory).history.record(songID: "a", at: date)
+        let reopened = PlaylistPersistence.open(in: directory)
+
+        var emissions = reopened.history.recent(limit: 10).makeAsyncIterator()
+        #expect(try #require(await emissions.next()) == [PlayHistoryEntry(songID: "a", lastPlayedAt: date, playCount: 1)])
     }
 
     // MARK: - Base illisible
@@ -49,14 +86,15 @@ struct PlaylistPersistenceTests {
             return
         }
 
-        // La base neuve est ouverte et fonctionne.
+        // La base neuve est ouverte et fonctionne, historique compris.
         try await opening.repository.create(name: "Hiver")
         var emissions = opening.repository.playlists().makeAsyncIterator()
         #expect(try #require(await emissions.next()).map(\.name) == ["Hiver"])
+        try await expectHistoryWorks(opening.history)
 
         // L'ancienne est écartée, pas détruite : elle contient les playlists de
         // l'utilisateur, et peut rester récupérable autrement.
-        for name in SwiftDataPlaylistRepository.storeFileNames {
+        for name in LocalDatabase.storeFileNames {
             #expect(
                 FileManager.default.fileExists(atPath: displacedTo.appending(path: name).path),
                 "\(name) aurait dû être écarté avec la base",
@@ -136,6 +174,9 @@ struct PlaylistPersistenceTests {
         let notice = try #require(PlaylistPersistence.open(in: directory).outcome.notice)
 
         #expect(notice.contains("playlists"))
+        // L'historique partage la base : il est perdu avec elles, et le dire
+        // fait partie de nommer ce qui est perdu.
+        #expect(notice.contains("historique"))
         #expect(notice.lowercased().contains("musique"))
     }
 
@@ -155,10 +196,13 @@ struct PlaylistPersistenceTests {
         #expect(opening.outcome == .unavailable(displacedTo: nil))
         #expect(opening.outcome.notice != nil)
 
-        // Utilisable malgré tout, le temps de la session.
+        // Utilisable malgré tout, le temps de la session — l'historique aussi,
+        // et l'avis le dit.
         try await opening.repository.create(name: "Été")
         var emissions = opening.repository.playlists().makeAsyncIterator()
         #expect(try #require(await emissions.next()).map(\.name) == ["Été"])
+        try await expectHistoryWorks(opening.history)
+        #expect(opening.outcome.notice?.contains("historique") == true)
     }
 
     /// Le cas mixte : l'ancienne base a bien été écartée, mais rien n'a pu être
@@ -196,6 +240,31 @@ struct PlaylistPersistenceTests {
 
     // MARK: - Fixtures
 
+    /// Le dépôt d'historique rendu est utilisable, pas seulement construit.
+    private func expectHistoryWorks(_ history: PlayHistoryRepository) async throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        try await history.record(songID: "a", at: date)
+        var emissions = history.recent(limit: 10).makeAsyncIterator()
+        #expect(try #require(await emissions.next()) == [PlayHistoryEntry(songID: "a", lastPlayedAt: date, playCount: 1)])
+    }
+
+    /// Une base telle que la laissait la version d'avant l'historique : le
+    /// même fichier, avec les seules playlists dans son schéma.
+    ///
+    /// Le nom du fichier est écrit en toutes lettres plutôt que relu dans
+    /// `LocalDatabase` : c'est celui des installations existantes, et le test
+    /// doit tomber si quelqu'un le change.
+    private func writeStoreWithoutPlayHistory(containing name: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let container = try ModelContainer(
+            for: PlaylistEntity.self,
+            configurations: ModelConfiguration(url: directory.appending(path: "Playlists.store")),
+        )
+        let context = ModelContext(container)
+        context.insert(PlaylistEntity(Playlist(name: name, createdAt: Date(timeIntervalSince1970: 1_000))))
+        try context.save()
+    }
+
     /// Une base que SwiftData ne saura pas ouvrir : les fichiers existent mais
     /// n'ont rien d'une base SQLite.
     ///
@@ -204,7 +273,7 @@ struct PlaylistPersistenceTests {
     /// ferait reprendre un journal périmé à la base recréée.
     private func writeUnreadableStore() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for name in SwiftDataPlaylistRepository.storeFileNames {
+        for name in LocalDatabase.storeFileNames {
             try Data("ceci n'est pas une base".utf8).write(to: directory.appending(path: name))
         }
     }
