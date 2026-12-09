@@ -395,8 +395,10 @@ private struct ImagesSection: View {
 
 // MARK: - Lecteur
 
-/// Le lecteur et le mini-lecteur sur une file d'essai, avec leur propre
-/// `PlaybackController` : la galerie ne lit pas la bibliothèque.
+/// Le lecteur et le mini-lecteur sur une file d'essai, jouée par le
+/// `PlaybackController` de l'app : un second lecteur ferait deux `AVPlayer`
+/// et deux jeux de cibles `MPRemoteCommandCenter`. La galerie ne lit pas la
+/// bibliothèque.
 ///
 /// Les morceaux pointent sur `Documents/01.m4a`… : quand des fichiers y sont
 /// déposés, le lecteur les joue vraiment, et la position avance ; sinon
@@ -407,7 +409,7 @@ private struct PlayerPage: View {
     let page: SonicGallery.Page
     let paused: Bool
 
-    @State private var player = PlaybackController()
+    @Environment(PlaybackController.self) private var player
     @State private var showsQueue = false
 
     var body: some View {
@@ -433,7 +435,6 @@ private struct PlayerPage: View {
                     .sheet(isPresented: $showsQueue) { QueueSheet() }
             }
         }
-        .environment(player)
         .task {
             let start = page == .bare ? 3 : 0
             player.play(Self.songs(), startIndex: start)

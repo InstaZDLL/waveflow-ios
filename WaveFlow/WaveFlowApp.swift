@@ -26,6 +26,7 @@ struct WaveFlowApp: App {
             // lancement, jamais depuis l'interface (voir `SonicGallery`).
             if SonicGallery.isRequested {
                 SonicGallery(pages: SonicGallery.requestedPages)
+                    .environment(player)
             } else {
                 root
             }
