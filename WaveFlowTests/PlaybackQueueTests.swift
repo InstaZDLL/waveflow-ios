@@ -411,6 +411,7 @@ struct PlaybackQueueTests {
             collectionArtist: "Artiste",
             duration: 0,
             artworkURL: nil,
+            addedAt: nil,
         )
     }
 }

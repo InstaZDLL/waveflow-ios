@@ -48,6 +48,16 @@ nonisolated struct Song: Identifiable, Hashable, Sendable {
     /// fichier n'en embarque pas.
     let artworkURL: URL?
 
+    /// Arrivée du fichier dans la bibliothèque, `nil` quand le système de
+    /// fichiers ne la dit pas.
+    ///
+    /// Le pendant du `DATE_ADDED` du `MediaStore` d'Android, qu'iOS n'a pas :
+    /// [LibraryScanner] la lit dans le système de fichiers et dit pourquoi
+    /// cette date-là. `nil` plutôt qu'une date inventée : un morceau non daté
+    /// se range après tous les autres dans « ajout récent », et la suggestion
+    /// du jour ne prétend pas savoir quand il est arrivé.
+    let addedAt: Date?
+
     var displayArtist: String { artist.orUnknownArtist }
 
     var displayCollectionArtist: String { collectionArtist.orUnknownArtist }
