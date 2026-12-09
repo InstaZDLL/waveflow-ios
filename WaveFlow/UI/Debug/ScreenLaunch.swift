@@ -8,7 +8,8 @@ import SwiftUI
 /// Cibles : `albums`, `artists`, `songs`, `playlists` (la pastille ouverte),
 /// `search:<requête>`, `album:<titre>`, `artist:<nom>`, `playlist:<nom>`.
 /// Une playlist absente est créée avec les quatre premiers titres de la
-/// bibliothèque : le simulateur n'a pas d'autre moyen d'en avoir une.
+/// bibliothèque (ou moins, s'il n'y en a pas autant) : le simulateur n'a pas
+/// d'autre moyen d'en avoir une. Une playlist existante s'ouvre telle quelle.
 ///
 /// **Debug uniquement**, comme la galerie : aucun geste de l'app ne pose cet
 /// argument.
@@ -54,6 +55,9 @@ private struct ScreenLaunchModifier: ViewModifier {
     @Environment(PlaylistStore.self) private var playlists
 
     @State private var done = false
+    /// Vrai si la playlist de la cible vient d'être créée ici : seule
+    /// celle-là se complète, une playlist existante s'ouvre telle quelle.
+    @State private var createdPlaylist = false
 
     func body(content: Content) -> some View {
         content.task(id: "\(store.library.songs.count)-\(playlists.playlists.map(\.songIds.count))") {
@@ -73,20 +77,29 @@ private struct ScreenLaunchModifier: ViewModifier {
             if target.kind == "album", let album = library.albums.first(where: { $0.title == target.value }) {
                 path.append(BrowseRoute.album(album.id))
                 done = true
-            } else if let artist = library.artists.first(where: { $0.name == target.value }) {
+            } else if target.kind == "artist", let artist = library.artists.first(where: { $0.name == target.value }) {
                 path.append(BrowseRoute.artist(artist.id))
                 done = true
             }
         case "playlist":
             category = .playlists
-            guard !playlists.isLoading, library.songs.count >= 4 else { return }
+            guard !playlists.isLoading, let first = library.songs.first else { return }
+            // La création ne prend qu'un titre : la playlist se complète aux
+            // passages suivants, jusqu'à quatre titres — ou moins, si la
+            // bibliothèque n'en a pas autant.
+            let wanted = library.songs.prefix(4).map(\.id)
             guard let playlist = playlists.playlists.first(where: { $0.name == target.value }) else {
-                playlists.create(name: target.value, containing: library.songs[0].id)
+                // La création est asynchrone : un passage qui la devance ne
+                // doit pas en lancer une seconde.
+                if !createdPlaylist {
+                    playlists.create(name: target.value, containing: first.id)
+                    createdPlaylist = true
+                }
                 return
             }
-            if playlist.songIds.count < 4 {
-                for song in library.songs.prefix(4) where !playlist.songIds.contains(song.id) {
-                    playlists.add(song.id, to: playlist.id)
+            if createdPlaylist, playlist.songIds.count < wanted.count {
+                for id in wanted where !playlist.songIds.contains(id) {
+                    playlists.add(id, to: playlist.id)
                 }
                 return
             }
