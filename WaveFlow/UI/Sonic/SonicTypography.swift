@@ -289,7 +289,9 @@ struct SonicCounter: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             ForEach(Array(text.enumerated()), id: \.offset) { _, character in
                 let glyph = Text(String(character)).font(Font(font))
-                if character.isASCII, character.isNumber {
+                // Une cellule nulle (police sans les dix chiffres) écraserait
+                // chaque chiffre : la chasse naturelle reste alors lisible.
+                if character.isASCII, character.isNumber, cell > 0 {
                     glyph.frame(width: cell)
                 } else {
                     glyph
