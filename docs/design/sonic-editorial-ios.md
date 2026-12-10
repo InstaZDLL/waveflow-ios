@@ -368,10 +368,14 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
   pour l'iPad.
 - **Chaque bloc n'apparaît qu'avec des données réelles.** Une bibliothèque
   vide ne montre que la salutation et l'invitation à importer ; une
-  bibliothèque illisible, son erreur et « Réessayer ».
+  bibliothèque illisible, son erreur et « Réessayer ». Dans les deux cas, la
+  carte « En écoute » reste au-dessus si le lecteur tient encore un morceau
+  (S26 d'Android) : ce qui joue ne disparaît pas avec la bibliothèque.
 - **La salutation** (Playfair italique, soulignée de l'onde) change seule au
   palier suivant — 5 h, 18 h, 23 h, minuit — sans attendre un
-  rafraîchissement : l'écran dort jusqu'à l'heure du prochain changement. Le
+  rafraîchissement : l'écran dort jusqu'à l'heure du prochain changement, et
+  relit l'heure à chaque apparition, au retour au premier plan et à un
+  changement d'heure du système (fuseau, heure d'été). Le
   contenu de l'appareil se lit dessous. **Les réglages s'ouvrent par la roue
   posée à sa droite**, dans le contenu, et non dans la barre : la barre porte
   déjà le sélecteur de source, et le titre « Accueil » n'y entre qu'une fois
@@ -388,7 +392,8 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
   d'onglet.
 - **La suggestion du jour** disparaît quand son morceau est déjà celui du
   module de lecture. Elle change à minuit sans relancement : le dépôt suit
-  `NSCalendarDayChanged`, et l'écran la relit au retour au premier plan.
+  `NSCalendarDayChanged`, et `RootView` la relit au retour au premier plan,
+  quel que soit l'onglet ouvert.
 - **« Ajouts récents »** ne montre que les albums dont la date d'ajout se lit :
   un album sans date n'est pas récent, il serait seulement en fin de liste.
   *Tout voir* ouvre la pastille Albums.
