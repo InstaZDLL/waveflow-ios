@@ -107,9 +107,11 @@ struct RootView: View {
             }
         }
         .environment(\.musicSource, $source)
-        // Sur la racine, le choix vaut pour la fenêtre entière — le lecteur
-        // plein écran et les sheets compris.
-        .preferredColorScheme(theme.colorScheme)
+        // Le choix vaut pour la fenêtre entière — le lecteur plein écran et
+        // les sheets compris. Posé dès l'apparition, `initial` : chaque
+        // fenêtre a sa `RootView`, une seconde fenêtre (iPad) le reçoit donc
+        // en naissant.
+        .onChange(of: theme, initial: true) { _, theme in theme.applyToWindows() }
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.requestImport, ImportAction { importing = true })
         .fullScreenCover(isPresented: $showPlayer) {

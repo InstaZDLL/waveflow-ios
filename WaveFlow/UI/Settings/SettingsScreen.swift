@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Les réglages de l'application, empilés sur l'accueil : l'apparence, le
 /// serveur, et ce que l'application dit d'elle-même.
@@ -88,12 +89,28 @@ struct SettingsScreen: View {
 
 extension ThemeChoice {
 
-    /// L'apparence imposée, `nil` pour suivre le système.
-    var colorScheme: ColorScheme? {
+    /// Le style imposé aux fenêtres, `.unspecified` pour suivre le système.
+    var interfaceStyle: UIUserInterfaceStyle {
         switch self {
-        case .system: nil
+        case .system: .unspecified
         case .light: .light
         case .dark: .dark
+        }
+    }
+
+    /// Pose le thème sur toutes les fenêtres de l'application.
+    ///
+    /// Sur la fenêtre plutôt que par `preferredColorScheme` : revenu à `nil`,
+    /// ce dernier ne rend pas l'apparence du système à ce qui est déjà
+    /// présenté — le lecteur plein écran restait sombre sur un système clair
+    /// (mesuré au simulateur, iOS 26). La fenêtre transmet son style à tout
+    /// ce qu'elle présente, lecteur, sheets, alertes et sélecteur de fichiers
+    /// compris, et `.unspecified` rend vraiment la main au système.
+    func applyToWindows() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = interfaceStyle
+            }
         }
     }
 }

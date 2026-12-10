@@ -400,7 +400,9 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
 - **« Écoutés récemment »** ne répète pas l'album de la carte « Reprendre ».
 - **Les réglages sont un `Form`** (`sonicFormPage()`), poussé dans la pile de
   l'accueil, en trois sections : *Apparence* (Système, Clair, Sombre, gardé
-  dans `UserDefaults` et posé par `preferredColorScheme` à la racine),
+  dans `UserDefaults` et posé sur les fenêtres par
+  `overrideUserInterfaceStyle` — `preferredColorScheme(nil)` laissait le
+  lecteur ouvert dans l'ancien thème),
   *Serveur* (« Compte » quand une session existe, sinon « Se connecter à un
   serveur » ; les deux passent la source en mode serveur) et *À propos* (la
   version). Pas de section *Son* pour l'instant.
