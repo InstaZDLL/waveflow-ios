@@ -177,8 +177,11 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   SwiftData des playlists (`LocalDatabase`, fichier `Playlists.store` — ne pas le renommer, ce
   serait perdre les playlists des installations existantes) et suit donc sa dégradation par
   paliers. Une écoute, c'est 20 s du morceau parcourues en lecture, sauts exclus
-  (`ListeningTally`, le seuil d'Android) : le lecteur lui signale chaque `seek` par
-  `seeked(to:)`, sans quoi une suite de petits sauts en avant compterait une écoute. La **suggestion du jour** est l'algorithme d'Android
+  (`ListeningTally`, le seuil d'Android). **Le lecteur ne l'alimente pas encore** : tant que
+  `PlaybackController` n'est pas branché, rien n'entre dans l'historique. Ce branchement devra
+  appeler `start(songID:at:)` à chaque morceau chargé, `observe(position:)` à chaque position
+  de l'observateur périodique, et `seeked(to:)` à chaque `seek` — sans ce dernier, une suite de
+  petits sauts en avant compterait une écoute. La **suggestion du jour** est l'algorithme d'Android
   (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
   règles S1–S26 de `../waveflow-android/docs/suggestion-du-jour.md`, sans la source serveur.
 - *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les

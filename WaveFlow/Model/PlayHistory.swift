@@ -41,7 +41,8 @@ nonisolated struct PlayHistoryEntry: Hashable, Sendable {
 /// compteur à l'échéance ; ici, l'observateur périodique d'`AVPlayer` livre
 /// déjà la position toutes les demi-secondes.
 ///
-/// Usage, depuis `PlaybackController` :
+/// Usage, depuis `PlaybackController` — qui ne l'alimente pas encore : tant
+/// que ce branchement manque, rien n'entre dans l'historique :
 /// - à chaque morceau chargé — y compris le même relancé depuis le début par
 ///   « répéter le morceau » ou par « précédent », qui est une autre écoute —
 ///   appeler [start(songID:at:)] ;
