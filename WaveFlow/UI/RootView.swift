@@ -46,8 +46,13 @@ struct RootView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(PlaybackController.self) private var player
     @Environment(PlaylistStore.self) private var playlistStore
+    @Environment(PlayHistoryStore.self) private var playHistoryStore
 
-    @State private var selectedTab = RootTab.library
+    /// Le thème choisi dans les réglages, posé sur toute la fenêtre.
+    @AppStorage(ThemeChoice.storageKey) private var theme = ThemeChoice.system
+
+    /// L'accueil au lancement, comme sur Android.
+    @State private var selectedTab = RootTab.home
 
     /// La source affichée. Ancrée ici : les deux catalogues ne se mêlent pas,
     /// et changer de source change tout l'écran, pas une liste.
@@ -57,6 +62,7 @@ struct RootView: View {
     // l'accessoire au premier morceau lancé change l'identité du `TabView` et
     // jetterait l'état des vues filles — on se retrouverait ramené à la
     // bibliothèque en appuyant sur « Lire » depuis un album.
+    @State private var homePath = NavigationPath()
     @State private var libraryPath = NavigationPath()
     @State private var searchPath = NavigationPath()
 
@@ -70,10 +76,9 @@ struct RootView: View {
     @State private var importing = false
     @State private var importReport: String?
 
-    /// Les onglets, comme Android : la bibliothèque, à pastilles, et la
-    /// recherche. L'accueil viendra en tête — un cas de plus ici, et son `Tab`
-    /// en premier dans [tabs].
-    private enum RootTab { case library, search }
+    /// Les onglets, comme Android : l'accueil, la bibliothèque, à pastilles,
+    /// et la recherche.
+    private enum RootTab { case home, library, search }
 
     var body: some View {
         Group {
@@ -100,6 +105,9 @@ struct RootView: View {
             }
         }
         .environment(\.musicSource, $source)
+        // Sur la racine, le choix vaut pour la fenêtre entière — le lecteur
+        // plein écran et les sheets compris.
+        .preferredColorScheme(theme.colorScheme)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.requestImport, ImportAction { importing = true })
         .fullScreenCover(isPresented: $showPlayer) {
@@ -150,16 +158,23 @@ struct RootView: View {
         }
         #if DEBUG
         .screenLaunch(
-            tab: { if $0 { selectedTab = .search } },
+            tab: { kind in
+                switch kind {
+                case "search": selectedTab = .search
+                case "settings": homePath.append(HomeRoute.settings)
+                default: selectedTab = .library
+                }
+            },
             category: $libraryCategory,
             path: $libraryPath,
         )
         #endif
-        // Les deux observations démarrent ici, une fois : les écrans lisent les
+        // Les observations démarrent ici, une fois : les écrans lisent les
         // stores, ils n'ouvrent jamais leur propre flux.
         .task {
             store.load()
             playlistStore.load()
+            playHistoryStore.load()
         }
     }
 
@@ -169,6 +184,11 @@ struct RootView: View {
     /// réinitialiserait sinon au premier morceau lancé.
     private var tabs: some View {
         TabView(selection: $selectedTab) {
+            Tab("Accueil", systemImage: "house", value: RootTab.home) {
+                HomeScreen(path: $homePath, openCategory: openLibrary) {
+                    showPlayer = true
+                }
+            }
             Tab("Bibliothèque", systemImage: "square.stack", value: RootTab.library) {
                 LibraryScreen(path: $libraryPath, category: $libraryCategory, sortChoices: $librarySorts)
             }
@@ -179,6 +199,15 @@ struct RootView: View {
                 SearchScreen(path: $searchPath)
             }
         }
+    }
+
+    /// Ouvre la bibliothèque sur [category], depuis une étagère de l'accueil ou
+    /// *Tout voir*. La pile revient à sa racine : on vient voir la catégorie,
+    /// pas l'album qu'on y avait laissé ouvert.
+    private func openLibrary(on category: LibraryCategory) {
+        libraryCategory = category
+        libraryPath = NavigationPath()
+        selectedTab = .library
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {

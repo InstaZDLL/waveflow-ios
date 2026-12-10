@@ -1,0 +1,99 @@
+import SwiftUI
+
+/// Les réglages de l'application, empilés sur l'accueil : l'apparence, le
+/// serveur, et ce que l'application dit d'elle-même.
+///
+/// Pas de section *Son* : le ReplayGain et l'égaliseur d'Android demandent
+/// une chaîne audio (`AVAudioEngine`) que le lecteur d'ici n'a pas encore —
+/// un chantier à part (décision du 10 décembre 2026). Chaque réglage exposé
+/// ici agit réellement : un interrupteur qui ne commanderait rien se lirait
+/// comme une panne.
+///
+/// Un `Form` natif : la page garde ses contrôles et leurs couleurs
+/// (`sonicFormPage`), comme l'écran Serveur.
+struct SettingsScreen: View {
+
+    @AppStorage(ThemeChoice.storageKey) private var theme = ThemeChoice.system
+
+    @Environment(ServerConnection.self) private var connection
+    @Environment(\.musicSource) private var source
+
+    var body: some View {
+        Form {
+            // Un `Picker` en ligne plutôt que trois boutons : VoiceOver dit
+            // quel thème est choisi, et « 1 sur 3 ».
+            Section("Apparence") {
+                Picker("Thème", selection: $theme) {
+                    ForEach(ThemeChoice.allCases) { choice in
+                        Text(choice.label).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+
+            Section("Serveur") {
+                serverRow
+            }
+
+            Section("À propos") {
+                LabeledContent("WaveFlow", value: "Version \(Self.version)")
+            }
+        }
+        .sonicFormPage()
+        .navigationTitle("Réglages")
+        // En grand, comme la page d'Android : l'accueil pose une barre en
+        // ligne, que la page empilée hériterait sinon.
+        .navigationBarTitleDisplayMode(.large)
+        // La session enregistrée, relue si l'écran Serveur ne l'a pas encore
+        // fait : sans elle, la ligne proposerait de se connecter à qui l'est
+        // déjà.
+        .task { connection.restore() }
+    }
+
+    /// Le serveur est un réglage parmi d'autres, pas une section de la
+    /// bibliothèque. La ligne mène à la vue Serveur — le compte, ou la
+    /// connexion —, la même que le sélecteur de source.
+    private var serverRow: some View {
+        let host = connection.connection?.address.origin.host()
+        return Button {
+            source.wrappedValue = .server
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(host == nil ? "Se connecter à un serveur" : "Compte")
+                        .foregroundStyle(Color.primary)
+                    // Connecté, l'adresse dit à quoi ; sinon, ce qu'on y gagne.
+                    Text(host ?? "Écouter la bibliothèque d'un serveur WaveFlow")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Ouvre la vue Serveur")
+    }
+
+    /// La version affichée, celle du bundle.
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    }
+}
+
+extension ThemeChoice {
+
+    /// L'apparence imposée, `nil` pour suivre le système.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}

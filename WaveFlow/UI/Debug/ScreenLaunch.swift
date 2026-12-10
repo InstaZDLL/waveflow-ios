@@ -6,7 +6,8 @@ import SwiftUI
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicScreen artists
 ///
 /// Cibles : `albums`, `artists`, `songs`, `playlists` (la pastille ouverte),
-/// `search:<requête>`, `album:<titre>`, `artist:<nom>`, `playlist:<nom>`.
+/// `search:<requête>`, `album:<titre>`, `artist:<nom>`, `playlist:<nom>`,
+/// `settings` (les réglages, empilés sur l'accueil).
 /// Une playlist absente est créée avec les quatre premiers titres de la
 /// bibliothèque (ou moins, s'il n'y en a pas autant, et vide si elle est
 /// vide) : le simulateur n'a pas d'autre moyen d'en avoir une. Une playlist
@@ -37,18 +38,21 @@ nonisolated enum ScreenLaunch {
 extension View {
 
     /// Applique la cible de `-SonicScreen`, une fois ce qu'elle désigne lu.
+    ///
+    /// - Parameter tab: reçoit le genre de la cible (`search`, `settings`,
+    ///   `album`…), pour choisir l'onglet où elle s'ouvre.
     func screenLaunch(
-        tab: @escaping (Bool) -> Void,
+        tab: @escaping (String) -> Void,
         category: Binding<LibraryCategory>,
         path: Binding<NavigationPath>,
     ) -> some View {
-        modifier(ScreenLaunchModifier(showSearch: tab, category: category, path: path))
+        modifier(ScreenLaunchModifier(showTab: tab, category: category, path: path))
     }
 }
 
 private struct ScreenLaunchModifier: ViewModifier {
 
-    let showSearch: (Bool) -> Void
+    let showTab: (String) -> Void
     @Binding var category: LibraryCategory
     @Binding var path: NavigationPath
 
@@ -77,9 +81,11 @@ private struct ScreenLaunchModifier: ViewModifier {
     private func apply() {
         guard !done, let target = ScreenLaunch.target else { return }
         let library = store.library
+        // L'onglet d'abord : l'application s'ouvre sur l'accueil, et la cible
+        // est ailleurs, sauf les réglages.
+        showTab(target.kind)
         switch target.kind {
-        case "search":
-            showSearch(true)
+        case "search", "settings":
             done = true
         case "album", "artist":
             category = target.kind == "album" ? .albums : .artists
