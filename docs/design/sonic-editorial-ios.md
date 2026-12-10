@@ -229,6 +229,8 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Player/Atmosphere.swift` | la recette de la nappe de la pochette (Foundation, harnais Linux) |
 | `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark` |
 | `UI/Debug/SonicGallery.swift` | la galerie (Debug seulement) |
+| `UI/Home/` | l'onglet Accueil (`HomeScreen`, `SuggestionOfTheDay`) et ses règles : salutation, blocs montrés, étagères (`HomeRules.swift`, Foundation, harnais Linux) |
+| `UI/Settings/` | la page Réglages (`SettingsScreen`) et le choix du thème (`ThemeChoice.swift`, Foundation, harnais Linux) |
 | `UI/Library/` | l'onglet Bibliothèque ; `CategorySelector` (dans `Pills.swift`), `CollectionRow`, `LibraryTrackRow` ; les règles de tri et de compte (`LibraryRules.swift`, Foundation, harnais Linux) |
 | `UI/Browse/` | la page d'un album, d'un artiste, d'une playlist (`CollectionPage`), ses routes (`BrowseRoute`, `BrowseStack`) et les règles du repli (`CollectionRules.swift`, Foundation, harnais Linux) |
 
@@ -254,6 +256,12 @@ lancement), `form` (seule : un `Form` défile lui-même) ; sans page, toutes
 les autres défilent ; sur `controls`, la position du
 sillage avance comme dans le lecteur.
 
+Deux pages montrent l'accueil, seules et en plein écran, sur une
+bibliothèque de neuf morceaux fixés dans le code (pochettes dessinées au
+lancement, rien à déposer) : `home` avec un historique — la carte
+« Reprendre » et « Écoutés récemment » —, `homestart` sans historique, avec
+la carte de départ.
+
 Quatre pages montrent le lecteur en vrai, chacune seule et en plein écran —
 jamais dans le défilé sans page : elles jouent une file de six morceaux de
 `Documents/01.m4a` à `06.m4a`, à y déposer (n'importe quel son fait
@@ -266,6 +274,9 @@ page met la lecture en pause, pour voir la pochette en retrait :
 ```bash
 xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery bare paused
 ```
+
+Hors galerie, l'argument `-SonicScreen` ouvre l'app réelle sur un écran
+donné ; `settings` pousse les Réglages dans la pile de l'accueil.
 
 L'apparence, la taille de texte et « Réduire les animations » se
 règlent sur le simulateur, comme un utilisateur le ferait :
@@ -289,8 +300,8 @@ xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.st
 1. **Fondations** (ce document) : jetons, typographie, composants partagés, la
    palette appliquée aux écrans existants — couleurs et fonds, pas de mise en
    page. Le mini-lecteur et Now Playing gardent leur composition.
-2. Adaptation des écrans : Now Playing et mini-lecteur (faits, § 6), accueil,
-   bibliothèque, albums.
+2. Adaptation des écrans : Now Playing et mini-lecteur (faits, § 6),
+   bibliothèque et albums (faits, § 10), accueil et réglages (faits, § 11).
 3. Validation visuelle sur simulateur.
 4. Catalogue distant du serveur WaveFlow.
 
@@ -298,9 +309,9 @@ xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.st
 
 Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
 
-- **Deux onglets**, Bibliothèque et Recherche (`Tab(role: .search)`), dans
-  la barre d'onglets native ; l'accueil viendra en tête. La spec Android a
-  trois destinations ; iOS n'a pas d'onde sous l'onglet ouvert, la barre
+- **Trois onglets**, Accueil, Bibliothèque et Recherche
+  (`Tab(role: .search)`), dans la barre d'onglets native, comme les trois
+  destinations d'Android ; iOS n'a pas d'onde sous l'onglet ouvert, la barre
   native dit elle-même où l'on est.
 - **Les pastilles sont un état de l'écran**, pas une route : iOS n'a pas la
   mort de processus d'Android à traverser. La pastille ouverte et le tri de
@@ -347,3 +358,49 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
   l'artiste* ; la page d'un album n'a pas « Voir l'album », celle d'un artiste
   pas « Voir l'artiste ». Sur la page d'une playlist, *Retirer de la
   playlist* remplace l'ajout, et le mode édition réordonne et retire.
+
+## 11. Accueil et réglages
+
+Les sections « Accueil » et « Réglages » de la spec, sur iOS :
+
+- **L'accueil est le premier onglet**, ouvert au lancement. Sa colonne reste
+  centrée et bornée (840 pt), comme sur Android ; rien n'est encore décidé
+  pour l'iPad.
+- **Chaque bloc n'apparaît qu'avec des données réelles.** Une bibliothèque
+  vide ne montre que la salutation et l'invitation à importer ; une
+  bibliothèque illisible, son erreur et « Réessayer ».
+- **La salutation** (Playfair italique, soulignée de l'onde) change seule au
+  palier suivant — 5 h, 18 h, 23 h, minuit — sans attendre un
+  rafraîchissement : l'écran dort jusqu'à l'heure du prochain changement. Le
+  contenu de l'appareil se lit dessous. **Les réglages s'ouvrent par la roue
+  posée à sa droite**, dans le contenu, et non dans la barre : la barre porte
+  déjà le sélecteur de source, et le titre « Accueil » n'y entre qu'une fois
+  la salutation passée dessous.
+- **Le module de lecture** montre une seule carte, par priorité : « En
+  écoute » (avec sa progression, ouvre le lecteur), puis « Reprendre » (le
+  dernier morceau de l'historique, relancé dans son album), puis la carte de
+  départ et son action *Au hasard*. Tant que l'historique se charge, il ne
+  montre rien : la carte de départ ne doit pas clignoter avant « Reprendre ».
+  La carte de départ dit « Ta musique est là. » : le tutoiement du reste de
+  l'interface iOS remplace le « Votre » d'Android.
+- **Les étagères** (Albums, Artistes, Titres, Playlists) portent leur compte
+  et ouvrent la pastille correspondante de la Bibliothèque, qui change
+  d'onglet.
+- **La suggestion du jour** disparaît quand son morceau est déjà celui du
+  module de lecture. Elle change à minuit sans relancement : le dépôt suit
+  `NSCalendarDayChanged`, et l'écran la relit au retour au premier plan.
+- **« Ajouts récents »** ne montre que les albums dont la date d'ajout se lit :
+  un album sans date n'est pas récent, il serait seulement en fin de liste.
+  *Tout voir* ouvre la pastille Albums.
+- **« Écoutés récemment »** ne répète pas l'album de la carte « Reprendre ».
+- **Les réglages sont un `Form`** (`sonicFormPage()`), poussé dans la pile de
+  l'accueil, en trois sections : *Apparence* (Système, Clair, Sombre, gardé
+  dans `UserDefaults` et posé par `preferredColorScheme` à la racine),
+  *Serveur* (« Compte » quand une session existe, sinon « Se connecter à un
+  serveur » ; les deux passent la source en mode serveur) et *À propos* (la
+  version). Pas de section *Son* pour l'instant.
+- **Accessibilité** : la pochette des cartes passe de 96 à 64 pt aux grandes
+  tailles de texte, pour laisser la place aux titres ; chaque bouton de
+  lecture se nomme (« Reprendre … », « Écouter … ») ; seule la nappe des
+  cartes s'anime, d'un fondu de couleur que « Réduire les animations »
+  garde, comme dans le lecteur.
