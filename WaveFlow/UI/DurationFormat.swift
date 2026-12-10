@@ -55,3 +55,13 @@ nonisolated func spokenDuration(_ seconds: TimeInterval) -> String {
     .map { count, unit in "\(count) \(unit)\(count > 1 ? "s" : "")" }
     return parts.isEmpty ? "0 seconde" : parts.joined(separator: " ")
 }
+
+/// Où en est la lecture, dit à VoiceOver : « 1 minute 5 secondes sur
+/// 3 minutes », ou « Durée inconnue » tant que le fichier ne la donne pas.
+///
+/// Une seule formule pour le grand sillage et le mini-lecteur, dont le
+/// sillage compact se tait : les deux disent la même chose du même morceau.
+nonisolated func spokenProgress(position: TimeInterval, duration: TimeInterval) -> String {
+    guard duration > 0, duration.isFinite else { return "Durée inconnue" }
+    return "\(spokenDuration(position)) sur \(spokenDuration(duration))"
+}

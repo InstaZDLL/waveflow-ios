@@ -1,177 +1,616 @@
 import SwiftUI
 
-/// Lecteur plein écran.
+/// Now Playing — l'écran qui définit WaveFlow : la pochette en grand, la
+/// lumière qu'elle répand, le disque vert et le sillage. Tout le reste se tait.
 ///
-/// Le fond reprend la couleur dominante de la pochette (voir [ArtworkAccent]),
-/// fondue vers le noir : c'est ce qui donne l'impression que l'écran « habite »
-/// l'album en cours.
+/// La composition est celle d'Android (`NowPlayingScreen.kt`, spec Sonic
+/// Editorial) : une barre légère, la pochette qui prend toute la hauteur
+/// qui reste, le titre aligné à gauche, puis **le pont** — le sillage, les
+/// commandes et la suite — posé sur l'écran même, au pied. La lumière de la
+/// pochette ([Atmosphere]) n'est jamais l'accent : le disque de lecture reste
+/// vert, quelle que soit la pochette.
+///
+/// L'écran honore l'apparence du système : la nappe est sombre en sombre et
+/// pâle en clair, les encres sont celles de Sonic.
+///
+/// **Ce qui n'est pas affiché, faute d'exister sur iOS** : ni paroles, ni
+/// vitesse, ni minuterie, ni boucle A-B, ni favori. Pas de bouton
+/// « Paroles », pas de pastilles d'état, et pas de « Plus » : il n'aurait
+/// rien à offrir. Sa place reste vide, pour que le contexte de lecture reste
+/// au centre.
 struct NowPlayingScreen: View {
 
     @Environment(PlaybackController.self) private var player
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var accent = ArtworkAccent.fallback
+    /// La couleur d'ensemble de la dernière pochette lue par l'écran. Elle
+    /// tient la nappe pendant qu'une pochette encore jamais lue se charge :
+    /// l'ancienne lumière passe à la nouvelle sans repasser par celle de Sonic.
+    @State private var dominant: SonicRGB?
 
-    /// Position en cours de glissement. Tant que le doigt est posé, le curseur
-    /// suit la main et non le lecteur — sinon il sauterait en arrière à chaque
-    /// tic de position.
-    @State private var scrubbing: TimeInterval?
+    /// La file peut se vider pendant que l'écran redescend : on garde le
+    /// dernier morceau connu plutôt que de le faire disparaître d'un coup.
+    @State private var lastSong: Song?
+
+    @State private var showsQueue = false
+
+    var body: some View {
+        // Le cache d'abord : une pochette déjà lue donne sa nappe dès la
+        // première image, sans fondu à chaque ouverture du lecteur. Le fondu
+        // reste pour un vrai changement de morceau.
+        let accent = ArtworkAccent.cached(for: player.currentSong?.artworkURL) ?? dominant
+        let pool = Atmosphere.pool(dominant: accent, dark: colorScheme == .dark)
+        ZStack {
+            AtmosphereBackground(pool: pool)
+
+            if let song = player.currentSong ?? lastSong {
+                content(for: song, pool: pool)
+            } else {
+                ContentUnavailableView("Rien en lecture", systemImage: "music.note")
+            }
+        }
+        .sonicPage()
+        .task(id: player.currentSong?.artworkURL) {
+            let color = await ArtworkAccent.dominant(for: player.currentSong?.artworkURL)
+            // La tâche d'un morceau quitté est annulée, mais l'extraction
+            // détachée va au bout : sans cette garde, une pochette lente à
+            // lire repeindrait la nappe du morceau suivant. Course non
+            // éprouvée par un test.
+            guard !Task.isCancelled else { return }
+            dominant = color
+        }
+        .onChange(of: player.currentSong, initial: true) { _, song in
+            if let song { lastSong = song }
+        }
+        .sheet(isPresented: $showsQueue) {
+            QueueSheet()
+        }
+        // Le geste d'échappement de VoiceOver (le Z à deux doigts) referme le
+        // lecteur, comme le chevron.
+        .accessibilityAction(.escape) { dismiss() }
+    }
+
+    private func content(for song: Song, pool: SonicRGB) -> some View {
+        VStack(spacing: 0) {
+            NowPlayingTopBar(song: song) { dismiss() }
+
+            GeometryReader { geometry in
+                NowPlayingBody(
+                    song: song,
+                    pool: pool,
+                    height: geometry.size.height,
+                    gutter: SonicSpacing.gutter(forWidth: geometry.size.width),
+                    onCollapse: { dismiss() },
+                    onOpenQueue: { showsQueue = true },
+                )
+            }
+        }
+    }
+}
+
+// MARK: - La lumière
+
+/// La nappe de la pochette, peinte une fois par couleur : une ellipse centrée
+/// sur la pochette, qui déborde vers le haut de l'écran et s'éteint avant les
+/// commandes, puis le **lavis** — la même lumière, faible, qui descend jusqu'au
+/// pont et s'éteint au pied. Pas de flou, pas de dérive.
+///
+/// Au changement de morceau, la nouvelle nappe se fond sur l'ancienne en
+/// 900 ms : un fondu, gardé sous « Réduire les animations ». Sous « Réduire la
+/// transparence », rien ne change : la nappe est peinte sur la toile opaque,
+/// rien ne passe derrière elle.
+private struct AtmosphereBackground: View {
+
+    let pool: SonicRGB
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [accent, accent.mix(with: .black, by: 0.65), .black],
-                startPoint: .top,
-                endPoint: .bottom,
+            Color.sonicCanvas
+            AtmosphereLayer(pool: pool)
+                .id(pool)
+                .transition(.opacity)
+        }
+        .animation(.sonicLight, value: pool)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AtmosphereLayer: View {
+
+    let pool: SonicRGB
+
+    var body: some View {
+        let color = Color(uiColor: pool.uiColor)
+        Canvas { context, size in
+            // La nappe : un dégradé radial, aplati en ellipse.
+            let center = CGPoint(x: size.width / 2, y: size.height * Self.centerY)
+            let radius = size.width * Self.radius
+            var ellipse = context
+            ellipse.translateBy(x: center.x, y: center.y)
+            ellipse.scaleBy(x: 1, y: size.height * Self.height / radius)
+            ellipse.fill(
+                Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)),
+                with: .radialGradient(
+                    Gradient(stops: [
+                        .init(color: color.opacity(Atmosphere.coreAlpha), location: 0),
+                        .init(color: color.opacity(Atmosphere.coreAlpha * Self.coreFade), location: Self.core),
+                        // Vers la même teinte transparente, pas vers `.clear` :
+                        // un fondu vers le noir transparent griserait le bord.
+                        .init(color: color.opacity(0), location: 1),
+                    ]),
+                    center: .zero,
+                    startRadius: 0,
+                    endRadius: radius,
+                ),
             )
-            .ignoresSafeArea()
 
-            if let song = player.currentSong {
-                content(for: song)
-            } else {
-                ContentUnavailableView("Rien en lecture", systemImage: "music.note")
-                    .foregroundStyle(.white)
+            // Le lavis : un seul dégradé vertical, sans bord.
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: color.opacity(Self.washTop), location: 0),
+                        .init(color: color.opacity(Self.washMiddle), location: Self.washMiddleAt),
+                        .init(color: color.opacity(0), location: 1),
+                    ]),
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: 0, y: size.height),
+                ),
+            )
+        }
+    }
+
+    // Les mesures d'Android (`Atmosphere.kt`, `NowPlayingScreen.kt`).
+    /// Le centre de la nappe, en part de la hauteur.
+    static let centerY = 0.34
+    /// Sa demi-largeur, en part de la largeur : elle déborde des bords…
+    static let radius = 0.95
+    /// … et sa demi-hauteur, en part de la hauteur.
+    static let height = 0.42
+    /// Où le cœur plein cède au dégradé.
+    static let core = 0.35
+    static let coreFade = 0.7
+    /// Le lavis : faible en haut, éteint au pied.
+    static let washTop = 0.16
+    static let washMiddle = 0.10
+    static let washMiddleAt = 0.62
+}
+
+// MARK: - La barre
+
+/// Trois éléments : réduire, le contexte de lecture au centre — le symbole,
+/// « EN LECTURE » et où l'on en est —, et une place vide à droite, celle de
+/// « Plus » sur Android, qui n'aurait rien à offrir ici.
+private struct NowPlayingTopBar: View {
+
+    @Environment(PlaybackController.self) private var player
+
+    let song: Song
+    let onCollapse: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onCollapse) {
+                // L'icône s'arrête au dernier cran hors accessibilité : au-delà,
+                // elle sortirait de sa cible de 44 pt et de la marge de l'écran,
+                // et son pendant invisible, à droite, ne la centrerait plus.
+                // Le grand aperçu du contenu prend le relais, comme sur les
+                // barres du système.
+                Image(systemName: "chevron.down")
+                    .font(.title3.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(Color.sonicInk2)
+                    .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
+                    .contentShape(.rect)
             }
-        }
-        .preferredColorScheme(.dark)
-        .task(id: player.currentSong?.artworkURL) {
-            accent = await ArtworkAccent.color(for: player.currentSong?.artworkURL)
-        }
-    }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Réduire le lecteur")
+            .accessibilityShowsLargeContentViewer {
+                Label("Réduire le lecteur", systemImage: "chevron.down")
+            }
 
-    private func content(for song: Song) -> some View {
-        VStack(spacing: 0) {
-            header(for: song)
-
-            Spacer(minLength: 16)
-
-            ArtworkView(url: song.artworkURL, cornerRadius: 16)
-                .aspectRatio(1, contentMode: .fit)
-                .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
-                .padding(.horizontal, 24)
-
-            Spacer(minLength: 16)
-
-            title(for: song)
-            seekBar
-            controls
-
-            Spacer().frame(height: 24)
-        }
-        .foregroundStyle(.white)
-    }
-
-    private func header(for song: Song) -> some View {
-        ZStack {
             VStack(spacing: 2) {
-                Text("EN LECTURE")
-                    .font(.caption2)
-                    .tracking(1.5)
-                    .foregroundStyle(.white.opacity(0.6))
-                Text(song.album ?? "Bibliothèque locale")
-                    .font(.footnote.weight(.medium))
-                    .lineLimit(1)
-            }
-
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.title3.weight(.semibold))
-                        .frame(width: 44, height: 44)
+                HStack(spacing: 6) {
+                    // L'onde marque ce qui joue : l'accent en lecture, l'encre
+                    // au repos. Elle ne bouge pas — rien ne redessine
+                    // l'en-tête pendant l'écoute.
+                    WaveMark(color: player.isPlaying ? .sonicAccent : .sonicInk3, width: 16)
+                    Text(player.isPlaying ? "En lecture" : "En pause")
+                        .sonicFont(.label)
+                        .foregroundStyle(Color.sonicInk3)
                 }
-                .accessibilityLabel("Réduire le lecteur")
-                Spacer()
+                Text(context)
+                    .sonicFont(.compactTitle)
+                    .foregroundStyle(Color.sonicInk)
+                    .sonicLineLimit()
+                    .multilineTextAlignment(.center)
             }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            Color.clear
+                .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 4)
+        .frame(minHeight: 56)
     }
 
-    private func title(for song: Song) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    /// Où l'on en est : « Piste 2 sur 7 » quand la file en compte plusieurs —
+    /// le rang dans l'ordre de lecture, aléatoire compris —, sinon l'album, ou
+    /// la source.
+    private var context: String {
+        if let position = player.currentPosition, player.queue.count > 1 {
+            return "Piste \(position) sur \(player.queue.count)"
+        }
+        return song.album?.nonBlank ?? "Bibliothèque locale"
+    }
+}
+
+// MARK: - Le corps
+
+/// La pochette, le titre et le pont, disposés selon la place ([NowPlayingLayout]).
+///
+/// Dans une vue à défilement : en disposition compacte, à police très
+/// agrandie, le pont peut dépasser la hauteur, et il défile alors plutôt que
+/// de couper les commandes. Tant que tout tient, rien ne défile.
+private struct NowPlayingBody: View {
+
+    let song: Song
+    let pool: SonicRGB
+    let height: CGFloat
+    let gutter: CGFloat
+    let onCollapse: () -> Void
+    let onOpenQueue: () -> Void
+
+    @State private var overflows = false
+
+    var body: some View {
+        ScrollView {
+            NowPlayingLayout(height: height, gutter: gutter) {
+                CoverStage(song: song, pool: pool, onCollapse: onCollapse)
+                TitleBlock(song: song)
+                Deck(onOpenQueue: onOpenQueue)
+            }
+        }
+        .scrollDisabled(!overflows)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(overflows ? .automatic : .hidden)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height > geometry.containerSize.height + 1
+        } action: { _, overflow in
+            overflows = overflow
+        }
+    }
+}
+
+/// La pochette n'a pas de taille : elle reçoit la hauteur que le titre et le
+/// pont lui laissent, plafonnée à la largeur (et à 520 pt). Le pont s'appuie
+/// au pied de l'écran, la pochette se centre dans ce qu'il laisse.
+///
+/// Sous 120 pt — une fenêtre basse, une police très agrandie —, la
+/// disposition devient **compacte** : une vignette de 96 pt à gauche du titre,
+/// les commandes à leur taille. Le seuil est celui d'Android, bas à dessein :
+/// une pochette moyenne au-dessus des commandes se lit mieux qu'une vignette
+/// sous un grand vide.
+///
+/// Trois vues, dans cet ordre : la pochette, le titre, le pont. Un `Layout`
+/// plutôt que des piles : la place de la pochette dépend de la hauteur
+/// mesurée du reste, et la disposition compacte change la largeur proposée
+/// au titre.
+private struct NowPlayingLayout: Layout {
+
+    /// La hauteur visible, celle que le contenu remplit quand il tient.
+    let height: CGFloat
+    let gutter: CGFloat
+
+    private struct Arrangement {
+        var cover: CGRect
+        var title: CGRect
+        var deck: CGRect
+        var height: CGFloat
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 0
+        return CGSize(width: width, height: arrange(width: width, subviews: subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let arrangement = arrange(width: bounds.width, subviews: subviews)
+        for (subview, frame) in zip(subviews, [arrangement.cover, arrangement.title, arrangement.deck]) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size),
+            )
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> Arrangement {
+        guard subviews.count == 3 else {
+            return Arrangement(cover: .zero, title: .zero, deck: .zero, height: height)
+        }
+        // La pochette prend la place qu'on lui donne : seuls le titre et le
+        // pont se mesurent.
+        let (title, deck) = (subviews[1], subviews[2])
+
+        // Sur une tablette, le titre et les commandes ne s'étirent pas : leur
+        // colonne est bornée, et centrée.
+        let column = max(min(width - gutter * 2, Self.detailsMax), 0)
+        let x = (width - column) / 2
+        let deckHeight = deck.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
+        let titleHeight = title.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
+        let details = titleHeight + Self.deckGap + deckHeight
+
+        let side = min(column, height - Self.coverTop - Self.coverGap - details, Self.coverCap)
+        if side >= Self.compactBelow {
+            let coverY = max((height - side - Self.coverGap - details) / 2, Self.coverTop)
+            return Arrangement(
+                cover: CGRect(x: (width - side) / 2, y: coverY, width: side, height: side),
+                title: CGRect(x: x, y: height - details, width: column, height: titleHeight),
+                deck: CGRect(x: x, y: height - deckHeight, width: column, height: deckHeight),
+                height: height,
+            )
+        }
+
+        // Compacte : la vignette à gauche du titre, l'ensemble au pied, à
+        // portée du pouce.
+        let titleWidth = max(column - Self.compactCover - Self.compactSpacing, 0)
+        let compactTitle = title.sizeThatFits(ProposedViewSize(width: titleWidth, height: nil)).height
+        let row = max(Self.compactCover, compactTitle)
+        let total = row + Self.deckGap + deckHeight
+        let contentHeight = max(height, total)
+        let rowY = contentHeight - total
+        return Arrangement(
+            cover: CGRect(
+                x: x,
+                y: rowY + (row - Self.compactCover) / 2,
+                width: Self.compactCover,
+                height: Self.compactCover,
+            ),
+            title: CGRect(
+                x: x + Self.compactCover + Self.compactSpacing,
+                y: rowY + (row - compactTitle) / 2,
+                width: titleWidth,
+                height: compactTitle,
+            ),
+            deck: CGRect(x: x, y: contentHeight - deckHeight, width: column, height: deckHeight),
+            height: contentHeight,
+        )
+    }
+
+    /// L'air au-dessus de la pochette, sous la barre.
+    static let coverTop: CGFloat = 8
+    /// Entre la pochette et le titre.
+    static let coverGap: CGFloat = 24
+    /// Entre le titre et le pont.
+    static let deckGap: CGFloat = 20
+    /// Plafond de la pochette : au-delà, sur une tablette, elle écrase le titre.
+    static let coverCap: CGFloat = 520
+    /// La colonne du titre et des commandes, au plus.
+    static let detailsMax: CGFloat = 560
+    /// Sous ce côté, la pochette passe en vignette…
+    static let compactBelow: CGFloat = 120
+    /// … de ce côté, à cette distance du titre.
+    static let compactCover: CGFloat = 96
+    static let compactSpacing: CGFloat = 16
+}
+
+// MARK: - La pochette
+
+/// La grande pochette. Elle recule à 92 % en pause et revient à la lecture —
+/// le seul mouvement de taille de l'écran, qui dit l'état d'un regard ; sous
+/// « Réduire les animations », elle ne recule pas.
+///
+/// Un balayage horizontal change de morceau, un glissement vers le bas
+/// referme le lecteur ; la pochette suit le doigt, amortie. Pour VoiceOver,
+/// ces gestes sont des actions de la pochette.
+///
+/// Son ombre est teintée de la nappe : la seule ombre de la direction.
+private struct CoverStage: View {
+
+    @Environment(PlaybackController.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let song: Song
+    let pool: SonicRGB
+    let onCollapse: () -> Void
+
+    /// Le déplacement du doigt. Un `@GestureState` : SwiftUI le remet à zéro
+    /// à la fin du geste, y compris quand le système l'annule, et la pochette
+    /// revient à sa place sur la courbe de Sonic.
+    @GestureState(resetTransaction: Transaction(animation: .sonic(duration: SonicMotion.shape)))
+    private var drag: CGSize = .zero
+
+    var body: some View {
+        Artwork(url: song.artworkURL, seed: song.album?.nonBlank ?? song.title, cornerRadius: SonicRadius.cover)
+            .shadow(color: Color(uiColor: pool.uiColor).opacity(Self.shadowAlpha), radius: 28, y: 14)
+            .scaleEffect(player.isPlaying || reduceMotion ? 1 : SonicMotion.pausedCoverScale)
+            .animation(.sonicShape(reduceMotion: reduceMotion), value: player.isPlaying)
+            .offset(reduceMotion ? .zero : follow)
+            .contentShape(.rect)
+            .gesture(swipe)
+            .accessibilityElement()
+            .accessibilityLabel("Pochette")
+            .accessibilityAction(named: "Morceau suivant") { player.skipNext() }
+            .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
+            .accessibilityAction(named: "Réduire le lecteur", onCollapse)
+    }
+
+    /// Ce que la pochette suit du doigt : l'axe du geste seulement, et le
+    /// bas seulement pour le vertical — elle résiste, elle ne glisse pas.
+    private var follow: CGSize {
+        if abs(drag.width) > abs(drag.height) {
+            return CGSize(width: drag.width * Self.followShare, height: 0)
+        }
+        return CGSize(width: 0, height: max(drag.height, 0) * Self.followShare)
+    }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($drag) { value, drag, _ in drag = value.translation }
+            .onEnded { value in
+                let move = value.translation
+                if abs(move.width) > abs(move.height) {
+                    if move.width <= -Self.threshold { player.skipNext() }
+                    if move.width >= Self.threshold { player.skipPrevious() }
+                } else if move.height >= Self.threshold {
+                    onCollapse()
+                }
+            }
+    }
+
+    /// La course qui décide d'un geste.
+    static let threshold: CGFloat = 96
+    /// La part du geste que la pochette suit.
+    static let followShare: CGFloat = 0.35
+    static let shadowAlpha = 0.55
+}
+
+// MARK: - Le titre
+
+/// Le titre en grand, deux lignes au plus, puis l'artiste et l'album sur une
+/// ligne en seconde encre. Aligné à gauche, collé au pont.
+private struct TitleBlock: View {
+
+    let song: Song
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text(song.title)
-                .font(.title2.bold())
-                .lineLimit(2)
-            Text(song.displayArtist)
-                .font(.title3)
-                .foregroundStyle(.white.opacity(0.7))
-                .lineLimit(1)
+                .sonicFont(.feature)
+                .foregroundStyle(Color.sonicInk)
+                .sonicLineLimit(2)
+            Text([song.displayArtist, song.album?.nonBlank].compactMap(\.self).joined(separator: " · "))
+                .sonicFont(.body)
+                .foregroundStyle(Color.sonicInk2)
+                .sonicLineLimit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 24)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Le pont
+
+/// Le sillage, les cinq commandes autour du disque vert, et la suite — posés
+/// sur l'écran même, sans carte : la lumière de la pochette les rejoint par
+/// le lavis.
+private struct Deck: View {
+
+    let onOpenQueue: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PlayerSillage()
+            Transport()
+                .padding(.top, 4)
+            UpNext(onOpenQueue: onOpenQueue)
+                .padding(.top, 8)
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+    }
+}
+
+/// Le sillage, isolé dans sa vue : c'est la seule partie de l'écran qui lit
+/// la position, et elle seule se redessine à chaque tic du lecteur.
+private struct PlayerSillage: View {
+
+    @Environment(PlaybackController.self) private var player
+
+    var body: some View {
+        Sillage(
+            position: player.position,
+            duration: player.duration,
+            isPlaying: player.isPlaying,
+            onSeek: player.seek(to:),
+        )
+    }
+}
+
+/// Aléatoire · précédent · **lecture** · suivant · répétition, écartés sur
+/// la largeur, 420 pt au plus.
+private struct Transport: View {
+
+    @Environment(PlaybackController.self) private var player
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ToggleIcon(systemImage: "shuffle", label: "Lecture aléatoire", isOn: player.shuffleEnabled) {
+                player.toggleShuffle()
+            }
+            Spacer(minLength: 0)
+            skip("backward.fill", label: "Morceau précédent", action: player.skipPrevious)
+            Spacer(minLength: 0)
+            PlayButton(isPlaying: player.isPlaying, action: player.togglePlayPause)
+            Spacer(minLength: 0)
+            skip("forward.fill", label: "Morceau suivant", action: player.skipNext)
+            Spacer(minLength: 0)
+            ToggleIcon(
+                systemImage: player.repeatMode == .one ? "repeat.1" : "repeat",
+                label: repeatLabel,
+                isOn: player.repeatMode != .off,
+            ) {
+                player.cycleRepeatMode()
+            }
+        }
+        .frame(maxWidth: Self.maxWidth)
+        .frame(maxWidth: .infinity)
     }
 
-    private var seekBar: some View {
-        VStack(spacing: 2) {
-            Slider(
-                value: Binding(
-                    get: { scrubbing ?? player.position },
-                    set: { scrubbing = $0 },
-                ),
-                in: 0...max(player.duration, 1),
-                onEditingChanged: { editing in
-                    guard !editing, let target = scrubbing else { return }
-                    player.seek(to: target)
-                    scrubbing = nil
-                },
+    private func skip(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 28))
+                .foregroundStyle(Color.sonicInk)
+                .frame(width: 56, height: 56)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel(label)
+    }
+
+    /// Le libellé dit le mode, l'état dit s'il agit : « Répétition de la
+    /// file, activé ».
+    private var repeatLabel: String {
+        switch player.repeatMode {
+        case .off: "Répétition"
+        case .all: "Répétition de la file"
+        case .one: "Répétition de ce morceau"
+        }
+    }
+
+    static let maxWidth: CGFloat = 420
+}
+
+/// La suite, au pouce : elle nomme le prochain morceau — « Ensuite · titre » —
+/// plutôt que de compter la file, dans l'ordre réel de lecture, aléatoire et
+/// répétition compris. En fin de file, ou quand un titre se répète, elle
+/// s'appelle « File ». Elle ouvre la file, en feuille native.
+private struct UpNext: View {
+
+    @Environment(PlaybackController.self) private var player
+
+    let onOpenQueue: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SonicPill(
+                title: player.nextUp.map { "Ensuite · \($0.title)" } ?? "File",
+                systemImage: "list.bullet",
+                action: onOpenQueue,
             )
-            .tint(.white)
-
-            HStack {
-                Text(formatDuration(scrubbing ?? player.position))
-                Spacer()
-                Text(formatDuration(player.duration))
-            }
-            .font(.caption2)
-            .monospacedDigit()
-            .foregroundStyle(.white.opacity(0.6))
+            .accessibilityLabel(QueueText.buttonDescription(
+                upcoming: player.upcomingCount,
+                next: player.nextUp?.title,
+                repeatMode: player.repeatMode,
+            ))
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-    }
-
-    private var controls: some View {
-        HStack {
-            Button { player.toggleShuffle() } label: {
-                Image(systemName: "shuffle")
-                    .foregroundStyle(player.shuffleEnabled ? Color.sonicAccent : .white.opacity(0.6))
-            }
-            .accessibilityLabel("Lecture aléatoire")
-
-            Spacer()
-
-            Button { player.skipPrevious() } label: {
-                Image(systemName: "backward.fill").font(.title)
-            }
-            .accessibilityLabel("Morceau précédent")
-
-            Spacer()
-
-            Button { player.togglePlayPause() } label: {
-                Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 64))
-                    .symbolRenderingMode(.hierarchical)
-            }
-            .accessibilityLabel(player.isPlaying ? "Pause" : "Lecture")
-
-            Spacer()
-
-            Button { player.skipNext() } label: {
-                Image(systemName: "forward.fill").font(.title)
-            }
-            .accessibilityLabel("Morceau suivant")
-
-            Spacer()
-
-            Button { player.cycleRepeatMode() } label: {
-                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.6) : Color.sonicAccent)
-            }
-            .accessibilityLabel("Mode de répétition")
-        }
-        .font(.title3)
-        .foregroundStyle(.white)
-        .buttonStyle(.plain)
-        .padding(.horizontal, 32)
-        .padding(.top, 12)
     }
 }

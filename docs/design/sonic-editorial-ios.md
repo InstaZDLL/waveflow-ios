@@ -26,7 +26,7 @@ le refait pas non plus.
 | --- | --- | --- |
 | Barre d'onglets, barres de navigation, barre de recherche | iOS | verre natif |
 | Menus contextuels, `Menu`, sheets, popovers, alertes | iOS | verre natif |
-| Le mini-lecteur (`tabViewBottomAccessory`) | iOS, contenu WaveFlow | verre natif — étape 2 |
+| Le mini-lecteur (`tabViewBottomAccessory`) | iOS, contenu WaveFlow | verre natif |
 | Pages, listes, grilles, pochettes, Now Playing, accueil | WaveFlow | **le ton de Sonic** |
 
 Règles :
@@ -137,8 +137,20 @@ Et un écart de police, mesuré par `SonicTypographyTests` : la spec veut des
 (le même fichier sur les deux plateformes) n'a pas la fonction `tnum`, ni
 aucun jeu stylistique à chasse fixe. iOS la demande comme Android, sans
 effet : à 13 pt, « 1111 » mesure 17,4 pt et « 0000 » 35,6 pt, et une durée
-qui défile fait bouger ce qui la suit. À trancher pour les deux plateformes
-— une police qui porte `tnum`, ou des chiffres posés dans une largeur fixe.
+qui défile fait bouger ce qui la suit. `.monospacedDigit()` de SwiftUI n'y
+change rien : il ne fait que demander `tnum` (mesuré sur la vue elle-même,
+et visible dans la galerie, page `type`).
+
+iOS le résout sans changer de police : **`SonicCounter`** pose chaque
+chiffre de DM Sans, centré, dans une cellule de la largeur du plus large des
+dix (`SonicFonts.digitCell(of:)`, lue dans la police à la taille affichée,
+Dynamic Type et « Texte en gras » compris) — ce que fait `tnum` dans une
+police qui l'a. Les deux-points et le moins gardent leur avance. Emprunter
+les chiffres d'une autre police aurait juré avec ceux de DM Sans. Tout ce
+qui défile ou s'aligne en colonne s'écrit ainsi : les temps du sillage, la
+durée d'une ligne de titre. `SonicTypographyTests` vérifie que deux durées
+de même forme ont la même largeur, quels que soient leurs chiffres. Android
+peut reprendre la même idée.
 
 ## 5. Mouvement et accessibilité
 
@@ -175,15 +187,37 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 
 - **Retour** : le geste de bord natif de `NavigationStack`. Rien ne le
   remplace ni ne le bloque.
-- **File, paroles, « Plus »** : des sheets natives (détentes, glisser pour
-  fermer) — étape 2.
+- **La file** : une sheet native (détentes moyenne et grande, glisser pour
+  fermer, verre gardé), ouverte par la suite du lecteur. Les précédents
+  repliés, le morceau en cours, ce qui suit — dans l'ordre réel de lecture,
+  que tient `PlaybackQueue` (aléatoire et répétition compris). Un appui
+  joue une ligne. Ni paroles ni « Plus » : iOS n'a ni paroles, ni vitesse,
+  ni minuterie, ni boucle A-B, et « Plus » n'aurait rien à offrir — sa place
+  reste vide pour garder le contexte au centre.
 - **Menus de ligne** : le menu « ⋯ » de `TrackRow` est le chemin visible ;
   l'appui long (`contextMenu`) et le balayage (`swipeActions`) restent les
   gestes d'iOS pour les mêmes actions.
-- **Now Playing** est présenté en `fullScreenCover`, fermé par le chevron ou
-  le glissement vers le bas — étape 2. Jusque-là, le lecteur existant reste
-  forcé en sombre (`preferredColorScheme(.dark)`) ; la spec veut qu'il honore
-  le clair, ce que fera sa recomposition.
+- **Now Playing** est présenté en `fullScreenCover`, fermé par le chevron,
+  par un glissement vers le bas sur la pochette, ou par le geste
+  d'échappement de VoiceOver. Il honore l'apparence du système : la nappe
+  (`Atmosphere`) est sombre en sombre et pâle en clair, avec les clartés et
+  vivacités d'Android, et `AtmosphereTests` vérifie sous Linux que `ink2`
+  garde 4,5:1 au cœur de la nappe pour toute teinte. La pochette prend la
+  hauteur que le titre et le pont lui laissent ; sous 120 pt, la disposition
+  devient compacte (vignette de 96 pt à côté du titre), et le pont défile
+  s'il dépasse encore. Un balayage horizontal sur la pochette change de
+  morceau ; pour VoiceOver, ce sont des actions de la pochette.
+- **Le mini-lecteur** garde le verre du système (`tabViewBottomAccessory`) et
+  porte le contenu de Sonic : vignette, titre et artiste en DM Sans, disque
+  de l'accent, suivant, sillage compact sous le texte. Un appui ouvre le
+  lecteur, un balayage horizontal change de morceau — un `DragGesture` posé
+  sur le contenu, que l'accessoire laisse passer. Barre d'onglets réduite
+  (`.inline`), il ne garde que la vignette, le titre et le disque. Le
+  balayage vers le haut d'Android n'a pas d'équivalent : l'accessoire est
+  collé à la barre, et un appui suffit. Son texte s'arrête à la taille par
+  défaut, comme les libellés de la barre d'onglets : l'accessoire a une
+  hauteur fixe, et aux tailles d'accessibilité un appui long montre le grand
+  aperçu du contenu, celui des barres du système.
 
 ## 7. Où vit quoi
 
@@ -191,7 +225,8 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | --- | --- |
 | `UI/Sonic/SonicPalette.swift` | jetons, contraste WCAG, rayons, espace, mouvement, teinte de repli (Foundation, harnais Linux) |
 | `UI/Sonic/SonicTheme.swift` | `Color.sonic…`, `Animation.sonic…`, `sonicTheme()`, `sonicPage()`, `sonicFormPage()`, `sonicRow()`, `sonicProminentButton()` |
-| `UI/Sonic/SonicTypography.swift` | rôles de texte, `sonicFont(_:)` |
+| `UI/Sonic/SonicTypography.swift` | rôles de texte, `sonicFont(_:)`, `SonicCounter` (chiffres à chasse fixe) |
+| `UI/Player/Atmosphere.swift` | la recette de la nappe de la pochette (Foundation, harnais Linux) |
 | `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark` |
 | `UI/Debug/SonicGallery.swift` | la galerie (Debug seulement) |
 
@@ -210,11 +245,27 @@ xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -So
 ```
 
 `--terminate-running-process` relance l'app si elle tourne déjà : sans lui,
-le nouvel argument n'est pas lu. Pages : `palette`, `type`, `controls`,
+le nouvel argument n'est pas lu. Pages : `palette`, `type` (avec la comparaison `.monospacedDigit()` /
+`SonicCounter`), `controls`,
 `rows`, `tiles`, `images` (des pochettes réelles non carrées, dessinées au
 lancement), `form` (seule : un `Form` défile lui-même) ; sans page, toutes
 les autres défilent ; sur `controls`, la position du
-sillage avance comme dans le lecteur. L'apparence, la taille de texte et « Réduire les animations » se
+sillage avance comme dans le lecteur.
+
+Quatre pages montrent le lecteur en vrai, chacune seule et en plein écran —
+jamais dans le défilé sans page : elles jouent une file de six morceaux de
+`Documents/01.m4a` à `06.m4a`, à y déposer (n'importe quel son fait
+l'affaire, du silence compris), avec des pochettes dessinées au lancement. `player`
+ouvre Now Playing sur le premier, `bare` sur le morceau sans pochette, `queue`
+présente la file d'attente après un saut, `mini` pose le mini-lecteur dans le
+vrai `tabViewBottomAccessory` d'un `TabView`. Le mot `paused` ajouté après la
+page met la lecture en pause, pour voir la pochette en retrait :
+
+```bash
+xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery bare paused
+```
+
+L'apparence, la taille de texte et « Réduire les animations » se
 règlent sur le simulateur, comme un utilisateur le ferait :
 
 ```bash
@@ -236,7 +287,7 @@ xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.st
 1. **Fondations** (ce document) : jetons, typographie, composants partagés, la
    palette appliquée aux écrans existants — couleurs et fonds, pas de mise en
    page. Le mini-lecteur et Now Playing gardent leur composition.
-2. Adaptation des écrans : Now Playing, mini-lecteur (verre natif, mais
-   reconnaissable comme WaveFlow), accueil, bibliothèque, albums.
+2. Adaptation des écrans : Now Playing et mini-lecteur (faits, § 6), accueil,
+   bibliothèque, albums.
 3. Validation visuelle sur simulateur.
 4. Catalogue distant du serveur WaveFlow.

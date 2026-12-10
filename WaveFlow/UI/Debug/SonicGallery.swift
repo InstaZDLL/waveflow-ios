@@ -11,7 +11,8 @@ import SwiftUI
 ///
 /// La page (`palette`, `type`, `controls`, `rows`, `tiles`, `images`, `form`) tient sur un
 /// écran d'iPhone, pour qu'une capture la montre entière ; sans page, tout
-/// défile. La page `controls` n'est pas figée pour autant : sa position
+/// défile. Les pages du lecteur (`player`, `bare`, `queue`, `mini`, voir
+/// [Page]) prennent l'écran entier et ne s'ouvrent qu'une à une. La page `controls` n'est pas figée pour autant : sa position
 /// avance comme celle du lecteur, et deux captures n'y montrent pas le même
 /// instant. Apparence, taille de texte et « Réduire les animations » se
 /// règlent sur le simulateur (`simctl ui`), comme un utilisateur le ferait :
@@ -21,6 +22,15 @@ struct SonicGallery: View {
 
     enum Page: String, CaseIterable {
         case palette, type, controls, rows, tiles, images, form
+        /// Le lecteur, seul et en plein écran : sa pochette, sa nappe, son
+        /// pont. `player` démarre sur un morceau à pochette, `bare` sur un
+        /// morceau sans pochette, `queue` ouvre la feuille de la file par-dessus,
+        /// `mini` montre le mini-lecteur dans une vraie barre d'onglets. Ajouter
+        /// `paused` après la page met la lecture en pause.
+        case player, bare, queue, mini
+
+        /// Les pages qui prennent l'écran entier, hors de la colonne.
+        var isFullScreen: Bool { [.form, .player, .bare, .queue, .mini].contains(self) }
     }
 
     /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
@@ -29,7 +39,7 @@ struct SonicGallery: View {
         guard let index = arguments.firstIndex(of: launchArgument),
               arguments.indices.contains(index + 1),
               let page = Page(rawValue: arguments[index + 1])
-        else { return Page.allCases }
+        else { return Page.allCases.filter { !$0.isFullScreen || $0 == .form } }
         return [page]
     }
 
@@ -45,6 +55,9 @@ struct SonicGallery: View {
         if pages == [.form] {
             // Un `Form` défile lui-même : pas dans la colonne des autres pages.
             FormSection().sonicTheme()
+        } else if let page = pages.first, pages.count == 1, page.isFullScreen {
+            PlayerPage(page: page, paused: ProcessInfo.processInfo.arguments.contains("paused"))
+                .sonicTheme()
         } else {
             column
         }
@@ -53,7 +66,7 @@ struct SonicGallery: View {
     private var column: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SonicSpacing.sectionGap) {
-                ForEach(pages.filter { $0 != .form }, id: \.self) { page in
+                ForEach(pages.filter { !$0.isFullScreen }, id: \.self) { page in
                     switch page {
                     case .palette: PaletteSection()
                     case .type: TypeSection()
@@ -61,7 +74,7 @@ struct SonicGallery: View {
                     case .rows: RowsSection()
                     case .tiles: TilesSection()
                     case .images: ImagesSection()
-                    case .form: EmptyView()
+                    case .form, .player, .bare, .queue, .mini: EmptyView()
                     }
                 }
             }
@@ -169,7 +182,35 @@ private struct TypeSection: View {
             Text("Tom Doolie · seconde ligne").sonicFont(.body).foregroundStyle(.secondary)
             Text("1:07 · 11:11 · 148 titres").sonicFont(.smallMeta).foregroundStyle(.tertiary)
             Text("En lecture").sonicFont(.label).foregroundStyle(.secondary)
+            CounterComparison()
         }
+    }
+}
+
+/// Les chiffres de DM Sans, côte à côte : `.monospacedDigit()` à gauche, qui
+/// ne fait rien sur cette police, [SonicCounter] à droite. Alignées à droite,
+/// les durées de gauche se décalent ; celles de droite tombent chiffre sous
+/// chiffre.
+private struct CounterComparison: View {
+
+    private let samples = ["1:11", "0:00", "\u{2212}11:11", "\u{2212}48:08"]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 32) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("monospacedDigit").sonicFont(.label).foregroundStyle(.secondary)
+                ForEach(samples, id: \.self) { sample in
+                    Text(sample).sonicFont(.smallMeta).monospacedDigit()
+                }
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("SonicCounter").sonicFont(.label).foregroundStyle(.secondary)
+                ForEach(samples, id: \.self) { sample in
+                    SonicCounter(sample)
+                }
+            }
+        }
+        .foregroundStyle(.tertiary)
     }
 }
 
@@ -352,28 +393,148 @@ private struct ImagesSection: View {
     }
 }
 
+// MARK: - Lecteur
+
+/// Le lecteur et le mini-lecteur sur une file d'essai, jouée par le
+/// `PlaybackController` de l'app : un second lecteur ferait deux `AVPlayer`
+/// et deux jeux de cibles `MPRemoteCommandCenter`. La galerie ne lit pas la
+/// bibliothèque.
+///
+/// Les morceaux pointent sur `Documents/01.m4a`… : quand des fichiers y sont
+/// déposés, le lecteur les joue vraiment, et la position avance ; sinon
+/// `AVPlayer` ne charge rien, et l'écran se montre à l'arrêt. Les pochettes
+/// sont dessinées au lancement, comme celles de la page `images`.
+private struct PlayerPage: View {
+
+    let page: SonicGallery.Page
+    let paused: Bool
+
+    @Environment(PlaybackController.self) private var player
+    @State private var showsQueue = false
+    @State private var showsPlayer = false
+
+    var body: some View {
+        Group {
+            if page == .mini {
+                TabView {
+                    Tab("Titres", systemImage: "music.note") {
+                        NavigationStack {
+                            List(player.queue) { song in
+                                TrackRow(title: song.title, subtitle: song.displayArtist, duration: song.duration)
+                                    .sonicRow()
+                            }
+                            .listStyle(.plain)
+                            .navigationTitle("Titres")
+                            .sonicPage()
+                        }
+                    }
+                    Tab("Recherche", systemImage: "magnifyingglass", role: .search) { Color.sonicCanvas }
+                }
+                // Comme dans `RootView` : un appui ouvre le lecteur.
+                .tabViewBottomAccessory { MiniPlayer { showsPlayer = true } }
+                .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
+            } else {
+                NowPlayingScreen()
+                    .sheet(isPresented: $showsQueue) { QueueSheet() }
+            }
+        }
+        .task {
+            let start = page == .bare ? 3 : 0
+            player.play(Self.songs(), startIndex: start)
+            if page == .queue {
+                // La file a quelque chose avant et après le morceau en cours.
+                player.skipNext()
+                showsQueue = true
+            }
+            if paused {
+                // Le temps que `AVPlayer` passe en lecture — la bascule lit
+                // son état réel —, cinq secondes au plus.
+                for _ in 0..<50 where !player.isPlaying {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                if player.isPlaying { player.togglePlayPause() }
+            }
+        }
+    }
+
+    private static func songs() -> [Song] {
+        let documents = URL.documentsDirectory
+        let violet = SampleCover.write(.player(hue: 0.78))
+        let blue = SampleCover.write(.player(hue: 0.56))
+        let orange = SampleCover.write(.player(hue: 0.05))
+        let rows: [(String, String, String, TimeInterval, URL?)] = [
+            ("Blissful Dreams", "Tom Doolie", "Nocturnes", 214, violet),
+            ("Rent a Van", "Tom Doolie", "Nocturnes", 187, violet),
+            ("Une très longue chanson dont le titre ne tient pas sur deux lignes à l'écran",
+             "Les Voisins du Dessus feat. Quelqu'un", "Albums aux titres interminables", 3723, orange),
+            ("Sans pochette", "Inconnu au bataillon", "Démos", 131, nil),
+            ("Into You", "Mara", "Bleu profond", 251, blue),
+            ("Wonderful Day", "Mara", "Bleu profond", 199, blue),
+        ]
+        return rows.enumerated().map { index, row in
+            Song(
+                id: String(format: "%02d.m4a", index + 1),
+                url: documents.appending(path: String(format: "%02d.m4a", index + 1)),
+                title: row.0,
+                artist: row.1,
+                artistId: "artist:\(row.1)",
+                album: row.2,
+                albumId: "album:\(row.2)",
+                collectionArtist: row.1,
+                duration: row.3,
+                artworkURL: row.4,
+            )
+        }
+    }
+}
+
 /// Une pochette d'essai, dessinée par `ImageRenderer` puis écrite en PNG.
 private enum SampleCover {
 
-    enum Shape: String {
+    enum Shape {
         case landscape, portrait
+        /// Une pochette carrée du lecteur : un dégradé d'une teinte et un
+        /// disque clair.
+        case player(hue: Double)
+
+        var name: String {
+            switch self {
+            case .landscape: "landscape"
+            case .portrait: "portrait"
+            case .player(let hue): "player-\(Int(hue * 100))"
+            }
+        }
     }
 
     /// L'image écrite, ou `nil` si le rendu ou l'écriture échoue — la
     /// pochette de secours reste alors, comme pour une vraie pochette
     /// illisible.
     static func write(_ shape: Shape) -> URL? {
-        let wide = shape == .landscape
-        let renderer = ImageRenderer(content: cover(wide: wide))
+        let renderer: ImageRenderer<AnyView>
+        switch shape {
+        case .landscape: renderer = ImageRenderer(content: AnyView(cover(wide: true)))
+        case .portrait: renderer = ImageRenderer(content: AnyView(cover(wide: false)))
+        case .player(let hue): renderer = ImageRenderer(content: AnyView(square(hue: hue)))
+        }
         renderer.scale = 2
         guard let data = renderer.uiImage?.pngData() else { return nil }
-        let url = URL.temporaryDirectory.appending(path: "sonic-gallery-\(shape.rawValue).png")
+        let url = URL.temporaryDirectory.appending(path: "sonic-gallery-\(shape.name).png")
         do {
             try data.write(to: url, options: .atomic)
             return url
         } catch {
             return nil
         }
+    }
+
+    private static func square(hue: Double) -> some View {
+        LinearGradient(
+            colors: [Color(hue: hue, saturation: 0.7, brightness: 0.85), Color(hue: hue + 0.06, saturation: 0.8, brightness: 0.55)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing,
+        )
+        .frame(width: 300, height: 300)
+        .overlay { Circle().fill(.white.opacity(0.85)).frame(width: 120, height: 120) }
     }
 
     /// Le grand côté en trois bandes : encre, accent, encre — dans les

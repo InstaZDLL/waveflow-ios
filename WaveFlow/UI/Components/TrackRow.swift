@@ -92,11 +92,12 @@ struct TrackRow<MenuItems: View>: View {
             if isCurrent {
                 WaveMark(width: 24)
             } else if duration > 0 {
-                Text(formatDuration(duration))
-                    .sonicFont(.smallMeta)
+                // À chasse fixe : les durées d'une liste s'alignent à droite
+                // chiffre sous chiffre.
+                // « 4:05 » se lit comme une heure : VoiceOver dit la durée
+                // en toutes lettres.
+                SonicCounter(formatDuration(duration), spoken: spokenDuration(duration))
                     .foregroundStyle(Color.sonicInk3)
-                    // « 4:05 » se lit comme une heure.
-                    .accessibilityLabel(spokenDuration(duration))
             }
         }
     }

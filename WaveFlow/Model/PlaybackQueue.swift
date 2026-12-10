@@ -95,6 +95,67 @@ nonisolated struct PlaybackQueue: Sendable {
 
     var isEmpty: Bool { songs.isEmpty }
 
+    // MARK: - Lecture de l'ordre
+
+    // Ce que le lecteur montre de la file — « Piste 2 sur 7 », « Ensuite ·
+    // titre », la feuille de la file — se lit **dans l'ordre de traversée**,
+    // pas dans [songs] : en aléatoire, le morceau d'après n'est pas le voisin
+    // de liste. Android lit le même ordre chez Media3 (`playOrder`,
+    // `QueueSections.kt`) ; ici, il n'existe que dans cette file.
+
+    /// La place du morceau courant dans l'ordre de traversée, à partir de 1 —
+    /// le « 2 » de « Piste 2 sur 7 ». `nil` sans morceau courant.
+    var currentPosition: Int? {
+        guard let cursor, order.indices.contains(cursor) else { return nil }
+        return cursor + 1
+    }
+
+    /// Les morceaux qui précèdent le courant dans l'ordre de traversée, du
+    /// premier au dernier. Ils n'ont pas forcément été joués : une file
+    /// chargée sur son troisième morceau en a deux avant lui.
+    var previousInOrder: [Song] {
+        guard let cursor, order.indices.contains(cursor) else { return [] }
+        return order[..<cursor].map { songs[$0] }
+    }
+
+    /// Les morceaux qui suivent le courant, dans l'ordre où ils joueront —
+    /// sans le rebouclage de « répéter la file », que [nextUp] dit seul.
+    var upcoming: [Song] {
+        guard let cursor, order.indices.contains(cursor) else { return [] }
+        return order[(cursor + 1)...].map { songs[$0] }
+    }
+
+    /// Combien de morceaux suivent le courant — le compte de [upcoming], sans
+    /// recopier la fin de la file : la suite du lecteur le relit à chaque
+    /// rendu, la feuille de la file seule a besoin des morceaux.
+    var upcomingCount: Int {
+        guard let cursor, order.indices.contains(cursor) else { return 0 }
+        return order.count - cursor - 1
+    }
+
+    /// Le morceau qui jouera à la fin naturelle du courant, ou `nil` s'il n'y
+    /// en a pas à nommer.
+    ///
+    /// - Sans répétition, le suivant dans l'ordre ; après le dernier, rien :
+    ///   la file s'arrête.
+    /// - En répétition de la file, après le dernier vient le premier de
+    ///   l'ordre — dans une file d'un seul morceau, ce morceau lui-même.
+    ///   L'ordre aléatoire est repris tel quel, sans nouveau tirage, comme le
+    ///   fait [next(userInitiated:)].
+    /// - En répétition d'un titre, rien : c'est lui qui rejoue, la file n'a
+    ///   pas de suivant à nommer. Même règle qu'Android (`nextUp`).
+    var nextUp: Song? {
+        guard let cursor, order.indices.contains(cursor) else { return nil }
+        switch repeatMode {
+        case .one:
+            return nil
+        case .all:
+            return songs[order[(cursor + 1) % order.count]]
+        case .off:
+            return order.indices.contains(cursor + 1) ? songs[order[cursor + 1]] : nil
+        }
+    }
+
     // MARK: - Chargement
 
     /// Charge `songs` et se place sur `index`.
@@ -165,6 +226,25 @@ nonisolated struct PlaybackQueue: Sendable {
         guard elapsed <= Self.restartThreshold else { return .rewind }
 
         return advance(by: -1, userInitiated: true)
+    }
+
+    /// Saute au morceau placé à [position] dans l'ordre de traversée (à partir
+    /// de 1, comme [currentPosition]) — un appui dans la feuille de la file.
+    ///
+    /// L'ordre ne change pas : en aléatoire, ce qui suivait le morceau choisi
+    /// le suit toujours. Le mode « répéter le morceau » n'a pas de prise sur
+    /// un choix explicite.
+    ///
+    /// - Returns: `nil` si la position ne désigne aucun morceau — la file
+    ///   reste alors où elle était.
+    mutating func jump(toPosition position: Int) -> PlaybackStep? {
+        // Avant la soustraction : `Int.min - 1` déborde, et un débordement
+        // arrête l'app au lieu de rendre `nil`.
+        guard position > 0 else { return nil }
+        let target = position - 1
+        guard order.indices.contains(target) else { return nil }
+        cursor = target
+        return .play
     }
 
     /// - Returns: `nil` quand la file est vide ou sans morceau courant — il n'y

@@ -19,6 +19,8 @@ final class PlaybackController {
 
     // MARK: - État observable
 
+    /// Le morceau joue, ou se charge pour jouer ([showsPlaying(_:)]) — ce que
+    /// l'interface montre, et ce que le bouton de lecture met en pause.
     private(set) var isPlaying = false
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
@@ -32,6 +34,15 @@ final class PlaybackController {
     var shuffleEnabled: Bool { playbackQueue.shuffleEnabled }
     var repeatMode: RepeatMode { playbackQueue.repeatMode }
     var currentSong: Song? { playbackQueue.current }
+
+    // L'ordre de traversée, aléatoire et répétition compris : ce que le
+    // lecteur annonce (« Piste 2 sur 7 », « Ensuite · titre ») et ce que la
+    // feuille de la file liste. Relayé tel quel, voir [PlaybackQueue].
+    var currentPosition: Int? { playbackQueue.currentPosition }
+    var nextUp: Song? { playbackQueue.nextUp }
+    var upcoming: [Song] { playbackQueue.upcoming }
+    var upcomingCount: Int { playbackQueue.upcomingCount }
+    var previousInOrder: [Song] { playbackQueue.previousInOrder }
 
     /// Avancement dans le morceau, entre 0 et 1 (0 si la durée est inconnue).
     var progress: Double {
@@ -52,7 +63,7 @@ final class PlaybackController {
     // doit pouvoir les défaire. Elles ne sont touchées qu'à la construction et
     // à la destruction, donc jamais en concurrence.
     @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
-    @ObservationIgnored private nonisolated(unsafe) var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
 
     init() {
@@ -64,7 +75,7 @@ final class PlaybackController {
     deinit {
         // `deinit` n'est pas isolé : on ne touche qu'à des objets qui tolèrent
         // d'être défaits depuis n'importe quel thread.
-        statusObservation?.invalidate()
+        statusObservations.forEach { $0.invalidate() }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
     }
 
@@ -102,7 +113,9 @@ final class PlaybackController {
 
     func togglePlayPause() {
         guard currentSong != nil else { return }
-        if player.timeControlStatus == .playing {
+        // Même règle que l'affichage : un appui pendant un chargement met en
+        // pause, au lieu de redemander une lecture déjà demandée.
+        if playerShowsPlaying {
             player.pause()
         } else {
             activateSession()
@@ -114,6 +127,10 @@ final class PlaybackController {
     func skipNext() { apply(playbackQueue.next(userInitiated: true)) }
 
     func skipPrevious() { apply(playbackQueue.previous(elapsed: position)) }
+
+    /// Joue le morceau placé à [position] dans l'ordre de traversée (à partir
+    /// de 1) — un appui dans la feuille de la file.
+    func jump(toPosition position: Int) { apply(playbackQueue.jump(toPosition: position)) }
 
     func seek(to seconds: TimeInterval) {
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
@@ -184,6 +201,58 @@ final class PlaybackController {
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
+    /// Le morceau joue, ou se charge parce qu'on a demandé qu'il joue.
+    ///
+    /// Au changement de morceau, `AVPlayer` passe de `.playing` à
+    /// `.waitingToPlayAtSpecifiedRate` le temps de charger le suivant, puis
+    /// revient à `.playing`. Lire seulement `.playing` montrait tout l'état
+    /// « pause » entre les deux : la pochette qui recule, « En pause »,
+    /// le disque sur « Lecture ». L'attente compte donc comme une lecture —
+    /// l'intention, comme le `playingOrStarting` d'Android.
+    ///
+    /// Sauf une attente qui ne finira pas : un fichier illisible (supprimé,
+    /// corrompu) laisse l'item en `.failed` et le lecteur attend sans fin,
+    /// avec `noItemToPlay` pour raison (relevé au simulateur). Compter cette
+    /// attente comme une lecture laissait « En lecture » à l'écran, compteur
+    /// figé à 0:00.
+    nonisolated static func showsPlaying(
+        _ status: AVPlayer.TimeControlStatus,
+        waitingReason: AVPlayer.WaitingReason?,
+        itemFailed: Bool,
+    ) -> Bool {
+        switch status {
+        case .playing: true
+        case .waitingToPlayAtSpecifiedRate: !itemFailed && waitingReason != .noItemToPlay
+        case .paused: false
+        @unknown default: false
+        }
+    }
+
+    /// [showsPlaying(_:waitingReason:itemFailed:)] appliqué à l'état réel du
+    /// lecteur.
+    private var playerShowsPlaying: Bool {
+        Self.showsPlaying(
+            player.timeControlStatus,
+            waitingReason: player.reasonForWaitingToPlay,
+            itemFailed: player.currentItem?.status == .failed,
+        )
+    }
+
+    /// Le taux annoncé à `MPNowPlayingInfoCenter` : celui du lecteur quand il
+    /// avance vraiment, nul sinon.
+    ///
+    /// Le système extrapole le temps écoulé à partir de ce taux. Pendant une
+    /// attente, `rate` garde le taux voulu (1) alors que rien n'avance : le
+    /// compteur de l'écran verrouillé filerait pendant un chargement, et sur
+    /// un morceau illisible sans fin. L'écran de l'app, lui, montre
+    /// l'intention ([showsPlaying(_:waitingReason:itemFailed:)]) ; l'écran
+    /// verrouillé suit l'état réel, corrigé dès que la lecture reprend.
+    nonisolated static func announcedRate(_ status: AVPlayer.TimeControlStatus, rate: Float) -> Float {
+        status == .playing ? rate : 0
+    }
+
+    private var nowPlayingRate: Float { Self.announcedRate(player.timeControlStatus, rate: player.rate) }
+
     private func observePlayer() {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
@@ -192,13 +261,17 @@ final class PlaybackController {
             MainActor.assumeIsolated { self?.tick(at: time) }
         }
 
-        statusObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
-            let playing = player.timeControlStatus == .playing
-            Task { @MainActor [weak self] in
-                self?.isPlaying = playing
-                self?.updateNowPlayingPlaybackState()
-            }
+        // Trois sources pour un seul état : l'échec d'un item ou la raison de
+        // l'attente peuvent changer sans que `timeControlStatus` bouge. Chaque
+        // notification relit l'état entier sur le main actor, où il est lu.
+        let refresh: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in self?.refreshPlayingState() }
         }
+        statusObservations = [
+            player.observe(\.timeControlStatus, options: [.initial, .new]) { _, _ in refresh() },
+            player.observe(\.reasonForWaitingToPlay, options: [.new]) { _, _ in refresh() },
+            player.observe(\.currentItem?.status, options: [.new]) { _, _ in refresh() },
+        ]
 
         endObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification,
@@ -268,6 +341,12 @@ final class PlaybackController {
         return .success
     }
 
+    /// Recalcule l'état affiché à partir du lecteur, à chaque notification KVO.
+    private func refreshPlayingState() {
+        isPlaying = playerShowsPlaying
+        updateNowPlayingPlaybackState()
+    }
+
     /// Reprise depuis un contrôle distant : la session peut avoir été
     /// désactivée par une interruption (appel, autre app).
     private func resume() {
@@ -282,7 +361,7 @@ final class PlaybackController {
             MPMediaItemPropertyAlbumTitle: song.displayAlbum,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: player.rate,
+            MPNowPlayingInfoPropertyPlaybackRate: nowPlayingRate,
         ]
 
         if let artworkURL = song.artworkURL,
@@ -299,7 +378,7 @@ final class PlaybackController {
     private func updateNowPlayingPlaybackState() {
         guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
-        info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
+        info[MPNowPlayingInfoPropertyPlaybackRate] = nowPlayingRate
         info[MPMediaItemPropertyPlaybackDuration] = duration
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }

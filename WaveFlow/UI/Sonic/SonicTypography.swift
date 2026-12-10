@@ -24,7 +24,9 @@ nonisolated enum SonicTextRole: CaseIterable, Sendable {
     /// L'artiste, la seconde ligne : 14, 480.
     case body
     /// Durées, compteurs : 13, 500, chiffres tabulaires demandés — que le
-    /// DM Sans embarqué n'a pas (voir `SonicFonts.dmSans`).
+    /// DM Sans embarqué n'a pas (voir `SonicFonts.dmSans`). Ce qui défile
+    /// s'écrit donc en [SonicCounter], qui pose chaque chiffre dans une
+    /// largeur fixe.
     case smallMeta
     /// « EN LECTURE » : 12, 620, +0,06 em, en capitales.
     case label
@@ -216,5 +218,92 @@ extension View {
     /// Le rôle de texte de Sonic : `Text("Ajouts récents").sonicFont(.section)`.
     func sonicFont(_ role: SonicTextRole) -> some View {
         modifier(SonicFontModifier(role: role))
+    }
+}
+
+// MARK: - Compteurs
+
+nonisolated extension SonicFonts {
+
+    /// La cellule d'un chiffre dans [font] : l'avance du plus large des dix.
+    ///
+    /// C'est la largeur que `tnum` donnerait à chacun, si le DM Sans variable
+    /// avait cette fonction — il ne l'a pas (`SonicTypographyTests`). Lue dans
+    /// la police à la taille affichée, elle suit Dynamic Type et la graisse.
+    static func digitCell(of font: CTFont) -> CGFloat {
+        var characters = Array("0123456789".utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+        guard CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count) else {
+            return 0
+        }
+        var advances = [CGSize](repeating: .zero, count: glyphs.count)
+        CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &advances, glyphs.count)
+        return advances.map(\.width).max() ?? 0
+    }
+}
+
+/// Un compteur — une durée, un temps écoulé ou restant — en DM Sans, dont
+/// **chaque chiffre a la même largeur**.
+///
+/// La spec veut des chiffres tabulaires pour ce qui défile. Le DM Sans
+/// variable n'a pas `tnum`, et `.monospacedDigit()` de SwiftUI ne fait que la
+/// demander : sur cette police, il ne change rien (mesuré par
+/// `SonicTypographyTests`, vu dans la galerie, page `type`). Une durée qui
+/// défile faisait alors trembler ce qui la suit — « 1:11 » est moitié moins
+/// large que « 0:00 ».
+///
+/// Plutôt qu'emprunter les chiffres d'une autre police, qui jureraient avec
+/// les deux-points et le moins de DM Sans, chaque chiffre garde son glyphe et
+/// se pose, centré, dans une cellule de la largeur du plus large
+/// ([SonicFonts.digitCell(of:)]) — ce que fait `tnum` dans une police qui
+/// l'a. Les autres signes gardent leur avance.
+///
+/// Le rôle est la petite métadonnée (`smallMeta`), le seul que la spec veuille
+/// tabulaire : sans interlettrage, qui s'ajouterait à chaque cellule.
+/// VoiceOver le lit d'un seul tenant : le texte, ou sa forme parlée quand
+/// l'appelant la donne ([spoken]) — « 4:05 » se lit comme une heure.
+struct SonicCounter: View {
+
+    let text: String
+
+    /// Ce que VoiceOver dit à la place du texte (`spokenDuration`) ; `nil`
+    /// pour le texte lui-même. Passé ici plutôt que par un
+    /// `accessibilityLabel` posé par-dessus, qui se disputerait avec celui
+    /// du compteur.
+    let spoken: String?
+
+    @ScaledMetric private var size: CGFloat
+
+    @Environment(\.legibilityWeight) private var legibilityWeight
+
+    init(_ text: String, spoken: String? = nil) {
+        self.text = text
+        self.spoken = spoken
+        let role = SonicTextRole.smallMeta
+        _size = ScaledMetric(wrappedValue: role.size, relativeTo: role.textStyle)
+    }
+
+    var body: some View {
+        let font = SonicFonts.font(for: .smallMeta, size: size, boldText: legibilityWeight == .bold)
+        let cell = SonicFonts.digitCell(of: font)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            ForEach(Array(text.enumerated()), id: \.offset) { _, character in
+                let glyph = Text(String(character)).font(Font(font))
+                // Une cellule nulle (police sans les dix chiffres) écraserait
+                // chaque chiffre : la chasse naturelle reste alors lisible.
+                if character.isASCII, character.isNumber, cell > 0 {
+                    glyph.frame(width: cell)
+                } else {
+                    glyph
+                }
+            }
+        }
+        // Un temps se lit de gauche à droite dans toutes les langues ; en
+        // droite à gauche, la pile retournerait ses caractères : « 32:1 ».
+        .environment(\.layoutDirection, .leftToRight)
+        // Un compteur ne se coupe pas : il garde sa largeur, même étroit.
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(spoken ?? text))
     }
 }

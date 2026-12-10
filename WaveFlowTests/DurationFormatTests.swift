@@ -90,4 +90,20 @@ struct DurationFormatTests {
         #expect(spokenDuration(-3) == "0 seconde")
         #expect(spokenDuration(.infinity) == "0 seconde")
     }
+
+    // MARK: - Position dite
+
+    /// Ce que VoiceOver dit du grand sillage comme du mini-lecteur.
+    @Test func spokenProgressSaysWhereThePlaybackIs() {
+        #expect(spokenProgress(position: 65, duration: 180) == "1 minute 5 secondes sur 3 minutes")
+        #expect(spokenProgress(position: 0, duration: 1) == "0 seconde sur 1 seconde")
+    }
+
+    /// Tant que le fichier ne donne pas sa durée, on le dit plutôt que de
+    /// lire « sur 0 seconde ».
+    @Test func spokenProgressWithoutDurationSaysSo() {
+        #expect(spokenProgress(position: 12, duration: 0) == "Durée inconnue")
+        #expect(spokenProgress(position: 12, duration: .nan) == "Durée inconnue")
+        #expect(spokenProgress(position: 12, duration: .infinity) == "Durée inconnue")
+    }
 }

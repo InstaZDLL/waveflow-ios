@@ -16,14 +16,14 @@ une part réelle du code.
 | `SwiftUI`, `AVFoundation`, `MediaPlayer`, `UIKit`, `CryptoKit`, `UniformTypeIdentifiers` | absent |
 
 Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `PlaylistRepository`,
-`InMemoryPlaylistRepository`, `DurationFormat`, `Labels` et les jetons de Sonic (`UI/Sonic/SonicPalette.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`InMemoryPlaylistRepository`, `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`) la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`) et les libellés de la file (`UI/Player/QueueText.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
 Restent hors de portée : `LibraryScanner` (AVFoundation + CryptoKit), `PlaybackController` — mais
 plus la file de lecture, extraite dans `Model/PlaybackQueue.swift` justement pour être vérifiable
 ici —, tout `UI/` sauf
-les trois fichiers ci-dessus, `MusicImporter` (`startAccessingSecurityScopedResource` n'existe pas
+les cinq fichiers ci-dessus, `MusicImporter` (`startAccessingSecurityScopedResource` n'existe pas
 dans swift-corelibs-foundation), et `LibraryStore` (`@Observable` exige un `import Observation`
 explicite hors iOS, où SwiftUI le réexporte). Pour ces fichiers : relire attentivement, ne jamais
 affirmer qu'un build a été vérifié, et laisser trancher la CI macOS.
@@ -36,7 +36,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/MusicRepository.swift WaveFlow/Data/PlaylistRepository.swift \
   WaveFlow/Data/InMemoryPlaylistRepository.swift \
   WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
-  WaveFlow/UI/Sonic/SonicPalette.swift
+  WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
+  WaveFlow/UI/Player/QueueText.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -238,18 +239,22 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Douze suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quatorze suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
-`ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec) et
-`SonicSeedTests` (la teinte des pochettes de secours, identique à Android).
+`ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec),
+`SonicSeedTests` (la teinte des pochettes de secours, identique à Android), `AtmosphereTests`
+(la nappe du lecteur, lisible pour toute teinte) et `QueueTextTests` (ce que le lecteur dit de
+la file, VoiceOver compris).
 
-Huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Dix exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `PlaylistPersistenceTests`, `LibraryScannerTests`,
 `PKCETests` (CryptoKit), `SonicTypographyTests` (CoreText et les polices de l'app hôte),
 `SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
+`ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
+`PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
