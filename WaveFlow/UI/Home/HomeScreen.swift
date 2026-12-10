@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Une page qu'on empile sur l'accueil, en plus des albums et des artistes
 /// de `BrowseRoute`.
@@ -58,7 +59,6 @@ private struct HomeFeed: View {
     @Environment(DailySuggestionStore.self) private var suggestions
     @Environment(PlaylistStore.self) private var playlists
     @Environment(PlaybackController.self) private var player
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // Le corps ne lit du lecteur que le morceau courant : la position, qui
@@ -91,15 +91,10 @@ private struct HomeFeed: View {
         )
         // Le tirage se refait quand la bibliothèque ou l'historique changent —
         // une écoute notée peut changer ce qui se suggère (S9). Le changement
-        // de jour, lui, le store le suit seul.
+        // de jour, lui, le store le suit seul, et `RootView` le relance au
+        // retour au premier plan.
         .onChange(of: SuggestionInputs(library: library, history: history.entries), initial: true) {
             suggestions.update(library: store.library, history: history.entries)
-        }
-        // Une application laissée en arrière-plan la veille revient sur un
-        // autre jour : le système ne poste pas toujours le changement de jour
-        // à une application suspendue.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { suggestions.refresh() }
         }
     }
 }
@@ -267,9 +262,15 @@ struct HomePage: View {
 ///
 /// Il change de lui-même au palier suivant : l'attente court jusqu'à la
 /// prochaine heure où il change ([HomeGreeting.nextChange]), puis repart de la
-/// nouvelle heure. Il se relit aussi au retour au premier plan — laissée en
-/// arrière-plan la veille au soir, l'application dirait sinon « Bonsoir »
-/// au matin.
+/// nouvelle heure. Cette attente suit une horloge continue, pas l'heure
+/// murale, et ne court pas tant que l'accueil est caché : l'heure se relit
+/// donc aussi
+/// - à chaque apparition — revenu d'un autre onglet après le palier, le salut
+///   dirait sinon une seconde l'ancien mot, VoiceOver compris ;
+/// - au retour au premier plan — laissée en arrière-plan la veille au soir,
+///   l'application dirait sinon « Bonsoir » au matin ;
+/// - à un changement d'heure significatif (fuseau, heure réglée à la main,
+///   passage à l'heure d'été), que l'attente ne voit pas.
 private struct HomeGreetingView: View {
 
     let summary: String?
@@ -310,11 +311,19 @@ private struct HomeGreetingView: View {
         }
         .padding(.top, 20)
         .padding(.bottom, 16)
+        .onAppear { now = Date() }
         .task(id: now) {
             let next = HomeGreeting.nextChange(after: now, calendar: .autoupdatingCurrent)
             try? await Task.sleep(for: .seconds(max(next.timeIntervalSinceNow, 1)))
             guard !Task.isCancelled else { return }
             now = Date()
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(
+                named: UIApplication.significantTimeChangeNotification
+            ) {
+                now = Date()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }

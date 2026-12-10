@@ -47,6 +47,8 @@ struct RootView: View {
     @Environment(PlaybackController.self) private var player
     @Environment(PlaylistStore.self) private var playlistStore
     @Environment(PlayHistoryStore.self) private var playHistoryStore
+    @Environment(DailySuggestionStore.self) private var suggestions
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Le thème choisi dans les réglages, posé sur toute la fenêtre.
     @AppStorage(ThemeChoice.storageKey) private var theme = ThemeChoice.system
@@ -162,6 +164,13 @@ struct RootView: View {
                 switch kind {
                 case "search": selectedTab = .search
                 case "settings": homePath.append(HomeRoute.settings)
+                case "player":
+                    // Rien tant que la bibliothèque n'a pas de titre : le
+                    // modificateur rappelle à chaque lecture achevée.
+                    guard player.currentSong == nil, let first = store.library.songs.first else { return }
+                    player.play(first, in: store.library.songs)
+                    showPlayer = true
+                case "import": importing = true
                 default: selectedTab = .library
                 }
             },
@@ -175,6 +184,14 @@ struct RootView: View {
             store.load()
             playlistStore.load()
             playHistoryStore.load()
+        }
+        // Une application laissée en arrière-plan la veille revient sur un
+        // autre jour : le système ne poste pas toujours le changement de jour
+        // à une application suspendue. La relance vit ici et non dans
+        // l'accueil : revenue sur un autre onglet, l'application montrerait
+        // sinon la suggestion de la veille en rouvrant l'accueil.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { suggestions.refresh() }
         }
     }
 

@@ -7,7 +7,9 @@ import SwiftUI
 ///
 /// Cibles : `albums`, `artists`, `songs`, `playlists` (la pastille ouverte),
 /// `search:<requête>`, `album:<titre>`, `artist:<nom>`, `playlist:<nom>`,
-/// `settings` (les réglages, empilés sur l'accueil).
+/// `settings` (les réglages, empilés sur l'accueil), `player` (le lecteur
+/// plein écran, sur le premier titre) et `import` (le sélecteur de fichiers) —
+/// ces deux-là pour voir une présentation suivre le thème.
 /// Une playlist absente est créée avec les quatre premiers titres de la
 /// bibliothèque (ou moins, s'il n'y en a pas autant, et vide si elle est
 /// vide) : le simulateur n'a pas d'autre moyen d'en avoir une. Une playlist
@@ -85,8 +87,10 @@ private struct ScreenLaunchModifier: ViewModifier {
         // est ailleurs, sauf les réglages.
         showTab(target.kind)
         switch target.kind {
-        case "search", "settings":
+        case "search", "settings", "import":
             done = true
+        case "player":
+            done = !library.isLoading && !library.songs.isEmpty
         case "album", "artist":
             category = target.kind == "album" ? .albums : .artists
             if target.kind == "album", let album = library.albums.first(where: { $0.title == target.value }) {

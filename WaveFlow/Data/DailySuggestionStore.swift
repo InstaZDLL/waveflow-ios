@@ -14,7 +14,7 @@ import Observation
 /// changement de jour (`NSCalendarDayChanged`) : à minuit, l'application
 /// restant ouverte, la suggestion du lendemain remplace celle de la veille
 /// sans que l'accueil ait à être à l'écran. Le retour au premier plan reste
-/// à l'écran, qui rappelle [refresh()].
+/// à `RootView`, qui rappelle [refresh()].
 ///
 /// Le tirage se calcule sur le main actor. Il parcourt la bibliothèque pour
 /// une sorte au plus dans le cas courant (la première qui a des candidats),
