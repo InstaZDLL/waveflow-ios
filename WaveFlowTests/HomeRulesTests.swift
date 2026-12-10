@@ -286,9 +286,15 @@ struct HomeRulesTests {
 
     // MARK: - Mise en page
 
-    /// Deux tuiles et le bord d'une troisième, bornées de 132 à 200 pt.
+    /// Deux tuiles et le bord d'une troisième, bornées de 132 à 200 pt : la
+    /// largeur moins la gouttière de tête et deux espacements de 12 pt.
     @Test func sizesCarouselTiles() {
         #expect(HomeLayout.tileWidth(forWidth: 402, gutter: 24) == (402 - 24 - 24) / 2.35)
+        // Une gouttière qui n'est pas égale aux deux espacements : seule la
+        // gouttière de tête compte, pas celle de fin.
+        // 390 − 20 − 2 × 12 = 346 ; retirer deux gouttières donnerait 350.
+        let share: Double = 346
+        #expect(HomeLayout.tileWidth(forWidth: 390, gutter: 20) == share / 2.35)
         #expect(HomeLayout.tileWidth(forWidth: 320, gutter: 20) == 132)
         #expect(HomeLayout.tileWidth(forWidth: 840, gutter: 24) == 200)
     }
