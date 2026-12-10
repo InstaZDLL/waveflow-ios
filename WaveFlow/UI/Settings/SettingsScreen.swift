@@ -11,7 +11,11 @@ import UIKit
 /// comme une panne.
 ///
 /// Un `Form` natif : la page garde ses contrôles et leurs couleurs
-/// (`sonicFormPage`), comme l'écran Serveur.
+/// (`sonicFormPage`), comme l'écran Serveur. Ses lignes, elles, prennent les
+/// rôles de texte de Sonic, comme celles d'Android (`bodyLarge` pour le
+/// titre, `bodyMedium` pour le résumé) : `trackTitle` et `body`, leurs
+/// équivalents les plus proches. `sonicFormPage` ne pose aucune police, et
+/// une ligne laissée au système mêlerait SF Pro au DM Sans de ses voisines.
 struct SettingsScreen: View {
 
     @AppStorage(ThemeChoice.storageKey) private var theme = ThemeChoice.system
@@ -26,7 +30,9 @@ struct SettingsScreen: View {
             Section("Apparence") {
                 Picker("Thème", selection: $theme) {
                     ForEach(ThemeChoice.allCases) { choice in
-                        Text(choice.label).tag(choice)
+                        Text(choice.label)
+                            .sonicFont(.trackTitle)
+                            .tag(choice)
                     }
                 }
                 .pickerStyle(.inline)
@@ -38,7 +44,13 @@ struct SettingsScreen: View {
             }
 
             Section("À propos") {
-                LabeledContent("WaveFlow", value: "Version \(Self.version)")
+                LabeledContent {
+                    Text("Version \(Self.version)")
+                        .sonicFont(.body)
+                } label: {
+                    Text("WaveFlow")
+                        .sonicFont(.trackTitle)
+                }
             }
         }
         .sonicFormPage()
@@ -63,13 +75,16 @@ struct SettingsScreen: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(host == nil ? "Se connecter à un serveur" : "Compte")
+                        .sonicFont(.trackTitle)
                         .foregroundStyle(Color.primary)
                     // Connecté, l'adresse dit à quoi ; sinon, ce qu'on y gagne.
                     Text(host ?? "Écouter la bibliothèque d'un serveur WaveFlow")
-                        .font(.subheadline)
+                        .sonicFont(.body)
                         .foregroundStyle(Color.secondary)
                 }
                 Spacer()
+                // Un symbole, pas du texte : le style du système le fait suivre
+                // Dynamic Type, comme le chevron d'une ligne native.
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.secondary)
