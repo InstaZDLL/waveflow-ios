@@ -8,9 +8,12 @@ import Observation
 /// `DailySuggestion.draw`, ce store ne fait que lui donner le jour, le
 /// tirage enregistré, et garder pour la journée ce qu'elle a tiré.
 ///
-/// Il n'observe ni la bibliothèque ni l'historique : l'écran les lui passe
+/// Il n'observe ni la bibliothèque ni l'historique : `RootView` les lui passe
 /// quand ils changent ([update(library:history:)]), ce qui le garde sans
-/// dépendance vers deux autres stores. Il suit en revanche lui-même le
+/// dépendance vers deux autres stores. `RootView` et non l'accueil : en
+/// mode serveur, l'accueil quitte l'écran, et le store garderait sinon la
+/// bibliothèque d'avant le basculement — la relance de minuit y épinglerait
+/// le tirage du lendemain. Il suit en revanche lui-même le
 /// changement de jour (`NSCalendarDayChanged`) : à minuit, l'application
 /// restant ouverte, la suggestion du lendemain remplace celle de la veille
 /// sans que l'accueil ait à être à l'écran. Le retour au premier plan reste
@@ -47,7 +50,9 @@ final class DailySuggestionStore {
     private var shownDay: Int?
 
     private var library: Library?
-    private var history: [PlayHistoryEntry] = []
+
+    /// `nil` tant que l'historique n'a pas été lu une première fois.
+    private var history: [PlayHistoryEntry]?
 
     // Plomberie, comme les observateurs de `PlaybackController` : ignorée de
     // l'observation, et défaite par `deinit`, qui n'est pas isolé — d'où
@@ -94,7 +99,16 @@ final class DailySuggestionStore {
     ///
     /// L'épinglée du jour revient tant que son morceau est dans la
     /// bibliothèque : écouter la suggestion ne la fait pas changer (S9).
-    func update(library: Library, history: [PlayHistoryEntry]) {
+    ///
+    /// - Parameter history: `nil` tant que `PlayHistoryStore` charge. Un
+    ///   historique vide n'est pas un historique en cours de lecture : tiré
+    ///   et épinglé sur un tableau vide qui n'est que l'attente, un morceau
+    ///   déjà écouté resterait « Jamais écouté » toute la journée. Android
+    ///   n'a pas ce cas, son `combine` attend la première lecture.
+    ///   L'historique en erreur, `PlayHistoryStore` le rend vide et chargé :
+    ///   il compte donc comme vide, et le tirage s'épingle — rien de mieux
+    ///   n'arrivera de la session.
+    func update(library: Library, history: [PlayHistoryEntry]?) {
         self.library = library
         self.history = history
         recompute()
@@ -140,7 +154,16 @@ final class DailySuggestionStore {
             !storedIsValid && held.day == base.day && held.presses == base.presses ? held : nil
         } ?? base
 
-        let drawn = DailySuggestion.draw(effective, library: library, history: history, now: date)
+        // Historique pas encore lu : seule l'épinglée, qui ne le consulte
+        // pas, peut se montrer. Un tirage, lui, attend — ni montré ni
+        // épinglé, pour ne pas changer de morceau sous les yeux à l'arrivée
+        // de l'historique.
+        let drawn = DailySuggestion.draw(effective, library: library, history: history ?? [], now: date)
+        guard history != nil || drawn.isPinned else {
+            shownDay = today
+            band = nil
+            return
+        }
 
         // Un tirage incomplet (bibliothèque pas encore chargée ou illisible)
         // se montre sans s'épingler : il ne dit pas ce que contient l'appareil.
@@ -152,5 +175,29 @@ final class DailySuggestionStore {
 
         shownDay = today
         band = drawn.suggestion.map { SuggestionBand($0, day: today, presses: base.presses, timeZone: zone) }
+    }
+}
+
+/// Ce dont dépend le tirage, comparable : `RootView` rappelle
+/// [DailySuggestionStore.update(library:history:)] quand il change. La
+/// bibliothèque n'est pas `Equatable` ; deux tableaux qui partagent leur
+/// stockage se comparent sans être parcourus, ce qui est le cas tant que rien
+/// ne change.
+nonisolated struct SuggestionInputs: Equatable {
+
+    let songs: [Song]
+    let isLoading: Bool
+    let errorMessage: String?
+
+    /// `nil` tant que l'historique charge : son arrivée est un changement,
+    /// même vide — sans quoi un historique lu vide ne relancerait pas le
+    /// tirage retenu pendant son chargement.
+    let history: [PlayHistoryEntry]?
+
+    init(library: Library, history: [PlayHistoryEntry], historyIsLoading: Bool) {
+        songs = library.songs
+        isLoading = library.isLoading
+        errorMessage = library.errorMessage
+        self.history = historyIsLoading ? nil : history
     }
 }

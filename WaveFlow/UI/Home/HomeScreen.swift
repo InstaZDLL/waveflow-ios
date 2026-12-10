@@ -46,8 +46,9 @@ struct HomeScreen: View {
     }
 }
 
-/// L'accueil branché aux stores de l'application : il compose la page et
-/// nourrit la suggestion du jour.
+/// L'accueil branché aux stores de l'application : il compose la page. Il
+/// lit la suggestion du jour sans la nourrir — c'est `RootView` qui lui
+/// passe la bibliothèque et l'historique, accueil à l'écran ou non.
 private struct HomeFeed: View {
 
     let openCategory: (LibraryCategory) -> Void
@@ -89,31 +90,6 @@ private struct HomeFeed: View {
                 retry: store.retry,
             ),
         )
-        // Le tirage se refait quand la bibliothèque ou l'historique changent —
-        // une écoute notée peut changer ce qui se suggère (S9). Le changement
-        // de jour, lui, le store le suit seul, et `RootView` le relance au
-        // retour au premier plan.
-        .onChange(of: SuggestionInputs(library: library, history: history.entries), initial: true) {
-            suggestions.update(library: store.library, history: history.entries)
-        }
-    }
-}
-
-/// Ce dont dépend le tirage, comparable : la bibliothèque n'est pas
-/// `Equatable`. Deux tableaux qui partagent leur stockage se comparent sans
-/// être parcourus, ce qui est le cas tant que rien ne change.
-private struct SuggestionInputs: Equatable {
-
-    let songs: [Song]
-    let isLoading: Bool
-    let errorMessage: String?
-    let history: [PlayHistoryEntry]
-
-    init(library: Library, history: [PlayHistoryEntry]) {
-        songs = library.songs
-        isLoading = library.isLoading
-        errorMessage = library.errorMessage
-        self.history = history
     }
 }
 

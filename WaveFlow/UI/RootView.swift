@@ -195,6 +195,23 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { suggestions.refresh() }
         }
+        // Le tirage se refait quand la bibliothèque ou l'historique changent —
+        // une écoute notée peut changer ce qui se suggère (S9). Ici et non dans
+        // l'accueil, hors du basculement de source : en mode serveur, l'accueil
+        // quitte l'écran, et le store garderait sinon la bibliothèque d'avant ;
+        // la relance de minuit ou du premier plan y épinglerait le tirage du
+        // lendemain.
+        .onChange(of: suggestionInputs, initial: true) { _, inputs in
+            suggestions.update(library: store.library, history: inputs.history)
+        }
+    }
+
+    private var suggestionInputs: SuggestionInputs {
+        SuggestionInputs(
+            library: store.library,
+            history: playHistoryStore.entries,
+            historyIsLoading: playHistoryStore.isLoading,
+        )
     }
 
     /// Les onglets, extraits pour être posés à l'identique dans les deux

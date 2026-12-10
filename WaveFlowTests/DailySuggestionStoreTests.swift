@@ -166,6 +166,57 @@ struct DailySuggestionStoreTests {
         #expect(storage.load() == nil)
     }
 
+    /// Tant que l'historique charge, rien ne se tire ni ne s'épingle : son
+    /// tableau vide n'est que l'attente. Le tirage fait à son arrivée est
+    /// celui de l'historique lu, pas celui d'un historique vide.
+    @Test func drawsNothingWhileTheHistoryLoads() throws {
+        let storage = InMemoryDailyDrawStorage()
+        let store = makeStore(storage)
+        let blind = try #require(
+            DailySuggestion.draw(DailyDraw(day: today), library: library, history: [], now: SongFixture.now).suggestion,
+        )
+        let played = [PlayHistoryEntry(songID: blind.song.id, lastPlayedAt: SongFixture.now, playCount: 1)]
+        let expected = try #require(
+            DailySuggestion.draw(DailyDraw(day: today), library: library, history: played, now: SongFixture.now).suggestion,
+        )
+        try #require(expected != blind)
+
+        store.update(library: library, history: nil)
+
+        #expect(store.band == nil)
+        #expect(storage.load()?.pinned == nil)
+
+        store.update(library: library, history: played)
+
+        #expect(store.band?.song == expected.song)
+        #expect(storage.load()?.pinned == expected.pinned)
+    }
+
+    /// L'épinglée du jour ne consulte pas l'historique : elle se montre dès le
+    /// lancement, sans attendre sa lecture.
+    @Test func showsTheStoredPinWhileTheHistoryLoads() throws {
+        let storage = InMemoryDailyDrawStorage()
+        let first = makeStore(storage)
+        first.update(library: library, history: [])
+        let shown = try #require(first.band?.song.id)
+
+        let relaunched = makeStore(storage)
+        relaunched.update(library: library, history: nil)
+
+        #expect(relaunched.band?.song.id == shown)
+    }
+
+    /// L'arrivée d'un historique vide est un changement : sans quoi le tirage
+    /// retenu pendant son chargement ne se ferait jamais.
+    @Test func historyArrivalChangesTheInputsEvenEmpty() {
+        let loading = SuggestionInputs(library: library, history: [], historyIsLoading: true)
+        let loaded = SuggestionInputs(library: library, history: [], historyIsLoading: false)
+
+        #expect(loading != loaded)
+        #expect(loading.history == nil)
+        #expect(loaded.history == [])
+    }
+
     /// S13 : rien à suggérer, pas de bande.
     @Test func showsNoBandForAnEmptyLibrary() {
         let store = makeStore()

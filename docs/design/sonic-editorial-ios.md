@@ -393,7 +393,12 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
 - **La suggestion du jour** disparaît quand son morceau est déjà celui du
   module de lecture. Elle change à minuit sans relancement : le dépôt suit
   `NSCalendarDayChanged`, et `RootView` la relit au retour au premier plan,
-  quel que soit l'onglet ouvert.
+  quel que soit l'onglet ouvert. C'est aussi `RootView` qui lui passe la
+  bibliothèque et l'historique, même en mode serveur, où l'accueil n'est plus
+  à l'écran. Rien ne se tire ni ne s'épingle avant la première lecture de
+  l'historique : sur un historique vide qui n'est que l'attente, un morceau
+  déjà écouté resterait « Jamais écouté » toute la journée. Seule l'épinglée
+  du jour, qui ne le consulte pas, se montre pendant ce temps.
 - **« Ajouts récents »** ne montre que les albums dont la date d'ajout se lit :
   un album sans date n'est pas récent, il serait seulement en fin de liste.
   *Tout voir* ouvre la pastille Albums.
