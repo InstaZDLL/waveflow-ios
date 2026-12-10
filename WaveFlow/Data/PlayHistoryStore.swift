@@ -21,6 +21,16 @@ final class PlayHistoryStore {
     /// flux sert les deux.
     private(set) var entries: [PlayHistoryEntry] = []
 
+    /// Les morceaux de l'historique, pour savoir si la suggestion du jour a
+    /// été écoutée depuis son tirage (`SuggestionBand.line`).
+    ///
+    /// Posé avec [entries] ([show(_:)]), et non recalculé à chaque lecture :
+    /// jusqu'à [DailySuggestion.historyLimit] entrées à parcourir, pour un
+    /// écran qui se relit plus souvent que l'historique ne change — à chaque
+    /// morceau qui passe, comme le note `SortMemo`. Même règle que les
+    /// dérivés de `Library`, calculés dans son `init`.
+    private(set) var playedSongIDs: Set<String> = []
+
     private(set) var isLoading = true
 
     private let repository: PlayHistoryRepository
@@ -53,7 +63,7 @@ final class PlayHistoryStore {
         observation = Task { [repository] in
             do {
                 for try await entries in repository.recent(limit: DailySuggestion.historyLimit) {
-                    self.entries = entries
+                    show(entries)
                     isLoading = false
                 }
             } catch {
@@ -62,7 +72,7 @@ final class PlayHistoryStore {
                 // suggestion, qui viennent de la bibliothèque. Pas de message :
                 // l'historique n'est pas une donnée que l'utilisateur a
                 // saisie, et il n'aurait rien à en faire.
-                entries = []
+                show([])
                 isLoading = false
                 // Terminée : le prochain `load()` en démarre une autre, plutôt
                 // que de laisser l'historique figé pour toute la session.
@@ -71,9 +81,11 @@ final class PlayHistoryStore {
         }
     }
 
-    /// Les morceaux de l'historique, pour savoir si la suggestion du jour a
-    /// été écoutée depuis son tirage (`SuggestionBand.line`).
-    var playedSongIDs: Set<String> { Set(entries.map(\.songID)) }
+    /// Le seul chemin vers [entries], pour que [playedSongIDs] le suive.
+    private func show(_ entries: [PlayHistoryEntry]) {
+        self.entries = entries
+        playedSongIDs = Set(entries.map(\.songID))
+    }
 
     // MARK: - Écriture
 
