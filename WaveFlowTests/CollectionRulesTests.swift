@@ -79,6 +79,7 @@ struct CollectionRulesTests {
             collectionArtist: "Artiste",
             duration: duration,
             artworkURL: nil,
+            addedAt: nil,
         )
     }
 }
