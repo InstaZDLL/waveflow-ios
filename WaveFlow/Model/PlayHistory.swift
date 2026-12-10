@@ -41,13 +41,16 @@ nonisolated struct PlayHistoryEntry: Hashable, Sendable {
 /// compteur à l'échéance ; ici, l'observateur périodique d'`AVPlayer` livre
 /// déjà la position toutes les demi-secondes.
 ///
-/// Usage, depuis `PlaybackController` — qui ne l'alimente pas encore : tant
-/// que ce branchement manque, rien n'entre dans l'historique :
-/// - à chaque morceau chargé — y compris le même relancé depuis le début par
-///   « répéter le morceau » ou par « précédent », qui est une autre écoute —
-///   appeler [start(songID:at:)] ;
-/// - à chaque saut demandé au lecteur (`seek`, depuis l'écran ou la commande
-///   de l'écran verrouillé), appeler [seeked(to:)] avec la position visée ;
+/// Usage, depuis `PlaybackController` :
+/// - à chaque morceau chargé, et au même morceau relancé par « répéter le
+///   morceau » — la transition `REPEAT` de Media3, une autre écoute sur
+///   Android —, appeler [start(songID:at:)] ;
+/// - à chaque saut demandé au lecteur (`seek`, depuis la barre, « précédent »
+///   qui rembobine, la fin de file, ou la commande de l'écran verrouillé),
+///   appeler [seekRequested(to:)], puis [seekFinished(_:at:)] dans
+///   l'achèvement du saut. Un rembobinage n'est pas une nouvelle écoute :
+///   sur Android aussi, revenir au début du même morceau est un saut, pas un
+///   changement de piste ;
 /// - à chaque position livrée par l'observateur périodique, appeler
 ///   [observe(position:)] ; quand il rend un identifiant, l'écoute est acquise
 ///   et c'est le moment de l'enregistrer (`PlayHistoryStore.record(songID:)`).
@@ -64,10 +67,10 @@ nonisolated struct ListeningTally: Sendable {
     /// lecture. Au-delà, c'est un saut.
     ///
     /// Android est prévenu de chaque saut par Media3, et le lecteur d'ici
-    /// prévient de même par [seeked(to:)]. Ce plafond n'est que le filet de ce
-    /// qu'il ne signalerait pas : l'observateur périodique est aussi appelé
-    /// quand le temps saute, et une avance d'un coup trop grande pour être de
-    /// la lecture n'en est pas. Les positions
+    /// prévient de même par [seekRequested(to:)]. Ce plafond n'est que le
+    /// filet de ce qu'il ne signalerait pas : l'observateur périodique est
+    /// aussi appelé quand le temps saute, et une avance d'un coup trop grande
+    /// pour être de la lecture n'en est pas. Les positions
     /// arrivent toutes les 0,5 s, soit 1 s de morceau à ×2 ; trois secondes
     /// laissent de la marge à un fil principal un peu en retard, et un saut en
     /// avant plus court que cela est négligeable devant le seuil.
@@ -76,6 +79,12 @@ nonisolated struct ListeningTally: Sendable {
     /// en pleine lecture perd ce tronçon. L'erreur va dans le sens prudent —
     /// une écoute comptée un peu tard, jamais une écoute inventée.
     static let maximumAdvance: TimeInterval = 3
+
+    /// Un saut demandé au lecteur, que [seekFinished(_:at:)] reconnaît à son
+    /// achèvement.
+    struct Seek: Equatable, Sendable {
+        fileprivate let number: Int
+    }
 
     /// Le morceau en cours, `nil` avant le premier.
     private(set) var songID: String?
@@ -88,25 +97,61 @@ nonisolated struct ListeningTally: Sendable {
     /// La dernière position observée, d'où se mesure l'avance suivante.
     private var lastPosition: TimeInterval = 0
 
+    /// Le dernier saut demandé, tant qu'il n'est pas achevé.
+    private var pendingSeek: Seek?
+
+    /// Le nombre de sauts demandés, qui numérote le suivant. Jamais remis à
+    /// zéro, même par [start] : l'achèvement d'un saut demandé sur le morceau
+    /// précédent ne doit pas passer pour celui d'un saut du nouveau.
+    private var seekCount = 0
+
     init() {}
 
     /// Un morceau commence, ou recommence : le compte repart de zéro.
+    ///
+    /// Un saut encore en cours est oublié : `AVPlayer` l'abandonne quand on
+    /// remplace l'item, et son achèvement, s'il arrive, ne doit pas laisser le
+    /// compte suspendu sur le nouveau morceau.
     mutating func start(songID: String?, at position: TimeInterval = 0) {
         self.songID = songID
         counted = false
         covered = 0
         lastPosition = position
+        pendingSeek = nil
     }
 
-    /// Le lecteur saute à [position] : la mesure repart de là, sans rien
-    /// ajouter à ce qui a été parcouru.
+    /// Le lecteur va sauter à [position] : jusqu'à l'achèvement du saut, rien
+    /// de ce qu'il livre ne compte.
     ///
     /// Le pendant de la notification de saut de Media3. Le plafond
     /// [maximumAdvance] ne suffit pas seul : une suite de petits sauts en
     /// avant — dix fois deux secondes — passe chacun sous lui et ferait une
-    /// écoute sans rien jouer. Appelée avant que l'observateur périodique ne
-    /// livre la nouvelle position, elle la rend sans avance.
-    mutating func seeked(to position: TimeInterval) {
+    /// écoute sans rien jouer.
+    ///
+    /// Signaler le saut à sa demande ne suffit pas non plus : `seek` est
+    /// asynchrone, et l'observateur peut livrer entre-temps une position de
+    /// l'ancien endroit, d'où l'arrivée paraîtrait une avance de lecture.
+    /// D'où l'attente de l'achèvement, rendu à [seekFinished(_:at:)].
+    ///
+    /// - Returns: le saut, à rendre à [seekFinished(_:at:)].
+    mutating func seekRequested(to position: TimeInterval) -> Seek {
+        seekCount += 1
+        let seek = Seek(number: seekCount)
+        pendingSeek = seek
+        lastPosition = position
+        return seek
+    }
+
+    /// Le saut [seek] est achevé, le lecteur est à [position] : la mesure
+    /// repart de là, sans rien ajouter à ce qui a été parcouru.
+    ///
+    /// Achevé ou abandonné : `AVPlayer` appelle l'achèvement d'un saut que le
+    /// suivant interrompt. Seul celui du dernier demandé lève l'attente — un
+    /// saut interrompu par un autre laisse le compte suspendu jusqu'à la fin
+    /// de celui-ci.
+    mutating func seekFinished(_ seek: Seek, at position: TimeInterval) {
+        guard seek == pendingSeek else { return }
+        pendingSeek = nil
         lastPosition = position
     }
 
@@ -117,6 +162,10 @@ nonisolated struct ListeningTally: Sendable {
     mutating func observe(position: TimeInterval) -> String? {
         let advance = position - lastPosition
         lastPosition = position
+
+        // Pendant un saut, la position vient de l'ancien endroit ou déjà du
+        // nouveau : ni l'un ni l'autre n'est de la lecture.
+        guard pendingSeek == nil else { return nil }
 
         // Un retour en arrière ne retire rien de ce qui a été écouté, un saut
         // en avant n'ajoute rien : seule une avance plausible compte.

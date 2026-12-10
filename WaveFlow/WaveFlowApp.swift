@@ -15,7 +15,7 @@ struct WaveFlowApp: App {
     /// l'app, pas le temps d'un écran. Un vrai conteneur (Swinject, Factory…)
     /// plus tard, si le graphe le justifie.
     @State private var libraryStore = LibraryStore(repository: DocumentsMusicRepository())
-    @State private var player = PlaybackController()
+    @State private var player: PlaybackController
     @State private var playlistStore: PlaylistStore
     @State private var playHistoryStore: PlayHistoryStore
     @State private var dailySuggestionStore = DailySuggestionStore(storage: WaveFlowApp.makeDailyDrawStorage())
@@ -29,6 +29,8 @@ struct WaveFlowApp: App {
         let stores = Self.makeLocalStores()
         _playlistStore = State(initialValue: stores.playlists)
         _playHistoryStore = State(initialValue: stores.history)
+        // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
+        _player = State(initialValue: PlaybackController(history: stores.history))
     }
 
     var body: some Scene {
