@@ -8,11 +8,13 @@ import Observation
 /// `DailySuggestion.draw`, ce store ne fait que lui donner le jour, le
 /// tirage enregistré, et garder pour la journée ce qu'elle a tiré.
 ///
-/// Il n'observe rien de lui-même. L'écran lui passe la bibliothèque et
-/// l'historique quand ils changent ([update(library:history:)]), et le
-/// relance quand le jour peut avoir changé ([refresh()]) : retour au premier
-/// plan, minuit passé. C'est ce qui le garde testable sans flux ni minuterie,
-/// et sans dépendance vers deux autres stores.
+/// Il n'observe ni la bibliothèque ni l'historique : l'écran les lui passe
+/// quand ils changent ([update(library:history:)]), ce qui le garde sans
+/// dépendance vers deux autres stores. Il suit en revanche lui-même le
+/// changement de jour (`NSCalendarDayChanged`) : à minuit, l'application
+/// restant ouverte, la suggestion du lendemain remplace celle de la veille
+/// sans que l'accueil ait à être à l'écran. Le retour au premier plan reste
+/// à l'écran, qui rappelle [refresh()].
 ///
 /// Le tirage se calcule sur le main actor. Il parcourt la bibliothèque pour
 /// une sorte au plus dans le cas courant (la première qui a des candidats),
@@ -47,14 +49,44 @@ final class DailySuggestionStore {
     private var library: Library?
     private var history: [PlayHistoryEntry] = []
 
+    // Plomberie, comme les observateurs de `PlaybackController` : ignorée de
+    // l'observation, et défaite par `deinit`, qui n'est pas isolé — d'où
+    // `nonisolated(unsafe)`. Touchée seulement à la construction et à la
+    // destruction.
+    @ObservationIgnored private nonisolated(unsafe) var dayObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var dayChanges: NotificationCenter?
+
+    /// - Parameter dayChanges: le centre où guetter `NSCalendarDayChanged`.
+    ///   Le système l'y poste quand le jour du calendrier change, y compris
+    ///   par un changement de fuseau, et au réveil d'un appareil endormi à
+    ///   minuit — ce qu'une minuterie réglée sur minuit manquerait. Un test
+    ///   y passe un centre à lui, pour poster le changement sans toucher au
+    ///   vrai.
     init(
         storage: DailyDrawStorage,
         now: @escaping () -> Date = { Date() },
         timeZone: @escaping () -> TimeZone = { TimeZone.autoupdatingCurrent },
+        dayChanges: NotificationCenter = .default,
     ) {
         self.storage = storage
         self.now = now
         self.timeZone = timeZone
+        self.dayChanges = dayChanges
+        // Sans file : le bloc s'exécute sur le fil qui poste. Le système ne
+        // dit pas lequel ; posté du fil principal, le tirage se refait sur-le-
+        // champ, sinon il y est renvoyé.
+        dayObserver = dayChanges.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: nil) { [weak self] _ in
+            guard let store = self else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { store.refresh() }
+            } else {
+                Task { @MainActor in store.refresh() }
+            }
+        }
+    }
+
+    deinit {
+        if let dayObserver { dayChanges?.removeObserver(dayObserver) }
     }
 
     /// Retire au sort avec cette bibliothèque et cet historique (le plus

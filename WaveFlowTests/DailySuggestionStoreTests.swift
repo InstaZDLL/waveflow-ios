@@ -90,6 +90,23 @@ struct DailySuggestionStoreTests {
         #expect(store.band?.song == expected.suggestion?.song)
     }
 
+    /// Minuit passe, l'application restant ouverte : le changement de jour
+    /// que le système poste suffit, sans que l'écran rappelle `refresh()`.
+    @Test func followsTheDayChangeByItself() throws {
+        let storage = InMemoryDailyDrawStorage()
+        let center = NotificationCenter()
+        let store = DailySuggestionStore(storage: storage, now: clock.read, timeZone: { .gmt }, dayChanges: center)
+        store.update(library: library, history: [])
+        store.showAnother()
+
+        clock.set(SongFixture.day(1))
+        center.post(name: .NSCalendarDayChanged, object: nil)
+
+        #expect(storage.load()?.day == today + 1)
+        let expected = DailySuggestion.draw(DailyDraw(day: today + 1), library: library, history: [], now: SongFixture.day(1))
+        #expect(store.band?.song == expected.suggestion?.song)
+    }
+
     /// S12 : un stockage qui ne retient rien ne fait pas changer la bande —
     /// le store garde son tirage en mémoire.
     @Test func keepsItsDrawWhenTheStorageForgets() throws {
