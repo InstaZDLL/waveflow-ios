@@ -159,9 +159,14 @@ final class PlaybackController {
     /// Appelé que le saut ait abouti ou qu'un autre l'ait interrompu : le
     /// compte d'écoute repart de la position réelle, que [ListeningTally]
     /// ne retient que pour le dernier saut demandé.
+    ///
+    /// La cible d'un saut interrompu ou abandonné n'est plus une position :
+    /// un saut à 60 s suivi aussitôt de « suivant » s'achève après le
+    /// chargement du morceau suivant (relevé au simulateur), et l'affichait
+    /// à 60 s, écran verrouillé compris, jusqu'au tic d'après.
     private func didSeek(_ jump: ListeningTally.Seek, to seconds: TimeInterval) {
         let reached = player.currentTime().seconds
-        listening.seekFinished(jump, at: reached.isFinite ? reached : seconds)
+        guard listening.seekFinished(jump, at: reached.isFinite ? reached : seconds) else { return }
         position = seconds
         updateNowPlayingPlaybackState()
     }
@@ -177,15 +182,15 @@ final class PlaybackController {
     /// C'est le seul endroit qui traduit une décision de file en commandes
     /// `AVPlayer` — la file, elle, ne connaît pas le lecteur.
     private func apply(_ step: PlaybackStep?) {
+        // Nouvelle écoute ou simple saut : la décision est dans
+        // [ListeningTally.follow(_:songID:)], où elle se teste sans lecteur.
+        if let step { listening.follow(step, songID: currentSong?.id) }
+
         switch step {
         case .play:
             loadCurrent(autoplay: true)
 
         case .restart:
-            // Une autre écoute du même morceau, comme la transition `REPEAT`
-            // de Media3 sur Android — contrairement à `.rewind`, qui n'est
-            // qu'un saut.
-            listening.start(songID: currentSong?.id)
             seek(to: 0)
             player.play()
 

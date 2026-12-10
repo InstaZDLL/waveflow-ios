@@ -118,6 +118,11 @@ nonisolated struct ListeningTally: Sendable {
     /// Un saut encore en cours est oublié : `AVPlayer` l'abandonne quand on
     /// remplace l'item, et son achèvement, s'il arrive, ne doit pas laisser le
     /// compte suspendu sur le nouveau morceau.
+    ///
+    /// Pas d'attente comparable au changement d'item, contrairement au saut :
+    /// relevé au simulateur sur « suivant » et sur la fin naturelle d'un
+    /// morceau, la première position livrée après `replaceCurrentItem` est
+    /// déjà celle du nouvel item, à 0.
     mutating func start(songID: String?, at position: TimeInterval = 0) {
         self.songID = songID
         counted = false
@@ -154,13 +159,42 @@ nonisolated struct ListeningTally: Sendable {
     /// repart de là, sans rien ajouter à ce qui a été parcouru.
     ///
     /// Achevé ou abandonné : `AVPlayer` appelle l'achèvement d'un saut que le
-    /// suivant interrompt. Seul celui du dernier demandé lève l'attente — un
-    /// saut interrompu par un autre laisse le compte suspendu jusqu'à la fin
-    /// de celui-ci.
-    mutating func seekFinished(_ seek: Seek, at position: TimeInterval) {
-        guard seek == pendingSeek else { return }
+    /// suivant interrompt, ou qu'un changement d'item abandonne. Seul celui du
+    /// dernier demandé lève l'attente — un saut interrompu par un autre laisse
+    /// le compte suspendu jusqu'à la fin de celui-ci.
+    ///
+    /// Un achèvement qui ne viendrait jamais suspendrait le compte jusqu'au
+    /// prochain [start]. Relevé au simulateur, il vient toujours : aussitôt
+    /// sur un item pas encore prêt, en 64 ms sur un item illisible
+    /// (`.failed`), et abandonné (`finished == false`) après « suivant ».
+    ///
+    /// - Returns: `true` si c'était le saut en cours, `false` pour un saut
+    ///   interrompu ou abandonné — dont la cible ne dit plus où en est le
+    ///   lecteur.
+    @discardableResult
+    mutating func seekFinished(_ seek: Seek, at position: TimeInterval) -> Bool {
+        guard seek == pendingSeek else { return false }
         pendingSeek = nil
         lastPosition = position
+        return true
+    }
+
+    /// Ce qu'un déplacement dans la file fait au compte, hors chargement d'un
+    /// item, que `PlaybackController` signale lui-même par [start] : tout
+    /// item neuf est une nouvelle écoute.
+    ///
+    /// - `.restart`, « répéter le morceau » à la fin de celui-ci : une autre
+    ///   écoute du même morceau, comme la transition `REPEAT` de Media3.
+    /// - `.rewind`, « précédent » passé trois secondes, et `.stop`, la fin de
+    ///   file : de simples sauts, signalés par [seekRequested(to:)]. Sur
+    ///   Android aussi, revenir au début du même morceau ne change pas de
+    ///   piste.
+    /// - `.play` : rien ici, l'item chargé fait le [start].
+    mutating func follow(_ step: PlaybackStep, songID: String?) {
+        switch step {
+        case .restart: start(songID: songID)
+        case .play, .rewind, .stop: break
+        }
     }
 
     /// Note la position du lecteur.

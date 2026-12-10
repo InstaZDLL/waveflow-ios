@@ -145,6 +145,23 @@ struct ListeningTallyTests {
         #expect(tally.observe(position: 42) == "a")
     }
 
+    /// Seul l'achèvement du saut en cours dit où est le lecteur : celui d'un
+    /// saut interrompu par un autre, ou abandonné par un changement de
+    /// morceau, ne doit pas faire afficher sa cible.
+    @Test func tellsWhetherAFinishedSeekWasTheCurrentOne() {
+        var tally = ListeningTally()
+        tally.start(songID: "a")
+
+        let interrupted = tally.seekRequested(to: 30)
+        let last = tally.seekRequested(to: 40)
+        #expect(tally.seekFinished(interrupted, at: 40) == false)
+        #expect(tally.seekFinished(last, at: 40) == true)
+
+        let abandoned = tally.seekRequested(to: 60)
+        tally.start(songID: "b")
+        #expect(tally.seekFinished(abandoned, at: 0) == false)
+    }
+
     /// Un morceau chargé pendant un saut l'oublie : l'achèvement peut ne
     /// jamais venir, et le nouveau morceau ne resterait jamais compté.
     @Test func forgetsAnUnfinishedSeekWhenASongStarts() {
@@ -223,21 +240,41 @@ struct ListeningTallyTests {
         #expect(tally.observe(position: 120) == "a")
     }
 
+    // MARK: - Déplacements dans la file
+
     /// Revenir au début du même morceau — « précédent » passé trois
-    /// secondes — est un saut, pas une nouvelle écoute : comme sur Android,
-    /// où ce rembobinage ne change pas de piste.
-    @Test func doesNotCountARewindAsANewListen() {
+    /// secondes, ou la fin de file — est un saut, pas une nouvelle écoute :
+    /// comme sur Android, où ce rembobinage ne change pas de piste. Le
+    /// lecteur fait ce que [ListeningTally.follow(_:songID:)] décide ; qu'il
+    /// l'appelle bien n'est pas éprouvé ici, mais au simulateur.
+    @Test(arguments: [PlaybackStep.rewind, .stop])
+    func doesNotCountARewindAsANewListen(step: PlaybackStep) {
         var tally = ListeningTally()
         tally.start(songID: "a")
         #expect(play(&tally, from: 0.5, to: 30) == ["a"])
 
+        tally.follow(step, songID: "a")
         seek(&tally, to: 0)
 
         #expect(play(&tally, from: 0.5, to: 30).isEmpty)
     }
 
-    /// Un fichier illisible laisse la position à zéro : rien n'avance, rien
-    /// ne compte.
+    /// « Répéter le morceau » le rejoue depuis le début : une autre écoute,
+    /// comme la transition `REPEAT` de Media3.
+    @Test func countsARepeatAsANewListen() {
+        var tally = ListeningTally()
+        tally.start(songID: "a")
+        #expect(play(&tally, from: 0.5, to: 90) == ["a"])
+
+        tally.follow(.restart, songID: "a")
+        seek(&tally, to: 0)
+
+        #expect(play(&tally, from: 0.5, to: 20) == ["a"])
+    }
+
+    /// Une position qui ne bouge pas ne compte rien. Le cas d'un fichier
+    /// illisible n'est pas reproduit ici : relevé au simulateur, un item
+    /// `.failed` ne livre aucune position, ce qui revient au même.
     @Test func countsNothingWhilePositionStandsStill() {
         var tally = ListeningTally()
         tally.start(songID: "a")
