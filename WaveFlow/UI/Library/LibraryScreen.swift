@@ -215,11 +215,11 @@ private struct LibraryPage: View {
         } else {
             switch category {
             case .albums:
-                albumRows(albumSort.sorted(library.albums, by: sortChoices[.albums] ?? .title) { $0.sorted(by: $1) })
+                albumRows(albumSort.sorted(library.albums, by: sortChoices[.albums] ?? .title) { library.albums(sortedBy: $1) })
             case .artists:
                 artistRows(artistSort.sorted(library.artists, by: sortChoices[.artists] ?? .name) { $0.sorted(by: $1) })
             case .songs:
-                songRows(songSort.sorted(library.songs, by: sortChoices[.songs] ?? .title) { $0.sorted(by: $1) })
+                songRows(songSort.sorted(library.songs, by: sortChoices[.songs] ?? .title) { library.songs(sortedBy: $1) })
             case .playlists: EmptyView()
             }
         }

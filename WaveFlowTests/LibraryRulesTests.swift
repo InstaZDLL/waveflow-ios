@@ -4,15 +4,14 @@ import Testing
 
 /// Les règles de la bibliothèque de Sonic : les tris que chaque catégorie
 /// propose, le choix gardé par catégorie, les ordres eux-mêmes et les comptes.
-/// Portage de `LibraryRulesTest` (Android), sans le tri « ajout récent », que
-/// le modèle ne permet pas encore.
+/// Portage de `LibraryRulesTest` (Android).
 struct LibraryRulesTests {
 
     // MARK: - Tris proposés
 
     @Test func offersOnlyTheSortsTheDataAllows() {
-        #expect(LibraryCategory.albums.sortOrders == [.title, .artist])
-        #expect(LibraryCategory.songs.sortOrders == [.title, .artist])
+        #expect(LibraryCategory.albums.sortOrders == [.title, .artist, .recentlyAdded])
+        #expect(LibraryCategory.songs.sortOrders == [.title, .artist, .recentlyAdded])
         #expect(LibraryCategory.artists.sortOrders == [.name, .trackCount])
         #expect(LibraryCategory.playlists.sortOrders.isEmpty)
     }
@@ -44,12 +43,23 @@ struct LibraryRulesTests {
         #expect(choices[.artists] == .trackCount)
     }
 
+    /// « Ajout récent » se retient comme les autres, catégorie par catégorie.
+    @Test func keepsTheRecentlyAddedChoice() {
+        var choices = LibrarySortChoices()
+
+        choices[.songs] = .recentlyAdded
+
+        #expect(choices[.songs] == .recentlyAdded)
+        #expect(choices[.albums] == .title)
+    }
+
     /// Un ordre d'une autre catégorie ne s'écrit pas : les artistes n'ont pas
     /// d'ordre « Titre », les playlists aucun.
     @Test func ignoresAnOrderTheCategoryDoesNotOffer() {
         var choices = LibrarySortChoices()
 
         choices[.artists] = .title
+        choices[.artists] = .recentlyAdded
         choices[.playlists] = .name
 
         #expect(choices[.artists] == .name)
@@ -94,6 +104,46 @@ struct LibraryRulesTests {
 
         #expect(songs.sorted(by: .artist).map(\.id) == ["2", "4", "3", "1"])
         #expect(songs.reversed().sorted(by: .artist).map(\.id) == ["2", "4", "3", "1"])
+    }
+
+    /// Les plus récemment ajoutés d'abord, les titres non datés en fin.
+    @Test func sortsSongsByRecentAddition() {
+        let songs = [
+            SongFixture.song("ancien", addedAt: SongFixture.day(-30)),
+            SongFixture.song("sans date"),
+            SongFixture.song("récent", addedAt: SongFixture.day(-1)),
+        ]
+
+        #expect(songs.sorted(by: .recentlyAdded).map(\.id) == ["récent", "ancien", "sans date"])
+    }
+
+    /// Un album se date de son dernier titre ajouté : un titre ajouté hier à
+    /// un vieil album le fait remonter.
+    @Test func sortsAlbumsByTheirLatestAddition() {
+        let library = SongFixture.library([
+            SongFixture.song("1", album: "Alpha", addedAt: SongFixture.day(-30)),
+            SongFixture.song("2", album: "Brume"),
+            SongFixture.song("3", album: "Milieu", addedAt: SongFixture.day(-10)),
+            SongFixture.song("4", album: "Zénith", addedAt: SongFixture.day(-40)),
+            SongFixture.song("5", album: "Zénith", addedAt: SongFixture.day(-1)),
+        ])
+
+        #expect(library.albums.map(\.title) == ["Alpha", "Brume", "Milieu", "Zénith"])
+        #expect(library.albums.sorted(by: .recentlyAdded).map(\.title) == ["Zénith", "Milieu", "Alpha", "Brume"])
+    }
+
+    /// La bibliothèque rend ses listes dans l'ordre choisi, « ajout récent »
+    /// compris.
+    @Test func sortsTheLibraryListsByRecentAddition() {
+        let library = SongFixture.library([
+            SongFixture.song("a", album: "Alpha", addedAt: SongFixture.day(-30)),
+            SongFixture.song("z", album: "Zénith", addedAt: SongFixture.day(-1)),
+        ])
+
+        #expect(library.songs(sortedBy: .recentlyAdded).map(\.id) == ["z", "a"])
+        #expect(library.albums(sortedBy: .recentlyAdded).map(\.title) == ["Zénith", "Alpha"])
+        #expect(library.songs(sortedBy: .title).map(\.id) == ["a", "z"])
+        #expect(library.albums(sortedBy: .title).map(\.title) == ["Alpha", "Zénith"])
     }
 
     /// Les plus fournis d'abord ; à égalité, par nom, quel que soit l'ordre
