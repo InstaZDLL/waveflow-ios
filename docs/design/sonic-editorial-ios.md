@@ -368,9 +368,11 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
   pour l'iPad.
 - **Chaque bloc n'apparaît qu'avec des données réelles.** Une bibliothèque
   vide ne montre que la salutation et l'invitation à importer ; une
-  bibliothèque illisible, son erreur et « Réessayer ». Dans les deux cas, la
-  carte « En écoute » reste au-dessus si le lecteur tient encore un morceau
-  (S26 d'Android) : ce qui joue ne disparaît pas avec la bibliothèque.
+  bibliothèque illisible, son erreur et « Réessayer ». Dans ces deux cas,
+  comme pendant la lecture qui suit « Réessayer » — l'échec a vidé la
+  bibliothèque, la page attend de nouveau —, la carte « En écoute » reste
+  au-dessus si le lecteur tient encore un morceau (S26 d'Android) : ce qui
+  joue ne disparaît pas avec la bibliothèque.
 - **La salutation** (Playfair italique, soulignée de l'onde) change seule au
   palier suivant — 5 h, 18 h, 23 h, minuit — sans attendre un
   rafraîchissement : l'écran dort jusqu'à l'heure du prochain changement, et

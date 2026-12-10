@@ -122,6 +122,15 @@ struct HomeRulesTests {
         #expect(content.module == nil)
     }
 
+    /// « Réessayer » après un scan en échec relit une bibliothèque vidée : la
+    /// page attend, mais ce que tient le lecteur joue encore (S26).
+    @Test func keepsWhatPlaysWhileTheLibraryReloads() {
+        let content = compose(Library(isLoading: true), nowPlaying: song("a1"))
+        #expect(content.status == .loading)
+        #expect(content.module == .nowPlaying(song("a1")))
+        #expect(content.shelves.isEmpty)
+    }
+
     /// Une relecture garde la page : la bibliothèque déjà lue reste à l'écran.
     @Test func keepsThePageDuringARefresh() {
         let refreshing = Library(isLoading: true, songs: library.songs)

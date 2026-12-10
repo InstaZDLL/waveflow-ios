@@ -152,6 +152,10 @@ struct HomePage: View {
 
             switch content.status {
             case .loading:
+                // Pas seulement le premier lancement : après un scan en échec,
+                // la bibliothèque est vide, et « Réessayer » la relit de zéro
+                // pendant que le lecteur joue encore — la carte reste (S26).
+                module
                 EmptyState(title: "Lecture de la bibliothèque…", detail: "Un instant : WaveFlow lit tes fichiers.")
                     .padding(.horizontal, gutter)
 
