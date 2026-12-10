@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Détail d'une playlist : en-tête et contenu.
+/// La page d'une playlist, dans la grammaire de celle d'un album : la
+/// pochette de son premier titre, son nom, ses titres — réordonnables et
+/// retirables, ce que la page d'un album n'est pas.
 ///
 /// Comme les écrans d'album et d'artiste, il ne reçoit que l'identifiant et
 /// relit le store : une playlist renommée ou vidée depuis ailleurs se reflète
@@ -13,6 +15,7 @@ struct PlaylistDetailScreen: View {
     @Environment(LibraryStore.self) private var libraryStore
     @Environment(PlaybackController.self) private var player
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openRoute) private var openRoute
 
     @State private var renaming = false
     @State private var renamedName = ""
@@ -55,12 +58,13 @@ struct PlaylistDetailScreen: View {
             } else {
                 // La playlist vient d'être supprimée — depuis cet écran ou un
                 // autre. On le dit plutôt que d'afficher une coquille vide.
-                ContentUnavailableView("Playlist introuvable", systemImage: "music.note.list")
+                CollectionUnavailable(
+                    title: "Playlist introuvable",
+                    detail: "Elle a été supprimée. Ses morceaux, eux, sont toujours sur l'appareil.",
+                )
+                .navigationTitle("Playlist")
             }
         }
-        .sonicPage()
-        .navigationTitle(playlist?.name ?? "Playlist")
-        .navigationBarTitleDisplayMode(.inline)
         // Deux façons pour l'ordre optimiste de cesser d'avoir cours.
         //
         // Le stockage a rendu celui qui était demandé : il n'y a plus rien à
@@ -155,41 +159,65 @@ struct PlaylistDetailScreen: View {
     }
 
     private func content(for playlist: Playlist, songs: [Song]) -> some View {
-        List {
-            Section {
-                ForEach(songs) { song in
-                    Button {
-                        player.play(song, in: songs)
-                    } label: {
-                        SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
+        CollectionPage(
+            kind: .playlist,
+            title: playlist.name,
+            // La pochette du premier titre tient lieu de visuel, faute
+            // d'image propre à la playlist.
+            artworkURL: songs.first?.artworkURL,
+            seed: playlist.name,
+            songs: songs,
+        ) { gutter in
+            ForEach(songs) { song in
+                LibraryTrackRow(
+                    song: song,
+                    subtitle: "\(song.displayArtist) · \(song.displayAlbum)",
+                    play: { player.play(song, in: songs) },
+                ) {
+                    // Ni « Ajouter à une playlist » : l'appui long servait déjà
+                    // à en retirer, c'est le partage qu'Android a retenu.
+                    Button("Retirer de la playlist", systemImage: "minus.circle", role: .destructive) {
+                        store.remove(song.id, from: playlistId)
                     }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        Button("Retirer", systemImage: "minus.circle", role: .destructive) {
-                            store.remove(song.id, from: playlistId)
-                        }
+                    Button("Voir l'album", systemImage: "square.stack") {
+                        openRoute(.album(song.albumId))
                     }
-                    .sonicRow()
+                    Button("Voir l'artiste", systemImage: "music.microphone") {
+                        openRoute(.artist(song.artistId))
+                    }
                 }
-                .onMove { source, destination in
-                    move(from: source, to: destination, within: songs)
-                }
-                // Le retrait du mode édition. Le balayage garde son propre
-                // libellé : « Retirer » dit ce que « Supprimer » laisserait
-                // craindre — le fichier, lui, reste sur l'appareil.
-                .onDelete { offsets in
-                    for song in offsets.map({ songs[$0] }) {
+                .swipeActions(edge: .trailing) {
+                    Button("Retirer", systemImage: "minus.circle", role: .destructive) {
                         store.remove(song.id, from: playlistId)
                     }
                 }
-            } header: {
-                header(for: playlist, songs: songs)
-                    .textCase(nil)
-            } footer: {
-                missingFilesNotice(for: playlist, songs: songs)
+                .sonicListRow(gutter: gutter)
+            }
+            .onMove { source, destination in
+                move(from: source, to: destination, within: songs)
+            }
+            // Le retrait du mode édition. Le balayage garde son propre
+            // libellé : « Retirer » dit ce que « Supprimer » laisserait
+            // craindre — le fichier, lui, reste sur l'appareil.
+            .onDelete { offsets in
+                for song in offsets.map({ songs[$0] }) {
+                    store.remove(song.id, from: playlistId)
+                }
+            }
+
+            missingFilesNotice(for: playlist, songs: songs)
+                .padding(.horizontal, gutter)
+                .sonicListBlock()
+
+            if songs.isEmpty && playlist.songIds.isEmpty {
+                EmptyState(
+                    title: "Playlist vide",
+                    detail: "Ajoute des titres depuis leur menu, dans la bibliothèque ou la recherche.",
+                )
+                .padding(.horizontal, gutter)
+                .sonicListBlock()
             }
         }
-        .listStyle(.plain)
     }
 
     /// Applique le déplacement à l'affichage, puis l'envoie au stockage.
@@ -220,15 +248,6 @@ struct PlaylistDetailScreen: View {
         }
     }
 
-    private func header(for playlist: Playlist, songs: [Song]) -> some View {
-        DetailHeader(
-            artworkURL: songs.first?.artworkURL,
-            title: playlist.name,
-            subtitle: "\(trackCountLabel(songs.count)) · \(formatTotalDuration(songs.reduce(0) { $0 + $1.duration }))",
-            songs: songs,
-        )
-    }
-
     /// Des identifiants sans morceau correspondant : les fichiers ont été
     /// retirés de `Documents`.
     ///
@@ -240,8 +259,10 @@ struct PlaylistDetailScreen: View {
         let missing = playlist.songIds.count - songs.count
         if missing > 0 {
             Text("\(trackCountLabel(missing)) introuvable\(missing > 1 ? "s" : "") sur l'appareil. Réimporte le fichier pour le retrouver ici.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .sonicFont(.body)
+                .foregroundStyle(Color.sonicInk2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, SonicSpacing.inSection)
         }
     }
 }

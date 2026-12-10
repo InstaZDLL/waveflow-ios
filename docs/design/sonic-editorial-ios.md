@@ -229,6 +229,8 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Player/Atmosphere.swift` | la recette de la nappe de la pochette (Foundation, harnais Linux) |
 | `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark` |
 | `UI/Debug/SonicGallery.swift` | la galerie (Debug seulement) |
+| `UI/Library/` | l'onglet Bibliothèque ; `CategorySelector` (dans `Pills.swift`), `CollectionRow`, `LibraryTrackRow` ; les règles de tri et de compte (`LibraryRules.swift`, Foundation, harnais Linux) |
+| `UI/Browse/` | la page d'un album, d'un artiste, d'une playlist (`CollectionPage`), ses routes (`BrowseRoute`, `BrowseStack`) et les règles du repli (`CollectionRules.swift`, Foundation, harnais Linux) |
 
 La pochette de secours et le portrait d'un artiste tirent leur teinte du
 `hashCode` de Java (`SonicSeed.javaHash`), pas du `hashValue` de Swift,
@@ -291,3 +293,57 @@ xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.st
    bibliothèque, albums.
 3. Validation visuelle sur simulateur.
 4. Catalogue distant du serveur WaveFlow.
+
+## 10. Bibliothèque et pages de collection
+
+Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
+
+- **Deux onglets**, Bibliothèque et Recherche (`Tab(role: .search)`), dans
+  la barre d'onglets native ; l'accueil viendra en tête. La spec Android a
+  trois destinations ; iOS n'a pas d'onde sous l'onglet ouvert, la barre
+  native dit elle-même où l'on est.
+- **Les pastilles sont un état de l'écran**, pas une route : iOS n'a pas la
+  mort de processus d'Android à traverser. La pastille ouverte et le tri de
+  chaque catégorie vivent dans `RootView`, comme les piles : poser le
+  mini-lecteur change l'identité du `TabView`.
+- **Les playlists sont la quatrième pastille**, sur la même page (Android
+  leur donne un écran que la pastille ouvre). Elles n'ont pas de tri : la
+  place du menu de tri sert à « Nouvelle playlist ».
+- **« Ajout récent »** n'est pas proposé tant que le modèle n'a pas de date
+  d'ajout : un ordre qui ne trie rien serait un mensonge du menu. Sa place est
+  prévue (`LibraryCategory.sortOrders`).
+- **Une seule surface qui défile** : une `List`, pour son recyclage sur des
+  milliers de titres, ses balayages et ses menus. La grille d'albums y est
+  découpée en rangées (deux colonnes sur un iPhone, davantage dès que des
+  tuiles de 150 pt tiennent).
+- **Le titre d'écran est dans la page**, en DM Sans ; la barre de navigation
+  native n'affiche le nom qu'une fois le titre passé dessous. Même chose sur
+  la page d'un album, où le nom entre dans la barre sur la fin du repli de la
+  pochette (65 %), comme sur Android.
+- **La barre reste native** : pas de barre maison qui prend un fond opaque
+  au repli, comme `CollectionBar` sur Android. Le verre d'iOS 26 et son
+  effet de bord font ce travail, et le retour garde son geste de bord.
+- **La nappe** de la page d'album suit la recette du lecteur : la couleur
+  d'ensemble de la pochette (`ArtworkAccent`), ramenée par `Atmosphere` à une
+  clarté fixée par l'apparence, à la même opacité au cœur — la seconde encre
+  y garde donc 4,5:1 pour toute teinte. Sans pochette lisible, le ton par
+  défaut de Sonic (`atmosphere`). Elle déborde sous la barre jusqu'en haut de
+  l'écran, et défile avec l'en-tête.
+- **Le compte et le tri** partagent une rangée sous les pastilles ; aux
+  tailles d'accessibilité, la commande passe sous le compte plutôt que de le
+  couper en plein mot.
+- **Les lignes s'ouvrent par un bouton**, pas un `NavigationLink` : le lien
+  de `List` ajoute un chevron que Sonic n'a pas. Les pages s'ouvrent par
+  `openRoute` (environnement), ce qui laisse un menu de ligne (« Voir
+  l'album ») ouvrir une page sans recevoir la pile.
+- **Pas de mise en page large, pour l'instant.** Android passe les lignes
+  (artistes, titres, playlists) sur deux colonnes dès 680 dp, et met la
+  pochette de l'en-tête à côté du nom dès 600 dp (`COLLECTION_SIDE_BY_SIDE`).
+  iOS ne reprend ni l'un ni l'autre : les lignes restent sur une colonne et
+  l'en-tête empilé, sur iPhone en paysage comme sur iPad (la cible couvre
+  les deux). Seule la grille d'albums gagne des colonnes avec la largeur —
+  celle du contenu, marges de sécurité retirées.
+- **Menus de ligne** : *Ajouter à une playlist*, *Voir l'album*, *Voir
+  l'artiste* ; la page d'un album n'a pas « Voir l'album », celle d'un artiste
+  pas « Voir l'artiste ». Sur la page d'une playlist, *Retirer de la
+  playlist* remplace l'ajout, et le mode édition réordonne et retire.

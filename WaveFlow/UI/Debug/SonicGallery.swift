@@ -223,6 +223,7 @@ private struct ControlsSection: View {
     @State private var shuffle = true
     @State private var repeatOn = false
     @State private var lyrics = true
+    @State private var category = LibraryCategory.albums
 
     private let duration: TimeInterval = 245
 
@@ -258,6 +259,12 @@ private struct ControlsSection: View {
                 HStack(spacing: 8) { pills }
                 VStack(alignment: .leading, spacing: 8) { pills }
             }
+
+            // Le sélecteur de la bibliothèque, jusqu'aux bords de l'écran :
+            // il déborde la gouttière de la galerie pour défiler comme sur la
+            // page.
+            CategorySelector(items: LibraryCategory.allCases, selection: $category, label: \.label)
+                .padding(.horizontal, -SonicSpacing.gutter)
         }
         // Les tics de position du lecteur, deux par seconde : ce que le
         // sillage reçoit dans l'app.
@@ -303,6 +310,16 @@ private struct RowsSection: View {
                 artwork: (nil, "long"),
             )
             TrackRow(title: "Sans pochette répétée", subtitle: nil, duration: 64)
+            CollectionRow(
+                picture: .portrait(name: "Lenny Loops", nil),
+                title: "Lenny Loops",
+                subtitle: "2 albums · 9 titres",
+            ) {}
+            CollectionRow(
+                picture: .artwork(nil, seed: "Pour la route"),
+                title: "Pour la route",
+                subtitle: "12 titres",
+            ) {}
 
             HStack(spacing: 16) {
                 ArtistPortrait(name: "Simon & Garfunkel")

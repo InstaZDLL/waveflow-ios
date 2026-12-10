@@ -79,3 +79,72 @@ private struct PillLabel: View {
         .frame(minHeight: minHeight)
     }
 }
+
+/// Le sélecteur de catégorie de la bibliothèque : des pastilles qui défilent.
+/// L'ouverte est **pleine d'encre** — encre claire sur le sombre, encre sombre
+/// sur le clair : on sait où l'on est sans soulignement, et sans l'accent, qui
+/// ne décore jamais.
+///
+/// Les pastilles défilent jusqu'au bord de l'écran ([gutter] avant la
+/// première et après la dernière) : à la plus grande taille de texte, la
+/// dernière s'atteint encore. L'ouverte se montre en entier, à l'arrivée
+/// comme au changement — sinon « Playlists » resterait coupée au bord.
+///
+/// Pour VoiceOver, chaque pastille est un bouton, l'ouverte « sélectionnée ».
+struct CategorySelector<Item: Hashable>: View {
+
+    let items: [Item]
+    @Binding var selection: Item
+    let label: (Item) -> String
+    var gutter: CGFloat = SonicSpacing.gutter
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(items, id: \.self) { item in
+                        CategoryPill(title: label(item), isSelected: item == selection) {
+                            selection = item
+                        }
+                        .id(item)
+                    }
+                }
+                .padding(.horizontal, gutter)
+            }
+            .scrollIndicators(.hidden)
+            // Sans ancre, `scrollTo` ne défile que du nécessaire : choisir une
+            // pastille déjà visible en entier ne fait pas glisser la rangée.
+            .onAppear { proxy.scrollTo(selection) }
+            .onChange(of: selection) { _, item in
+                withAnimation(.sonicShape(reduceMotion: reduceMotion)) { proxy.scrollTo(item) }
+            }
+        }
+    }
+}
+
+/// Une pastille du sélecteur : 34 pt dessinés, la cible minimale entière.
+private struct CategoryPill: View {
+
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .sonicFont(.body)
+                .foregroundStyle(isSelected ? Color.sonicCanvas : Color.sonicInk2)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(isSelected ? Color.sonicInk : Color.sonicSurface, in: .capsule)
+                .frame(minHeight: SonicSpacing.minTarget)
+                .contentShape(.rect)
+                .animation(.sonicTone, value: isSelected)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}

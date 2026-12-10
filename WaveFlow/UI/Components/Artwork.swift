@@ -9,8 +9,7 @@ import SwiftUI
 /// forme, de [cornerRadius] — un des rayons de `SonicRadius`.
 ///
 /// Les pochettes sont des fichiers du cache disque : `AsyncImage` les charge
-/// hors du fil principal, comme `ArtworkView`, que ce composant remplacera
-/// écran par écran.
+/// hors du fil principal.
 struct Artwork: View {
 
     let url: URL?
