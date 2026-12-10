@@ -75,6 +75,12 @@ nonisolated struct ListeningTally: Sendable {
     /// laissent de la marge à un fil principal un peu en retard, et un saut en
     /// avant plus court que cela est négligeable devant le seuil.
     ///
+    /// Mesuré au simulateur (iOS 27.2) l'app en arrière-plan, audio en cours :
+    /// 163 positions à 0,50 s d'écart en moyenne, 1,67 s au plus, au passage
+    /// en arrière-plan. Une écoute y est donc comptée comme au premier plan.
+    /// Non mesuré : l'écran verrouillé, que `simctl` ne sait pas provoquer —
+    /// pour l'app, c'est le même état d'arrière-plan —, et l'appareil réel.
+    ///
     /// Le revers, non éprouvé : un fil principal bloqué plus de trois secondes
     /// en pleine lecture perd ce tronçon. L'erreur va dans le sens prudent —
     /// une écoute comptée un peu tard, jamais une écoute inventée.
@@ -129,8 +135,10 @@ nonisolated struct ListeningTally: Sendable {
     /// écoute sans rien jouer.
     ///
     /// Signaler le saut à sa demande ne suffit pas non plus : `seek` est
-    /// asynchrone, et l'observateur peut livrer entre-temps une position de
+    /// asynchrone, et l'observateur livre entre-temps une position de
     /// l'ancien endroit, d'où l'arrivée paraîtrait une avance de lecture.
+    /// Relevé au simulateur à chaque saut : demande vers 4 s, position 2,38,
+    /// puis 4,00 — 1,6 s comptée par saut, une écoute en quinze sauts.
     /// D'où l'attente de l'achèvement, rendu à [seekFinished(_:at:)].
     ///
     /// - Returns: le saut, à rendre à [seekFinished(_:at:)].
