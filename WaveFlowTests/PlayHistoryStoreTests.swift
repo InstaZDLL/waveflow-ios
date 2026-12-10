@@ -67,7 +67,10 @@ struct PlayHistoryStoreTests {
     }
 
     /// Les morceaux écoutés suivent l'historique : ceux du stockage, puis
-    /// chaque nouvelle écoute — posés à chaque émission, pas lus à la volée.
+    /// chaque nouvelle écoute. Le test garde l'oubli de [playedSongIDs] dans
+    /// `show(_:)` ; il ne distingue pas une valeur posée d'une valeur
+    /// recalculée à chaque lecture, que l'ancienne propriété calculée passait
+    /// aussi — ce coût-là ne s'observe pas ici.
     @Test func keepsThePlayedSongsInStepWithTheHistory() async {
         let stored = PlayHistoryEntry(songID: "a", lastPlayedAt: SongFixture.day(-1), playCount: 2)
         let store = PlayHistoryStore(
