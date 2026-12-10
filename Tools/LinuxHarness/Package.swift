@@ -58,6 +58,7 @@ let package = Package(
             // `InMemoryPlaylistRepositoryTests`, qui couvre le même contrat.
             exclude: [
                 "SwiftDataPlaylistRepositoryTests.swift",
+                "SwiftDataPlayHistoryRepositoryTests.swift",
                 "PlaylistPersistenceTests.swift",
                 "LibraryScannerTests.swift",
                 "PKCETests.swift",

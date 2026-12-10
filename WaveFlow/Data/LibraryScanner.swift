@@ -109,6 +109,32 @@ nonisolated enum LibraryScanner {
 
         let artworkURL = await artwork(from: metadata, albumId: albumId, directory: artworkDirectory)
 
+        // L'arrivée du fichier dans son dossier, et non sa date de création :
+        // `FileManager.copyItem` — celle de `MusicImporter` — garde la date de
+        // création de l'original (mesuré : un fichier de 2020 importé
+        // aujourd'hui reste « créé » en 2020), tout comme le Finder et
+        // l'application Fichiers. Une date de création dirait donc quand le
+        // morceau a été encodé, pas quand il est entré dans l'application.
+        // `addedToDirectoryDate` est posée par le système de fichiers quand
+        // l'entrée rejoint le dossier. Mesuré sur APFS pour le chemin de
+        // `MusicImporter` : la copie est datée de son arrivée, pas de celle de
+        // l'original, alors même que le clone garde sa date de création
+        // (`datesAnImportedSongByItsImportNotByItsSource`). Les autres façons
+        // d'entrer — Finder, Fichiers — ne sont pas mesurées.
+        //
+        // Ses défauts, assumés : déplacer le fichier dans un autre dossier le
+        // redate, ce qui reste un « ajout » du point de vue de qui range sa
+        // musique. Et une restauration de sauvegarde ou une migration vers un
+        // nouvel appareil recrée les fichiers : toute la bibliothèque peut
+        // alors prendre la date de la restauration, et le tri « ajout récent »
+        // ne dit plus rien jusqu'aux imports suivants. Rien ne conserve la
+        // date d'origine à travers une restauration ; la garder demanderait
+        // de la stocker à part, ce qui ne vaut pas avant d'en voir le besoin.
+        //
+        // Illisible, elle vaut `nil` : mieux vaut un morceau non daté qu'une
+        // date inventée.
+        let addedAt = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+
         return Song(
             id: relativePath(of: url, in: root),
             url: url,
@@ -120,6 +146,7 @@ nonisolated enum LibraryScanner {
             collectionArtist: collectionArtist,
             duration: duration,
             artworkURL: artworkURL,
+            addedAt: addedAt,
         )
     }
 

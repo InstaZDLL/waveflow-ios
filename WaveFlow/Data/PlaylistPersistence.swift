@@ -1,7 +1,8 @@
 import Foundation
 import SwiftData
 
-/// Ouverture du stockage des playlists, avec dégradation par paliers.
+/// Ouverture du stockage local — playlists et historique d'écoute, une seule
+/// base ([LocalDatabase]) —, avec dégradation par paliers.
 ///
 /// Ne lève jamais. Refuser de démarrer serait la pire issue sur iOS : le seul
 /// recours d'un utilisateur bloqué au lancement est de désinstaller
@@ -37,6 +38,12 @@ nonisolated enum PlaylistPersistence {
 
     struct Opening {
         let repository: PlaylistRepository
+
+        /// L'historique d'écoute, dans la même base : il suit les playlists à
+        /// chaque palier — ouvert avec elles, recréé avec elles, tenu en
+        /// mémoire avec elles.
+        let history: PlayHistoryRepository
+
         let outcome: Outcome
     }
 
@@ -52,11 +59,11 @@ nonisolated enum PlaylistPersistence {
         in directory: URL = .applicationSupportDirectory,
         now: () -> Date = { Date() },
         makeContainer: (URL) throws -> ModelContainer = {
-            try SwiftDataPlaylistRepository.makeContainer(in: $0)
+            try LocalDatabase.makeContainer(in: $0)
         },
     ) -> Opening {
         if let container = try? makeContainer(directory) {
-            return Opening(repository: SwiftDataPlaylistRepository(container: container), outcome: .opened)
+            return opening(container, outcome: .opened)
         }
 
         // Deuxième essai après avoir écarté ce qui traîne : une base illisible
@@ -64,10 +71,7 @@ nonisolated enum PlaylistPersistence {
         let displacedTo = displaceStore(in: directory, now: now)
 
         if let displacedTo, let container = try? makeContainer(directory) {
-            return Opening(
-                repository: SwiftDataPlaylistRepository(container: container),
-                outcome: .reset(displacedTo: displacedTo),
-            )
+            return opening(container, outcome: .reset(displacedTo: displacedTo))
         }
 
         // Rien d'ouvrable : le disque est probablement inaccessible. Les
@@ -77,7 +81,17 @@ nonisolated enum PlaylistPersistence {
         // ses playlists simplement en attente.
         return Opening(
             repository: InMemoryPlaylistRepository(),
+            history: InMemoryPlayHistoryRepository(),
             outcome: .unavailable(displacedTo: displacedTo),
+        )
+    }
+
+    /// Les deux dépôts sur le même conteneur.
+    private static func opening(_ container: ModelContainer, outcome: Outcome) -> Opening {
+        Opening(
+            repository: SwiftDataPlaylistRepository(container: container),
+            history: SwiftDataPlayHistoryRepository(container: container),
+            outcome: outcome,
         )
     }
 
@@ -114,7 +128,7 @@ nonisolated enum PlaylistPersistence {
         else { return nil }
 
         var moved = false
-        for name in SwiftDataPlaylistRepository.storeFileNames {
+        for name in LocalDatabase.storeFileNames {
             let source = directory.appending(path: name)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
 
@@ -144,7 +158,8 @@ nonisolated extension PlaylistPersistence.Outcome {
     /// Message à montrer à l'utilisateur, `nil` quand tout s'est bien passé.
     ///
     /// Il nomme ce qui est perdu *et* ce qui ne l'est pas : la panne touche les
-    /// playlists, jamais la musique importée.
+    /// playlists et l'historique d'écoute, qui partagent la base, jamais la
+    /// musique importée.
     var notice: String? {
         switch self {
         case .opened:
@@ -152,21 +167,23 @@ nonisolated extension PlaylistPersistence.Outcome {
 
         case .reset:
             """
-            Tes playlists n'ont pas pu être relues et ont été réinitialisées. \
-            Ta musique importée, elle, est intacte.
+            Tes playlists et ton historique d'écoute n'ont pas pu être relus \
+            et ont été réinitialisés. Ta musique importée, elle, est intacte.
             """
 
         case .unavailable(displacedTo: nil):
             """
-            Les playlists ne peuvent pas être enregistrées sur cet appareil : \
-            elles disparaîtront à la fermeture. Ta musique importée est intacte.
+            Les playlists et l'historique d'écoute ne peuvent pas être \
+            enregistrés sur cet appareil : ils disparaîtront à la fermeture. \
+            Ta musique importée est intacte.
             """
 
         case .unavailable:
             """
-            Tes playlists n'ont pas pu être relues, et elles ne peuvent pas non \
-            plus être enregistrées sur cet appareil : elles disparaîtront à la \
-            fermeture. Ta musique importée, elle, est intacte.
+            Tes playlists et ton historique d'écoute n'ont pas pu être relus, \
+            et ils ne peuvent pas non plus être enregistrés sur cet appareil : \
+            ils disparaîtront à la fermeture. Ta musique importée, elle, est \
+            intacte.
             """
         }
     }

@@ -22,7 +22,7 @@ struct SwiftDataPlaylistRepositoryTests {
     private let creation = Date(timeIntervalSince1970: 1_000)
 
     init() throws {
-        container = try SwiftDataPlaylistRepository.makeInMemoryContainer()
+        container = try LocalDatabase.makeInMemoryContainer()
     }
 
     // MARK: - Flux
@@ -251,7 +251,7 @@ struct SwiftDataPlaylistRepositoryTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         #expect(FileManager.default.fileExists(atPath: directory.path) == false)
 
-        _ = try SwiftDataPlaylistRepository.makeContainer(in: directory)
+        _ = try LocalDatabase.makeContainer(in: directory)
 
         #expect(FileManager.default.fileExists(atPath: directory.path))
     }
@@ -265,13 +265,13 @@ struct SwiftDataPlaylistRepositoryTests {
         let date = creation
 
         let written = try await SwiftDataPlaylistRepository(
-            container: SwiftDataPlaylistRepository.makeContainer(in: directory),
+            container: LocalDatabase.makeContainer(in: directory),
             now: { @Sendable in date },
         ).create(name: "Été", containing: "a")
 
         let reopened = try await firstEmission(
             from: SwiftDataPlaylistRepository(
-                container: SwiftDataPlaylistRepository.makeContainer(in: directory),
+                container: LocalDatabase.makeContainer(in: directory),
                 now: { @Sendable in date },
             ),
         )

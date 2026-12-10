@@ -16,8 +16,20 @@ struct WaveFlowApp: App {
     /// plus tard, si le graphe le justifie.
     @State private var libraryStore = LibraryStore(repository: DocumentsMusicRepository())
     @State private var player = PlaybackController()
-    @State private var playlistStore = makePlaylistStore()
+    @State private var playlistStore: PlaylistStore
+    @State private var playHistoryStore: PlayHistoryStore
+    @State private var dailySuggestionStore = DailySuggestionStore(storage: WaveFlowApp.makeDailyDrawStorage())
     @State private var serverConnection = ServerConnection()
+
+    /// Playlists et historique viennent de la même ouverture de la base locale
+    /// ([LocalDatabase]) : un seul conteneur, et un seul avis s'il ne se relit
+    /// pas. D'où cet `init` plutôt qu'une valeur initiale par propriété, qui
+    /// ouvrirait la base deux fois.
+    init() {
+        let stores = Self.makeLocalStores()
+        _playlistStore = State(initialValue: stores.playlists)
+        _playHistoryStore = State(initialValue: stores.history)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -42,10 +54,13 @@ struct WaveFlowApp: App {
             .environment(libraryStore)
             .environment(player)
             .environment(playlistStore)
+            .environment(playHistoryStore)
+            .environment(dailySuggestionStore)
             .environment(serverConnection)
     }
 
-    /// Le stockage des playlists, ouvert au démarrage.
+    /// Le stockage local — playlists et historique d'écoute —, ouvert au
+    /// démarrage.
     ///
     /// L'ouverture ne peut pas échouer : [PlaylistPersistence] dégrade par
     /// paliers plutôt que d'empêcher le démarrage, et rédige ce qu'il faut en
@@ -55,13 +70,32 @@ struct WaveFlowApp: App {
     /// La galerie n'ouvre pas le vrai magasin : elle n'en lit rien, et une
     /// ouverture qui remplacerait un magasin illisible le ferait sans que
     /// l'avis de récupération soit jamais montré — `RootView` n'est pas monté.
-    private static func makePlaylistStore() -> PlaylistStore {
+    ///
+    /// L'avis passe par le store des playlists, qui sait déjà le montrer : la
+    /// panne touche les deux, et il les nomme tous deux.
+    private static func makeLocalStores() -> (playlists: PlaylistStore, history: PlayHistoryStore) {
         #if DEBUG
         if SonicGallery.isRequested {
-            return PlaylistStore(repository: InMemoryPlaylistRepository())
+            return (
+                PlaylistStore(repository: InMemoryPlaylistRepository()),
+                PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
+            )
         }
         #endif
         let opening = PlaylistPersistence.open()
-        return PlaylistStore(repository: opening.repository, storageNotice: opening.outcome.notice)
+        return (
+            PlaylistStore(repository: opening.repository, storageNotice: opening.outcome.notice),
+            PlayHistoryStore(repository: opening.history),
+        )
+    }
+
+    /// Où garder le tirage du jour. La galerie ne touche pas au vrai, pour la
+    /// même raison que [makeLocalStores()] : elle n'en lit rien, et elle
+    /// n'a pas à épingler une suggestion que l'accueil montrerait ensuite.
+    private static func makeDailyDrawStorage() -> DailyDrawStorage {
+        #if DEBUG
+        if SonicGallery.isRequested { return InMemoryDailyDrawStorage() }
+        #endif
+        return UserDefaultsDailyDrawStorage()
     }
 }

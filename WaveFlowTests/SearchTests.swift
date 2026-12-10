@@ -114,6 +114,7 @@ struct SearchTests {
             collectionArtist: artist?.primaryArtist,
             duration: 0,
             artworkURL: nil,
+            addedAt: nil,
         )
     }
 }

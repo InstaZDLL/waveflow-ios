@@ -24,6 +24,7 @@ nonisolated extension Array where Element == Song {
                     artworkURL: songs.lazy.compactMap(\.artworkURL).first,
                     trackCount: songs.count,
                     duration: songs.reduce(0) { $0 + $1.duration },
+                    addedAt: songs.lazy.compactMap(\.addedAt).max(),
                 )
             }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }

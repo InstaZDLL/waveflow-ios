@@ -20,6 +20,18 @@ nonisolated struct Library: Sendable {
     /// en temps constant plutôt qu'en parcourant la liste.
     let songsByID: [String: Song]
 
+    /// Index album par identifiant : l'accueil remonte de chaque écoute de
+    /// l'historique à son album, et ne doit pas parcourir la liste à chacune.
+    let albumsByID: [String: Album]
+
+    /// Les morceaux, puis les albums, les plus récemment ajoutés d'abord.
+    ///
+    /// Calculés ici et non à la demande : l'accueil montre les derniers albums
+    /// arrivés à chaque rendu, et un tri à chaque rendu se paierait à chaque
+    /// tic de position du lecteur (voir plus haut).
+    let songsByRecentlyAdded: [Song]
+    let albumsByRecentlyAdded: [Album]
+
     init(isLoading: Bool = true, songs: [Song] = [], errorMessage: String? = nil) {
         self.isLoading = isLoading
         self.songs = songs
@@ -27,12 +39,15 @@ nonisolated struct Library: Sendable {
         self.albums = songs.toAlbums()
         self.artists = songs.toArtists()
         self.songsByID = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.albumsByID = Dictionary(albums.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.songsByRecentlyAdded = songs.sortedByRecentlyAdded()
+        self.albumsByRecentlyAdded = albums.sortedByRecentlyAdded()
     }
 
     /// Bibliothèque vide alors que le chargement s'est bien terminé.
     var isEmpty: Bool { !isLoading && errorMessage == nil && songs.isEmpty }
 
-    func album(_ albumId: String) -> Album? { albums.first { $0.id == albumId } }
+    func album(_ albumId: String) -> Album? { albumsByID[albumId] }
 
     func artist(_ artistId: String) -> Artist? { artists.first { $0.id == artistId } }
 

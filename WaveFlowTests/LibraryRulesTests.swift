@@ -270,6 +270,7 @@ struct LibraryRulesTests {
             collectionArtist: artist,
             duration: duration,
             artworkURL: nil,
+            addedAt: nil,
         )
     }
 }

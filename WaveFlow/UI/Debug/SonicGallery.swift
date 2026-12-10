@@ -500,6 +500,7 @@ private struct PlayerPage: View {
                 collectionArtist: row.1,
                 duration: row.3,
                 artworkURL: row.4,
+                addedAt: nil,
             )
         }
     }

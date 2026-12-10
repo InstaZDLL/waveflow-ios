@@ -125,6 +125,60 @@ struct LibraryScannerTests {
         #expect(Set(songs.map(\.artistId)).count == 1)
     }
 
+    /// MARK: - Date d'ajout
+
+    /// La date d'ajout est l'arrivée du fichier dans la bibliothèque, pas sa
+    /// création : `FileManager.copyItem`, le Finder et l'application Fichiers
+    /// gardent la date de création de l'original. Le fichier est donc daté
+    /// de 2020 ici, comme un vieil album importé aujourd'hui — un scanner qui
+    /// lirait la date de création le dirait ajouté en 2020.
+    @Test func datesASongByItsArrivalNotItsCreation() async throws {
+        let root = try Fixtures()
+        defer { root.remove() }
+
+        try await root.writeSong(at: "ancien.m4a", title: "Ancien")
+        let encodedIn2020 = Date(timeIntervalSince1970: 1_577_836_800)
+        let file = root.root.appending(path: "ancien.m4a")
+        try FileManager.default.setAttributes([.creationDate: encodedIn2020], ofItemAtPath: file.path)
+        // Le décor tient : sans quoi le test passerait aussi sur un scanner qui
+        // lirait la date de création.
+        #expect(try file.resourceValues(forKeys: [.creationDateKey]).creationDate == encodedIn2020)
+        let arrival = try #require(file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate)
+        #expect(arrival != encodedIn2020)
+
+        // Comparée à la métadonnée elle-même, pas à l'horloge : un scanner qui
+        // daterait le morceau du scan passerait une borne autour de `Date()`.
+        let added = try #require(await root.scan().first?.addedAt)
+
+        #expect(added == arrival)
+    }
+
+    /// Le vrai chemin d'import : un fichier déjà présent ailleurs sur
+    /// l'appareil, copié par `MusicImporter`. Sur APFS, `copyItem` clone le
+    /// fichier, et le clone garde la date de création de l'original ; s'il
+    /// gardait aussi sa date d'ajout, un morceau posé dans « Sur mon iPhone »
+    /// il y a deux ans et importé aujourd'hui serait dit ajouté il y a deux
+    /// ans.
+    @Test func datesAnImportedSongByItsImportNotByItsSource() async throws {
+        let root = try Fixtures()
+        defer { root.remove() }
+
+        try await root.writeSong(at: "source.m4a", title: "Source")
+        let elsewhere = root.root.deletingLastPathComponent().appending(path: "Sur mon iPhone")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let source = elsewhere.appending(path: "ancien.m4a")
+        try FileManager.default.moveItem(at: root.root.appending(path: "source.m4a"), to: source)
+        let sourceAdded = try #require(source.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate)
+
+        // Plus d'une seconde : la date d'ajout se lit à la seconde près.
+        try await Task.sleep(for: .milliseconds(1_500))
+        #expect(MusicImporter.copy([source], into: root.root).imported == 1)
+
+        let added = try #require(await root.scan().first?.addedAt)
+
+        #expect(added > sourceAdded)
+    }
+
     /// MARK: - Pochettes
 
     /// Déposée dans le cache et nommée d'après l'album, donc partagée : deux

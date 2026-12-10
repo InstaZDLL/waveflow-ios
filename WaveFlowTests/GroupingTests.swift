@@ -180,6 +180,7 @@ struct GroupingTests {
         collectionArtist: String? = "Artiste",
         duration: TimeInterval = 0,
         artworkURL: URL? = nil,
+        addedAt: Date? = nil,
     ) -> Song {
         Song(
             id: id,
@@ -192,6 +193,7 @@ struct GroupingTests {
             collectionArtist: collectionArtist,
             duration: duration,
             artworkURL: artworkURL,
+            addedAt: addedAt,
         )
     }
 }
