@@ -69,7 +69,12 @@ struct CollectionPage<Rows: View>: View {
         // derrière elle : la nappe déborde ainsi sous la barre, jusqu'en haut
         // de l'écran, au lieu de s'arrêter net au bord de la première ligne.
         .background(alignment: .top) {
-            CollectionNappe(scroll: scroll, centerY: safeTop + CollectionHeader.topPadding + side / 2, width: size.width)
+            CollectionNappe(
+                artworkURL: artworkURL,
+                scroll: scroll,
+                centerY: safeTop + CollectionHeader.topPadding + side / 2,
+                width: size.width,
+            )
                 .ignoresSafeArea()
         }
         .sonicPage()
@@ -233,22 +238,38 @@ private struct CollapsingCover: View {
 /// avec lui (spec, « L'atmosphère de la pochette » : la page d'album, et nulle
 /// part ailleurs dans le parcours).
 ///
-/// Le ton par défaut de Sonic (`atmosphere`), juste dans les deux apparences.
-/// Celui de la pochette elle-même viendra avec la nappe du lecteur : celle
-/// d'aujourd'hui (`ArtworkAccent`) est réglée pour un écran forcé en sombre.
+/// Le ton de la pochette, par la recette du lecteur : `ArtworkAccent` en tire
+/// la couleur d'ensemble, `Atmosphere` la ramène à une clarté fixée par
+/// l'apparence — la lisibilité de la seconde encre au cœur de la nappe tient
+/// donc ici aussi (`AtmosphereTests`, à la même opacité). Sans pochette, ou
+/// quand elle ne se lit pas, le ton par défaut de Sonic (`atmosphere`).
 /// Un dégradé peint, sans matériau : « Réduire la transparence » n'a rien à y
 /// rendre opaque, rien ne passe derrière.
 private struct CollectionNappe: View {
 
+    let artworkURL: URL?
     let scroll: ScrollCollapse
     /// Le centre de la pochette au repos, depuis le haut de l'écran.
     let centerY: Double
     let width: Double
 
+    @Environment(\.colorScheme) private var colorScheme
+    /// La couleur lue et la pochette dont elle vient : la pochette d'une
+    /// playlist est celle de son premier titre, et change quand on la
+    /// réordonne — la couleur de l'ancienne ne doit pas teindre la nouvelle
+    /// le temps de la lire.
+    @State private var dominant: (url: URL?, color: SonicRGB?)?
+
     var body: some View {
         let radius = width * Self.radiusShare
+        // Le cache d'abord, comme au lecteur : une pochette déjà lue (par le
+        // lecteur, ou à une visite précédente de la page) donne sa nappe dès
+        // la première image, sans fondu depuis le ton par défaut.
+        let accent = ArtworkAccent.cached(for: artworkURL)
+            ?? dominant.flatMap { $0.url == artworkURL ? $0.color : nil }
+        let pool = Color(uiColor: Atmosphere.pool(dominant: accent, dark: colorScheme == .dark).uiColor)
         RadialGradient(
-            colors: [Color.sonicAtmosphere.opacity(Self.coreOpacity), Color.sonicAtmosphere.opacity(0)],
+            colors: [pool.opacity(Self.coreOpacity), pool.opacity(0)],
             center: .center,
             startRadius: 0,
             endRadius: radius,
@@ -256,13 +277,24 @@ private struct CollectionNappe: View {
         .frame(width: radius * 2, height: radius * 2)
         .position(x: width / 2, y: centerY - scroll.scrolled)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.sonicLight, value: accent)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: artworkURL) {
+            let color = await ArtworkAccent.dominant(for: artworkURL)
+            // L'extraction détachée va au bout même quand la page change de
+            // pochette : sans cette garde, l'ancienne repeindrait la nappe.
+            // Course non éprouvée par un test.
+            guard !Task.isCancelled else { return }
+            dominant = (artworkURL, color)
+        }
     }
 
-    /// Mêmes parts qu'Android : un rayon de 90 % de la largeur, 90 % au cœur.
+    /// Mêmes parts qu'Android : un rayon de 90 % de la largeur, et au cœur
+    /// l'opacité du lecteur, celle dont `AtmosphereTests` éprouve la
+    /// lisibilité.
     private static let radiusShare = 0.9
-    private static let coreOpacity = 0.9
+    private static let coreOpacity = Atmosphere.coreAlpha
 }
 
 // MARK: - Repli

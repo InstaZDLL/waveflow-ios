@@ -323,10 +323,11 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
 - **La barre reste native** : pas de barre maison qui prend un fond opaque
   au repli, comme `CollectionBar` sur Android. Le verre d'iOS 26 et son
   effet de bord font ce travail, et le retour garde son geste de bord.
-- **La nappe** de la page d'album prend pour l'instant le ton par défaut de
-  Sonic (`atmosphere`), juste dans les deux apparences ; la couleur tirée de
-  la pochette, qui doit tenir en clair comme en sombre, s'y branchera en un
-  seul site (`CollectionNappe`). Elle déborde sous la barre jusqu'en haut de
+- **La nappe** de la page d'album suit la recette du lecteur : la couleur
+  d'ensemble de la pochette (`ArtworkAccent`), ramenée par `Atmosphere` à une
+  clarté fixée par l'apparence, à la même opacité au cœur — la seconde encre
+  y garde donc 4,5:1 pour toute teinte. Sans pochette lisible, le ton par
+  défaut de Sonic (`atmosphere`). Elle déborde sous la barre jusqu'en haut de
   l'écran, et défile avec l'en-tête.
 - **Le compte et le tri** partagent une rangée sous les pastilles ; aux
   tailles d'accessibilité, la commande passe sous le compte plutôt que de le
