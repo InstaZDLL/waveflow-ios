@@ -28,5 +28,11 @@ struct FormScreenTitle: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
         }
+        // Sans la marge haute de la première section d'un `Form` : le titre
+        // commence en haut du contenu, comme dans une liste simple, et sa
+        // hauteur est bien la course du repli. Avec elle, le nom entrait dans
+        // la barre alors que le titre était encore presque entier (vu au
+        // simulateur en `accessibility-extra-extra-extra-large`).
+        .listSectionMargins(.top, 0)
     }
 }
