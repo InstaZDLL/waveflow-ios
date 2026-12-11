@@ -89,10 +89,12 @@ nonisolated enum SuggestionLabels {
     /// (U+202F) du français soigné : DM Sans n'en a pas le glyphe, et elle
     /// s'affichait sans largeur.
     ///
-    /// La règle du formateur commun de `UI/`, redite ici en quelques lignes :
-    /// `Model/` est du domaine pur et n'importe rien de l'interface. Pas de
-    /// `NumberFormatter` non plus, dont le séparateur suit les données de
-    /// langue du système : U+202F pour `fr_FR` (mesuré sur macOS 27).
+    /// La règle de `formatCount` (`UI/Labels.swift`), le formateur des
+    /// comptes de l'interface, redite ici en quelques lignes : `Model/` est
+    /// du domaine pur et n'importe rien de l'interface. Les deux copies
+    /// doivent rendre le même texte, ce que `SuggestionLabelsTests` vérifie.
+    /// Pas de `NumberFormatter` non plus, dont le séparateur suit les données
+    /// de langue du système : U+202F pour `fr_FR` (mesuré sur macOS 27).
     static func count(_ value: Int) -> String {
         let digits = String(value.magnitude)
         var grouped = ""

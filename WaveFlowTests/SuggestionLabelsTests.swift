@@ -73,8 +73,8 @@ struct SuggestionLabelsTests {
     }
 
     /// Les milliers séparés par une espace insécable, dans les deux
-    /// tournures : un « 1031 écoutes » détonnerait à côté des comptes de
-    /// l'accueil.
+    /// tournures : un « 1031 écoutes » détonnerait à côté des comptes que
+    /// `formatCount` écrit ailleurs dans l'interface.
     @Test func aForgottenSongGroupsThousandsOfPlays() {
         func reason(_ id: String, _ plays: Int) -> String? {
             reasonText(suggestion(.forgotten, id: id, reason: SuggestionReason(playCount: plays, lastPlayedAt: november26)))
@@ -82,6 +82,13 @@ struct SuggestionLabelsTests {
 
         #expect(reason("a", 1_031) == "1\u{00A0}031 écoutes · dernière écoute en novembre 2026")
         #expect(reason("b", 1_031) == "Écouté 1\u{00A0}031 fois, la dernière en novembre 2026")
+    }
+
+    /// La règle des milliers est écrite deux fois — `Model/` n'importe pas
+    /// `UI/` — : les deux copies rendent le même texte.
+    @Test(arguments: [0, 7, 999, 1_000, 1_031, 12_345, 1_234_567, -1_031])
+    func countsLikeTheInterface(_ value: Int) {
+        #expect(SuggestionLabels.count(value) == formatCount(value))
     }
 
     @Test(arguments: [
