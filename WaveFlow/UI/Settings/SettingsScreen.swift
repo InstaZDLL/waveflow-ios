@@ -22,6 +22,7 @@ struct SettingsScreen: View {
 
     @Environment(ServerConnection.self) private var connection
     @Environment(\.musicSource) private var source
+    @Environment(\.openRemoteRoute) private var openRemoteRoute
 
     /// Le repli du titre d'écran (`FormScreenTitle`) : le nom n'entre dans la
     /// barre qu'une fois le titre passé dessous.
@@ -74,12 +75,16 @@ struct SettingsScreen: View {
     }
 
     /// Le serveur est un réglage parmi d'autres, pas une section de la
-    /// bibliothèque. La ligne mène à la vue Serveur — le compte, ou la
-    /// connexion —, la même que le sélecteur de source.
+    /// bibliothèque. Connecté, la ligne ouvre la page du compte dans la pile du
+    /// serveur ; sinon, la connexion — la vue Serveur du sélecteur de source.
     private var serverRow: some View {
         let host = connection.connection?.address.origin.host()
         return Button {
-            source.wrappedValue = .server
+            if host == nil {
+                source.wrappedValue = .server
+            } else {
+                openRemoteRoute(.account)
+            }
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -102,7 +107,7 @@ struct SettingsScreen: View {
             .contentShape(.rect)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Ouvre la vue Serveur")
+        .accessibilityHint(host == nil ? "Ouvre la vue Serveur" : "Ouvre la page du compte")
     }
 
     /// La version affichée, celle du bundle.

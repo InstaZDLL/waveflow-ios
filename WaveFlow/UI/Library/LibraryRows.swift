@@ -38,7 +38,9 @@ struct LibraryTrackRow<MenuItems: View>: View {
 
 /// Une ligne de collection : la vignette (une pochette, ou le disque d'un
 /// artiste), le nom, une seconde ligne — l'artiste d'un album, « 2 albums ·
-/// 9 titres », le compte d'une playlist. 56 pt au moins, comme `TrackRow`.
+/// 9 titres », le compte d'une playlist ; aucune quand il n'y a rien à dire,
+/// comme pour un artiste trouvé sur le serveur, dont la recherche ne compte
+/// pas les albums. 56 pt au moins, comme `TrackRow`.
 ///
 /// Un bouton plutôt qu'un `NavigationLink` : le lien de `List` ajoute son
 /// chevron, que Sonic n'a pas, et la ligne s'ouvre par `openRoute` comme une
@@ -52,7 +54,7 @@ struct CollectionRow: View {
 
     let picture: Picture
     let title: String
-    let subtitle: String
+    let subtitle: String?
     let action: () -> Void
 
     var body: some View {
@@ -71,10 +73,12 @@ struct CollectionRow: View {
                         .sonicFont(.trackTitle)
                         .foregroundStyle(Color.sonicInk)
                         .sonicLineLimit()
-                    Text(subtitle)
-                        .sonicFont(.body)
-                        .foregroundStyle(Color.sonicInk2)
-                        .sonicLineLimit()
+                    if let subtitle {
+                        Text(subtitle)
+                            .sonicFont(.body)
+                            .foregroundStyle(Color.sonicInk2)
+                            .sonicLineLimit()
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6)

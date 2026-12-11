@@ -26,21 +26,27 @@ extension EnvironmentValues {
 /// une closure neuve à chaque rendu invaliderait toutes les vues qui la
 /// lisent. L'égalité porte sur ce que fait l'action : celle d'une pile, ou
 /// rien.
-nonisolated struct OpenRouteAction: Equatable {
+///
+/// Générique sur la route : les pages de l'appareil (`BrowseRoute`) et celles
+/// du serveur (`RemoteRoute`) ont chacune la leur, et aucune pile ne mêle les
+/// deux (RFC-003).
+nonisolated struct RouteAction<Route>: Equatable {
 
-    static let none = OpenRouteAction(handler: nil)
+    /// Une propriété calculée plutôt qu'une constante : un type générique ne
+    /// peut pas porter de propriété statique stockée.
+    static var none: RouteAction { RouteAction(handler: nil) }
 
-    private let handler: (@MainActor (BrowseRoute) -> Void)?
+    private let handler: (@MainActor (Route) -> Void)?
 
-    init(_ handler: @escaping @MainActor (BrowseRoute) -> Void) {
+    init(_ handler: @escaping @MainActor (Route) -> Void) {
         self.handler = handler
     }
 
-    private init(handler: (@MainActor (BrowseRoute) -> Void)?) {
+    private init(handler: (@MainActor (Route) -> Void)?) {
         self.handler = handler
     }
 
-    @MainActor func callAsFunction(_ route: BrowseRoute) {
+    @MainActor func callAsFunction(_ route: Route) {
         handler?(route)
     }
 
@@ -48,6 +54,9 @@ nonisolated struct OpenRouteAction: Equatable {
         (lhs.handler == nil) == (rhs.handler == nil)
     }
 }
+
+/// L'ouverture d'une page de l'appareil.
+typealias OpenRouteAction = RouteAction<BrowseRoute>
 
 /// La pile de navigation d'un onglet qui parcourt la musique : elle déclare
 /// les pages d'album, d'artiste et de playlist, et pose `openRoute` pour tout

@@ -33,9 +33,28 @@ struct SonicGallery: View {
         /// `home` avec une reprise, la suggestion du jour et les deux
         /// carrousels ; `homestart` sans historique, sur *Au hasard*.
         case home, homestart
+        /// L'écran serveur connecté, sur un catalogue en mémoire
+        /// (`ServerGalleryPage`) : rempli, en échec sur la première page ou
+        /// sur la deuxième, vide. Ajouter `playing` après la page lance la
+        /// file d'essai : le mini-lecteur paraît.
+        case server, serverfail, serverfailmore, serverempty
 
         /// Les pages qui prennent l'écran entier, hors de la colonne.
-        var isFullScreen: Bool { [.form, .player, .bare, .queue, .mini, .home, .homestart].contains(self) }
+        var isFullScreen: Bool {
+            [.form, .player, .bare, .queue, .mini, .home, .homestart, .server, .serverfail, .serverfailmore, .serverempty]
+                .contains(self)
+        }
+
+        /// La variante de l'écran serveur, pour ses quatre pages.
+        var serverVariant: ServerGalleryPage.Variant? {
+            switch self {
+            case .server: .full
+            case .serverfail: .failFirst
+            case .serverfailmore: .failMore
+            case .serverempty: .empty
+            default: nil
+            }
+        }
     }
 
     /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
@@ -60,6 +79,9 @@ struct SonicGallery: View {
         if pages == [.form] {
             // Un `Form` défile lui-même : pas dans la colonne des autres pages.
             FormSection().sonicTheme()
+        } else if let page = pages.first, pages.count == 1, let variant = page.serverVariant {
+            ServerGalleryPage(variant: variant, playing: ProcessInfo.processInfo.arguments.contains("playing"))
+                .sonicTheme()
         } else if let page = pages.first, pages.count == 1, page == .home || page == .homestart {
             HomeGalleryPage(withHistory: page == .home).sonicTheme()
         } else if let page = pages.first, pages.count == 1, page.isFullScreen {
@@ -81,7 +103,8 @@ struct SonicGallery: View {
                     case .rows: RowsSection()
                     case .tiles: TilesSection()
                     case .images: ImagesSection()
-                    case .form, .player, .bare, .queue, .mini, .home, .homestart: EmptyView()
+                    case .form, .player, .bare, .queue, .mini, .home, .homestart,
+                         .server, .serverfail, .serverfailmore, .serverempty: EmptyView()
                     }
                 }
             }
@@ -464,7 +487,7 @@ private struct PlayerPage: View {
         }
         .task {
             let start = page == .bare ? 3 : 0
-            player.play(Self.songs(), startIndex: start)
+            player.play(GallerySamples.songs(), startIndex: start)
             if page == .queue {
                 // La file a quelque chose avant et après le morceau en cours.
                 player.skipNext()
@@ -480,8 +503,13 @@ private struct PlayerPage: View {
             }
         }
     }
+}
 
-    private static func songs() -> [Song] {
+/// La file d'essai du lecteur, partagée par ses pages et par celles de l'écran
+/// serveur, où elle fait paraître le mini-lecteur.
+enum GallerySamples {
+
+    static func songs() -> [Song] {
         let documents = URL.documentsDirectory
         let violet = SampleCover.write(.player(hue: 0.78))
         let blue = SampleCover.write(.player(hue: 0.56))

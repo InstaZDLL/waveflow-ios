@@ -23,8 +23,12 @@ struct CollectionPage<Rows: View>: View {
     let artworkURL: URL?
     /// La graine de la pochette de secours : le nom de l'album, comme la tuile.
     let seed: String
-    /// Les pistes, dans l'ordre affiché : la file que lancent Lire et Aléatoire.
-    let songs: [Song]
+    /// « Album · 9 titres · 42 min ».
+    let meta: String?
+    /// Les pistes, dans l'ordre affiché : la file que lancent Lire et
+    /// Aléatoire. Vide pour une page du serveur, que rien ne joue encore :
+    /// ni Lire ni Aléatoire n'y paraissent.
+    let queue: [Song]
     /// Les lignes sous l'en-tête, avec la gouttière de la page.
     @ViewBuilder var rows: (_ gutter: CGFloat) -> Rows
 
@@ -37,6 +41,65 @@ struct CollectionPage<Rows: View>: View {
     @State private var contentWidth = 0.0
     @State private var safeTop = 0.0
 
+    /// Une page de l'appareil : sa ligne se compte sur ses pistes, que Lire
+    /// et Aléatoire lancent.
+    init(
+        kind: CollectionKind,
+        title: String,
+        subtitle: String? = nil,
+        artworkURL: URL?,
+        seed: String,
+        songs: [Song],
+        @ViewBuilder rows: @escaping (_ gutter: CGFloat) -> Rows,
+    ) {
+        self.init(
+            kind: kind,
+            title: title,
+            subtitle: subtitle,
+            artworkURL: artworkURL,
+            seed: seed,
+            meta: collectionMetaLine(kind, songs: songs),
+            queue: songs,
+            rows: rows,
+        )
+    }
+
+    /// Une page dont les pistes ne se jouent pas d'ici — celle d'un album ou
+    /// d'un artiste du serveur (RFC-003 : ce ne sont pas des `Song`) : sa
+    /// ligne lui est donnée, et ni Lire ni Aléatoire ne paraissent plutôt que
+    /// de mentir.
+    init(
+        kind: CollectionKind,
+        title: String,
+        subtitle: String? = nil,
+        artworkURL: URL?,
+        seed: String,
+        meta: String?,
+        @ViewBuilder rows: @escaping (_ gutter: CGFloat) -> Rows,
+    ) {
+        self.init(kind: kind, title: title, subtitle: subtitle, artworkURL: artworkURL, seed: seed, meta: meta, queue: [], rows: rows)
+    }
+
+    private init(
+        kind: CollectionKind,
+        title: String,
+        subtitle: String?,
+        artworkURL: URL?,
+        seed: String,
+        meta: String?,
+        queue: [Song],
+        rows: @escaping (_ gutter: CGFloat) -> Rows,
+    ) {
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.artworkURL = artworkURL
+        self.seed = seed
+        self.meta = meta
+        self.queue = queue
+        self.rows = rows
+    }
+
     var body: some View {
         let gutter = SonicSpacing.gutter(forWidth: contentWidth)
         let side = CollectionCollapse.coverSide(width: contentWidth, height: size.height)
@@ -46,13 +109,13 @@ struct CollectionPage<Rows: View>: View {
                 kind: kind,
                 title: title,
                 subtitle: subtitle,
-                meta: collectionMetaLine(kind, songs: songs),
+                meta: meta,
                 artworkURL: artworkURL,
                 seed: seed,
                 side: side,
                 scroll: scroll,
-                onPlay: songs.isEmpty ? nil : { player.playFirst(songs) },
-                onShuffle: songs.isEmpty ? nil : { player.playShuffled(songs) },
+                onPlay: queue.isEmpty ? nil : { player.playFirst(queue) },
+                onShuffle: queue.isEmpty ? nil : { player.playShuffled(queue) },
             )
             .padding(.horizontal, gutter)
             .sonicListBlock()
