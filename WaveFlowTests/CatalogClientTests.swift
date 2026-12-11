@@ -1,0 +1,300 @@
+import Foundation
+import Testing
+@testable import WaveFlow
+
+/// Le client du catalogue, contre un serveur simulé : ce qu'il demande, ce
+/// qu'il lit, et ce qu'il fait d'un refus.
+///
+/// - Note: exclue du harnais Linux — elle passe par l'interception
+///   d'`URLProtocol` et par `ServerConnection` (CryptoKit).
+struct CatalogClientTests {
+
+    private let address = ServerAddress("https://music.example.com")!
+    private let other = ServerAddress("https://autre.example.com")!
+
+    // MARK: - Requêtes
+
+    /// La page demandée, le jeton, et aucun `library_id` : le serveur rend
+    /// tout ce que le compte peut voir.
+    @Test func listsAlbumsWithItsTokenAndPageAcrossEveryLibrary() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("[\(CatalogJSON.album)]".utf8))
+        let client = make(stub)
+
+        let albums = try await client.albums(offset: 50, limit: 50)
+
+        #expect(albums.map(\.title) == ["Homogenic"])
+        let request = try #require(stub.served.first)
+        #expect(request.url?.path() == "/api/v2/albums")
+        #expect(query(of: request) == ["offset": "50", "limit": "50"])
+        #expect(request.headers["Authorization"] == "Bearer wfa_stocke")
+    }
+
+    @Test func listsArtistsWithTheirAlbumCount() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("[\(CatalogJSON.artistSummary)]".utf8))
+
+        let artists = try await make(stub).artists(offset: 0, limit: 50)
+
+        #expect(artists.map(\.albumCount) == [9])
+        #expect(stub.served.first?.url?.path() == "/api/v2/artists")
+        #expect(query(of: try #require(stub.served.first)) == ["offset": "0", "limit": "50"])
+    }
+
+    @Test func readsAnAlbumWithItsSongs() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(CatalogJSON.albumDetail.utf8))
+
+        let detail = try await make(stub).album(id: CatalogJSON.albumID)
+
+        #expect(detail.songs.map(\.title) == ["Jóga"])
+        #expect(stub.served.first?.url?.path() == "/api/v2/albums/\(CatalogJSON.albumID)")
+    }
+
+    @Test func readsAnArtistWithItsAlbumsAndAppearances() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(CatalogJSON.artistDetail.utf8))
+
+        let detail = try await make(stub).artist(id: CatalogJSON.artistID)
+
+        #expect(detail.albums.map(\.title) == ["Homogenic"])
+        #expect(detail.appearsOn.map(\.title) == ["Split"])
+        #expect(stub.served.first?.url?.path() == "/api/v2/artists/\(CatalogJSON.artistID)")
+    }
+
+    /// Le `+` doit arriver comme un `+` : laissé tel quel, le serveur y lirait
+    /// une espace.
+    @Test func searchesWithTheQueryAsTyped() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(CatalogJSON.search.utf8))
+
+        let results = try await make(stub).search("C++ & co", offset: 0, limit: 50)
+
+        #expect(results.songs.map(\.title) == ["Jóga"])
+        let request = try #require(stub.served.first)
+        #expect(request.url?.path() == "/api/v2/search")
+        #expect(query(of: request) == ["q": "C++ & co", "offset": "0", "limit": "50"])
+    }
+
+    /// Effacer le champ de recherche ne coûte rien — et le serveur refuserait
+    /// une requête vide.
+    @Test func doesNotSendABlankSearch() async throws {
+        let stub = StubServer()
+
+        let results = try await make(stub).search("   ", offset: 0, limit: 50)
+
+        #expect(results.isEmpty)
+        #expect(stub.served.isEmpty)
+    }
+
+    // MARK: - Pagination
+
+    /// Le client et la règle ensemble : on demande tant qu'une page est
+    /// pleine, et on s'arrête sur la courte.
+    @Test func pagesThroughTheCatalogUntilAShortPage() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            let offset = Int(Self.queryItems(request.url)["offset"] ?? "") ?? -1
+            let count = offset == 0 ? 2 : 1
+            let albums = (0..<count).map { index in
+                CatalogJSON.album.replacingOccurrences(
+                    of: CatalogJSON.albumID,
+                    with: String(format: "00000000-0000-4000-8000-%012d", offset + index),
+                )
+            }
+            return (200, Data("[\(albums.joined(separator: ","))]".utf8))
+        }
+        let client = make(stub)
+        var paging = CatalogPaging<RemoteAlbum>(pageSize: 2)
+
+        while let request = paging.nextPage() {
+            paging.receive(try await client.albums(offset: request.offset, limit: request.limit), for: request)
+        }
+
+        #expect(paging.items.count == 3)
+        #expect(paging.endReached)
+        #expect(stub.served.compactMap { Self.queryItems($0.url)["offset"] } == ["0", "2"])
+    }
+
+    // MARK: - Erreurs
+
+    /// Absent ou inaccessible : le serveur ne distingue pas les deux.
+    @Test func reportsAMissingAlbumAsNotFound() async {
+        let stub = StubServer()
+        stub.respond(status: 404, body: Data(#"{"code":"not_found","message":"Not found"}"#.utf8))
+
+        await #expect(throws: ServerError.notFound) {
+            try await make(stub).album(id: CatalogJSON.albumID)
+        }
+    }
+
+    /// Le serveur n'émet que des UUID : autre chose ne désigne rien qu'il
+    /// connaisse, et un `/` désignerait une autre route.
+    @Test func refusesAnIdentifierThatIsNotTheServers() async {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(CatalogJSON.albumDetail.utf8))
+
+        await #expect(throws: ServerError.notFound) {
+            try await make(stub).album(id: "../tracks/\(CatalogJSON.songID)")
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    // MARK: - Refus de la session
+
+    /// Un jeton révoqué avant son échéance : un renouvellement, une relance,
+    /// et la réponse.
+    @Test func renewsTheSessionOnceAndRetriesAfterARefusal() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case ("/api/v2/albums", "Bearer wfa_abc"): (200, Data("[\(CatalogJSON.album)]".utf8))
+            default: (401, Data())
+            }
+        }
+        let storage = InMemorySessionStorage(stored())
+        let connection = makeConnection(stub, storage: storage)
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let albums = try await client.albums(offset: 0, limit: 50)
+
+        #expect(albums.count == 1)
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh", "/api/v2/albums"])
+        #expect(stub.served.last?.headers["Authorization"] == "Bearer wfa_abc")
+        // La paire renouvelée est gardée, pas seulement utilisée.
+        #expect(try storage.load()?.session.accessToken == "wfa_abc")
+    }
+
+    /// Un second refus remonte : la session est bel et bien fermée, et la
+    /// relancer encore bouclerait.
+    @Test func givesUpAfterASecondRefusal() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/auth/refresh" ? (200, Self.tokens) : (401, Data())
+        }
+
+        await #expect(throws: ServerError.unauthorized) {
+            try await make(stub).albums(offset: 0, limit: 50)
+        }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh", "/api/v2/albums"])
+    }
+
+    /// Si c'est le renouvellement qui est refusé, le chemin de
+    /// `ServerConnection` s'applique : la connexion est oubliée.
+    @Test func dropsTheConnectionWhenTheRenewalIsRefused() async throws {
+        let stub = StubServer()
+        stub.respond(status: 401)
+        let storage = InMemorySessionStorage(stored())
+        let connection = makeConnection(stub, storage: storage)
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        await #expect(throws: ServerError.unauthorized) {
+            try await client.albums(offset: 0, limit: 50)
+        }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh"])
+        #expect(connection.isConnected == false)
+        #expect(try storage.load() == nil)
+    }
+
+    /// La requête a couru sans verrou : connecté entre-temps à un autre
+    /// serveur, le refus de l'ancien ne se rejoue pas chez le nouveau, où
+    /// l'identifiant demandé ne veut rien dire.
+    @Test func doesNotRetryOnAnotherServerConnectedMeanwhile() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token" ? (200, Self.tokens) : (401, Data())
+        }
+        stub.hold(path: "/api/v2/albums")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived()
+
+        let authorization = connection.beginSignIn(to: other, deviceName: "iPhone")
+        let state = try #require(Self.queryItems(authorization)["state"])
+        await connection.completeSignIn(callback: URL(string: "app.waveflow.ios://auth?code=un-code&state=\(state)")!)
+        try #require(connection.connection?.address == other)
+        stub.releaseHeld()
+
+        await #expect(throws: ServerError.unauthorized) { try await page.value }
+        #expect(stub.served.map { $0.url?.host() } == ["music.example.com", "autre.example.com"])
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/oauth/token"])
+    }
+
+    // MARK: - Fixtures
+
+    private nonisolated static let tokens = Data("""
+        {
+          "access_token": "wfa_abc",
+          "refresh_token": "wfr_def",
+          "token_type": "Bearer",
+          "expires_in": 900,
+          "user": {
+            "id": "6BA7B810-9DAD-11D1-80B4-00C04FD430C8",
+            "username": "listener",
+            "role": "user"
+          },
+          "device_id": "6BA7B811-9DAD-11D1-80B4-00C04FD430C8"
+        }
+        """.utf8)
+
+    /// Le même compte que celui des jetons rendus : un renouvellement prolonge
+    /// la session, il n'en change pas le titulaire.
+    private func stored() -> StoredConnection {
+        StoredConnection(
+            address: address,
+            session: ServerSession(
+                accessToken: "wfa_stocke",
+                refreshToken: "wfr_stocke",
+                expiresAt: Date(timeIntervalSince1970: 10_000),
+                deviceId: UUID(uuidString: "6BA7B811-9DAD-11D1-80B4-00C04FD430C8")!,
+                userId: UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8")!,
+                username: "listener",
+            ),
+        )
+    }
+
+    /// Une connexion valide à l'instant zéro, loin de l'échéance de la
+    /// session enregistrée : rien ne se rafraîchit avant le premier refus.
+    private func makeConnection(_ stub: StubServer, storage: SessionStorage) -> ServerConnection {
+        let session = stub.session
+        let now = Date(timeIntervalSince1970: 0)
+        let connection = ServerConnection(
+            storage: storage,
+            signOutMarker: InMemorySignOutMarker(),
+            now: { now },
+            makeClient: { AuthClient(server: $0, session: session, now: { now }) },
+        )
+        connection.restore()
+        return connection
+    }
+
+    private func make(_ stub: StubServer) -> CatalogClient {
+        CatalogClient(
+            connection: makeConnection(stub, storage: InMemorySessionStorage(stored())),
+            session: stub.session,
+        )
+    }
+
+    /// La requête telle que le serveur la lit, `+` compris : `URLComponents`
+    /// le décoderait en `+`, là où un serveur y lit une espace.
+    private func query(of request: ServedRequest) -> [String: String] {
+        Self.queryItems(request.url)
+    }
+
+    private nonisolated static func queryItems(_ url: URL?) -> [String: String] {
+        guard let query = url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) })?.percentEncodedQuery
+        else { return [:] }
+        var items: [String: String] = [:]
+        for pair in query.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            let decode = { (raw: String) in
+                raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? raw
+            }
+            items[decode(parts[0])] = parts.count > 1 ? decode(parts[1]) : ""
+        }
+        return items
+    }
+}

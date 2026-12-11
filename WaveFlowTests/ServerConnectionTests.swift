@@ -446,6 +446,54 @@ struct ServerConnectionTests {
         #expect(connection.isConnected)
     }
 
+    // MARK: - Jeton refusé
+
+    /// L'adresse et la session viennent de la même lecture : un client ne
+    /// présente jamais à un serveur le jeton d'un autre.
+    @Test func handsTheSessionWithTheAddressItIsValidFor() async throws {
+        let connection = make(storage: InMemorySessionStorage(stored()), now: expiry - 60)
+        connection.restore()
+
+        let current = try await connection.validConnection()
+
+        #expect(current.address == address)
+        #expect(current.session.accessToken == "wfa_stocke")
+    }
+
+    /// Un jeton révoqué avant son échéance : l'horloge le croit bon, le
+    /// serveur l'a refusé. Le périmer fait rafraîchir au prochain appel au
+    /// lieu de le présenter de nouveau.
+    @Test func refreshesAnAccessTokenTheServerRefused() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let connection = make(storage: InMemorySessionStorage(stored()), stub: stub, now: expiry - 60)
+        connection.restore()
+
+        connection.expireAccessToken("wfa_stocke")
+        let session = try await connection.validSession()
+
+        #expect(session.accessToken == "wfa_abc")
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"])
+    }
+
+    /// Plusieurs requêtes refusées ensemble : la première a déjà obtenu le
+    /// jeton suivant quand la dernière signale le sien. Le périmer encore en
+    /// ferait échanger un troisième — et le jeton de rafraîchissement tourne.
+    @Test func ignoresARefusalOfATokenAlreadyReplaced() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let connection = make(storage: InMemorySessionStorage(stored()), stub: stub, now: expiry - 60)
+        connection.restore()
+        connection.expireAccessToken("wfa_stocke")
+        _ = try await connection.validSession()
+
+        connection.expireAccessToken("wfa_stocke")
+        let session = try await connection.validSession()
+
+        #expect(session.accessToken == "wfa_abc")
+        #expect(stub.served.count == 1)
+    }
+
     // MARK: - Fixtures
 
     private let expiry = Date(timeIntervalSince1970: 10_000)

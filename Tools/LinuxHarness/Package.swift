@@ -65,6 +65,7 @@ let package = Package(
                 "AuthClientTests.swift",
                 "StubServer.swift",
                 "ServerConnectionTests.swift",
+                "CatalogClientTests.swift",
                 "SonicTypographyTests.swift",
                 "SonicThemeTests.swift",
                 "ArtworkAccentTests.swift",

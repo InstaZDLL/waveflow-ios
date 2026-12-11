@@ -23,7 +23,8 @@ la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), les libellés 
 (`UI/Player/QueueText.swift`), les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
 `UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête) et celles de l'accueil
 (`UI/Home/HomeRules.swift` : salutation, blocs montrés, étagères ; `UI/Settings/ThemeChoice.swift`),
-se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses du catalogue
+(`Server/CatalogPayload.swift`, avec `ServerError` dont il dépend), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -43,6 +44,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/MusicRepository.swift WaveFlow/Data/PlaylistRepository.swift \
   WaveFlow/Data/InMemoryPlaylistRepository.swift \
   WaveFlow/Data/PlayHistoryRepository.swift WaveFlow/Data/InMemoryPlayHistoryRepository.swift \
+  WaveFlow/Data/InMemoryCatalogSource.swift \
+  WaveFlow/Server/ServerError.swift WaveFlow/Server/CatalogPayload.swift \
   WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
   WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
   WaveFlow/UI/Player/QueueText.swift \
@@ -226,6 +229,19 @@ Trois règles du contrat qui ne se devinent pas en lisant le code :
 Documentation de référence dans le dépôt frère `../waveflow-server` : `docs/guides/api-v2-guide.md`,
 `docs/rfcs/RFC-003-waveflow-sync-v2.md` et `docs/rfcs/RFC-004-local-server-reconciliation.md`.
 
+**Le catalogue distant** se lit par `CatalogSource` (`Model/`), jamais par `MusicRepository` :
+des types à part (`RemoteAlbum`, `RemoteArtist`, `RemoteSong` et leurs détails, dans
+`Model/RemoteCatalog.swift`), aucun `Song` ni `Library`. Le client réel est `CatalogClient`, le
+faux `InMemoryCatalogSource` (aperçus, galerie, tests), qui pagine, trie et refuse comme le
+serveur. Les listes sont paginées par le serveur (`offset`/`limit`, pages de 50 comme Android,
+422 au-delà de 500) **sans total** : une page courte est la seule fin, règle tenue par
+`CatalogPaging`, qui ignore aussi la réponse à une demande d'avant une remise à zéro (un autre
+compte). Sur un 401, `CatalogClient` périme le jeton refusé (`ServerConnection.expireAccessToken`),
+renouvelle la session et rejoue **une** fois ; un second 401 remonte, et un renouvellement
+refusé fait oublier la connexion comme ailleurs. Il lit l'adresse et le jeton d'une seule
+lecture (`validConnection()`) et ne rejoue pas chez un autre serveur ou un autre compte connecté
+entre-temps. Aucun `library_id` n'est envoyé : le serveur rend tout ce que le compte voit.
+
 **Côté interface**, la source est un mode et non un filtre : `RootView` montre les onglets locaux
 **ou** l'écran serveur, jamais les deux mêlés, et `MusicSource` vit dans l'environnement pour que
 le sélecteur soit lisible depuis chaque écran racine. La connexion passe par
@@ -280,7 +296,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-huit suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente et une suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueEndTests` (quand la
@@ -302,9 +318,13 @@ puis l'écran lui-même : `HomeRulesTests` (salutation et son prochain changemen
 selon les données, priorité « En écoute » · « Reprendre » · départ, étagères, état de la carte
 de lecture : « En écoute », « En pause » ou « Écoute terminée ») et
 `ThemeChoiceTests` (les valeurs persistées du thème). `SongFixture` est leur fabrique
-commune de morceaux.
+commune de morceaux. Celles du catalogue distant : `CatalogPagingTests` (une page en vol, la
+fin sur une page courte, la réponse périmée ignorée, l'échec qui ne perd rien, les doublons
+écartés sans fausser l'offset), `InMemoryCatalogSourceTests` (le faux trie, borne et refuse
+comme le serveur) et `CatalogPayloadTests` (les corps du serveur, champ pour champ, lus en
+types du domaine), avec `RemoteCatalogFixture` pour fabrique.
 
-Douze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Treize exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -314,7 +334,7 @@ Douze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarn
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise),
-`AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
+`AuthClientTests`, `ServerConnectionTests` et `CatalogClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests

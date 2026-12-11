@@ -228,6 +228,52 @@ final class ServerConnection {
         }
     }
 
+    /// Une session utilisable et l'adresse où elle vaut, lues ensemble.
+    ///
+    /// Ce qu'il faut à qui envoie une requête : demander l'adresse à part
+    /// permettrait d'adresser à un serveur le jeton d'un autre, si la
+    /// connexion change entre les deux lectures. Elles sont donc vérifiées
+    /// l'une contre l'autre, et la différence est une annulation, comme dans
+    /// [validSession] : c'est l'état local qui est passé à autre chose.
+    ///
+    /// Garde non éprouvée : [validSession] rend la main sur le main actor sans
+    /// point d'attente où glisser une reconnexion, et aucun test n'atteint
+    /// donc ce refus. Elle reste pour qu'un futur `await` entre les deux
+    /// lectures ne rouvre pas le défaut sans bruit.
+    func validConnection() async throws -> StoredConnection {
+        let session = try await validSession()
+        guard let connection, connection.session == session else { throw CancellationError() }
+        return connection
+    }
+
+    /// Tient pour périmé un jeton d'accès que le serveur vient de refuser.
+    ///
+    /// Un jeton peut être révoqué avant son échéance — depuis un autre
+    /// appareil, par exemple : l'horloge le croit bon, le serveur répond 401.
+    /// Le prochain [validSession] le rafraîchit au lieu de le présenter de
+    /// nouveau. Sans effet si la session a changé depuis : un autre appelant
+    /// a déjà obtenu le jeton suivant, et le périmer en ferait échanger un
+    /// troisième.
+    ///
+    /// En mémoire seulement : le rafraîchissement qui suivra enregistrera la
+    /// paire neuve, et l'ancienne relue au démarrage suivant se ferait refuser
+    /// de la même façon.
+    func expireAccessToken(_ accessToken: String) {
+        guard let connection, connection.session.accessToken == accessToken else { return }
+        let session = connection.session
+        self.connection = StoredConnection(
+            address: connection.address,
+            session: ServerSession(
+                accessToken: session.accessToken,
+                refreshToken: session.refreshToken,
+                expiresAt: .distantPast,
+                deviceId: session.deviceId,
+                userId: session.userId,
+                username: session.username,
+            ),
+        )
+    }
+
     // MARK: - Interne
 
     /// Retient une connexion neuve, sur disque puis en mémoire.
