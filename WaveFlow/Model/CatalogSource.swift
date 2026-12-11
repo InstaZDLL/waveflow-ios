@@ -48,7 +48,9 @@ protocol CatalogSource: AnyObject {
     /// `offset` et `limit` valent **pour chaque sorte** : la page 2 rend
     /// jusqu'à `limit` artistes, `limit` albums et `limit` morceaux de plus.
     /// Chaque sorte est triée par le serveur, par titre ou par nom sans tenir
-    /// compte de la casse — pas par pertinence. Une requête vide ou blanche
+    /// compte de la casse — pas par pertinence. Les artistes n'y portent pas
+    /// leur nombre d'albums (`albumCount` vaut `nil`), contrairement à
+    /// [artists(offset:limit:)]. Une requête vide ou blanche
     /// rend des résultats vides sans appel : le serveur n'en rendrait pas
     /// davantage.
     func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults

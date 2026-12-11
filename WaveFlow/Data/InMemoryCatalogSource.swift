@@ -17,8 +17,9 @@ import Foundation
 /// - `offset` négatif, `limit` nul ou au-delà de [CatalogPage.maxSize] :
 ///   `ServerError.validation`, comme le 422 du serveur ;
 /// - un album ou un artiste inconnu : `ServerError.notFound` ;
-/// - la recherche : un offset et une limite pour chaque sorte, et rien pour
-///   une requête blanche.
+/// - la recherche : un offset et une limite pour chaque sorte, rien pour une
+///   requête blanche, et des artistes sans nombre d'albums — le serveur y rend
+///   des `ArtistItem` nus, sans le `album_count` de la liste.
 ///
 /// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
 /// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
@@ -49,7 +50,8 @@ final class InMemoryCatalogSource: CatalogSource {
     private let artistDetails: [String: RemoteArtistDetail]
 
     private var isHolding = false
-    private var held: [CheckedContinuation<Void, Never>] = []
+    private var held: [(id: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var nextHeldID = 0
     private var callWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// - Parameters:
@@ -95,7 +97,11 @@ final class InMemoryCatalogSource: CatalogSource {
         try await answer(.search(query: query, offset: offset, limit: limit))
 
         return try RemoteSearchResults(
-            artists: Self.page(artistsByName.filter { Self.matches(needle, $0.name) }, offset: offset, limit: limit),
+            artists: Self.page(
+                artistsByName.filter { Self.matches(needle, $0.name) }.map(Self.withoutAlbumCount),
+                offset: offset,
+                limit: limit,
+            ),
             albums: Self.page(
                 albumsByTitle.filter { Self.matches(needle, $0.title, $0.artist) },
                 offset: offset,
@@ -117,11 +123,16 @@ final class InMemoryCatalogSource: CatalogSource {
     func hold() { isHolding = true }
 
     /// Laisse repartir les appels retenus, dans l'ordre où ils sont arrivés.
+    ///
+    /// Un appel dont la tâche est annulée repart seul, sans attendre ce
+    /// signal, et lève `CancellationError` : comme une requête annulée, qui
+    /// n'attend pas la réponse du serveur. Sans quoi un test qui quitte un
+    /// écran pendant un chargement resterait pendu.
     func releaseHeld() {
         isHolding = false
         let waiting = held
         held = []
-        waiting.forEach { $0.resume() }
+        waiting.forEach { $0.continuation.resume() }
     }
 
     /// Attend qu'un appel soit arrivé. Rend la main tout de suite s'il y en a
@@ -145,10 +156,30 @@ final class InMemoryCatalogSource: CatalogSource {
         waiting.forEach { $0.resume() }
 
         if isHolding {
-            await withCheckedContinuation { held.append($0) }
+            let id = nextHeldID
+            nextHeldID += 1
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { held.append((id, $0)) }
+            } onCancel: {
+                // Appelé hors du main actor, parfois avant même que la
+                // continuation soit posée — si la tâche était déjà annulée.
+                // Le saut vers le main actor passe après elle, et retirer par
+                // identifiant ne reprend qu'une fois : `releaseHeld()` a pu la
+                // reprendre entre-temps, et elle n'est alors plus là.
+                Task { @MainActor [weak self] in self?.resumeHeld(id) }
+            }
         }
         try Task.checkCancellation()
         if let failure { throw failure }
+    }
+
+    private func resumeHeld(_ id: Int) {
+        guard let index = held.firstIndex(where: { $0.id == id }) else { return }
+        held.remove(at: index).continuation.resume()
+    }
+
+    private static func withoutAlbumCount(_ artist: RemoteArtist) -> RemoteArtist {
+        RemoteArtist(id: artist.id, name: artist.name, albumCount: nil, artworkHash: artist.artworkHash)
     }
 
     private static func page<Item>(_ items: [Item], offset: Int, limit: Int) throws -> [Item] {
