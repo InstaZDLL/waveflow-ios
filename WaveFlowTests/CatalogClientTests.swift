@@ -342,6 +342,63 @@ struct CatalogClientTests {
         #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh", "/api/v2/oauth/token"])
     }
 
+    /// Une session déjà à échéance se renouvelle avant la première requête :
+    /// si un autre compte s'installe pendant ce renouvellement, son échec ne
+    /// remonte pas chez lui, et la requête ne part pas.
+    @Test func cancelsWhenTheAccountChangesBeforeTheFirstRequest() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token" ? (200, Self.otherAccountTokens()) : (503, Data())
+        }
+        stub.hold(path: "/api/v2/auth/refresh")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored(expiresAt: 10)))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived(path: "/api/v2/auth/refresh")
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh", "/api/v2/oauth/token"])
+    }
+
+    /// Sans changement de connexion, le serveur indisponible au
+    /// renouvellement se dit tel quel : l'écran peut proposer de réessayer.
+    @Test func reportsAnUnavailableRenewalAsIs() async throws {
+        let stub = StubServer()
+        stub.respond(status: 503)
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored(expiresAt: 10)))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        await #expect(throws: ServerError.unavailable) { try await client.albums(offset: 0, limit: 50) }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"])
+        #expect(connection.isConnected)
+    }
+
+    /// Une erreur servie à l'ancien compte reste à l'ancien compte : un
+    /// « introuvable » qui le concernait ne s'affiche pas chez le nouveau.
+    @Test func cancelsAFailureServedToTheOldAccount() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token"
+                ? (200, Self.otherAccountTokens())
+                : (404, Data(#"{"code":"not_found","message":"Not found"}"#.utf8))
+        }
+        stub.hold(path: "/api/v2/albums/\(CatalogJSON.albumID)")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let detail = Task { try await client.album(id: CatalogJSON.albumID) }
+        await stub.requestReceived()
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await detail.value }
+    }
+
     /// Deux pages refusées ensemble — albums et artistes, par exemple : un
     /// seul renouvellement, et les deux repartent avec la session neuve.
     /// Celle qui rejoint le renouvellement reprend avant celle qui l'a lancé :
@@ -404,14 +461,16 @@ struct CatalogClientTests {
         """.utf8)
 
     /// Le même compte que celui des jetons rendus : un renouvellement prolonge
-    /// la session, il n'en change pas le titulaire.
-    private func stored() -> StoredConnection {
+    /// la session, il n'en change pas le titulaire. `expiresAt` sous la marge
+    /// de `ServerSession.isExpired` à l'instant zéro la rend à renouveler dès
+    /// la première requête.
+    private func stored(expiresAt: TimeInterval = 10_000) -> StoredConnection {
         StoredConnection(
             address: address,
             session: ServerSession(
                 accessToken: "wfa_stocke",
                 refreshToken: "wfr_stocke",
-                expiresAt: Date(timeIntervalSince1970: 10_000),
+                expiresAt: Date(timeIntervalSince1970: expiresAt),
                 deviceId: UUID(uuidString: "6BA7B811-9DAD-11D1-80B4-00C04FD430C8")!,
                 userId: UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8")!,
                 username: "listener",
@@ -419,8 +478,8 @@ struct CatalogClientTests {
         )
     }
 
-    /// Une connexion valide à l'instant zéro, loin de l'échéance de la
-    /// session enregistrée : rien ne se rafraîchit avant le premier refus.
+    /// Une connexion à l'instant zéro : avec l'échéance par défaut de
+    /// [stored], rien ne se rafraîchit avant le premier refus.
     private func makeConnection(_ stub: StubServer, storage: SessionStorage) -> ServerConnection {
         let session = stub.session
         let now = Date(timeIntervalSince1970: 0)
