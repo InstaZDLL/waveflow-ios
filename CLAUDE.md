@@ -24,7 +24,9 @@ la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), les libellés 
 `UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête) et celles de l'accueil
 (`UI/Home/HomeRules.swift` : salutation, blocs montrés, étagères ; `UI/Settings/ThemeChoice.swift`),
 le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses du catalogue
-(`Server/CatalogPayload.swift`, avec `ServerError` dont il dépend), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+(`Server/CatalogPayload.swift`, avec `ServerError` dont il dépend), le store de l'écran du
+catalogue et ses règles (`UI/Server/CatalogStore.swift`, qui importe `Observation` lui-même ;
+`UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -50,7 +52,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
   WaveFlow/UI/Player/QueueText.swift \
   WaveFlow/UI/Library/LibraryRules.swift WaveFlow/UI/Browse/CollectionRules.swift \
-  WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift
+  WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift \
+  WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -207,6 +210,8 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   (thème, serveur, version) sont une page de la pile de l'accueil. Les pages d'album,
   d'artiste et de playlist s'ouvrent par `BrowseRoute` dans une `BrowseStack`, qui pose `openRoute`
   dans l'environnement : un menu de ligne (« Voir l'album ») ouvre une page sans recevoir la pile.
+  Côté serveur, l'écran est unique, sans onglets : sa pile ne connaît que `RemoteRoute`
+  (`openRemoteRoute`), jamais `BrowseRoute` — aucune pile ne mêle l'appareil et le serveur.
 
 ## Serveur WaveFlow (`WaveFlow/Server/`)
 
@@ -250,6 +255,16 @@ le sélecteur soit lisible depuis chaque écran racine. La connexion passe par
 `ASWebAuthenticationSession` (`@Environment(\.webAuthenticationSession)`), qui présente le
 navigateur système sans que l'application ait à fournir de contexte — et sans qu'aucun mot de
 passe ne traverse un champ qu'elle contrôle.
+
+Connecté, **l'écran serveur est unique** : le catalogue (`ServerCatalogScreen`), sans barre
+d'onglets, avec ses pages d'album et d'artiste et la page du compte dans sa pile. `RootView` tient
+cette pile et la pastille ouverte, comme celles des onglets, et passe le compte de la session
+(serveur et utilisateur, pas le jeton) au `CatalogStore`, construit une fois par `WaveFlowApp` sur
+`CatalogClient` : un changement de compte vide tout et repart de la première page. Une page
+d'album ou d'artiste porte son serveur d'origine et se ferme plutôt que de demander son
+identifiant à un autre. Les morceaux du serveur se montrent sans se jouer, donc sans bouton
+« Lire ». Le mini-lecteur y reste, posé en bas par `floatingMiniPlayer` dans le verre natif : il
+n'y a pas de barre d'onglets pour le porter, et le `TabView` local garde son identité.
 
 ## Design : Sonic Editorial
 
@@ -298,7 +313,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente et une suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-trois suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueEndTests` (quand la
@@ -324,7 +339,11 @@ commune de morceaux. Celles du catalogue distant : `CatalogPagingTests` (une pag
 fin sur une page courte, la réponse périmée ignorée, l'échec qui ne perd rien, les doublons
 écartés sans fausser l'offset), `InMemoryCatalogSourceTests` (le faux trie, borne et refuse
 comme le serveur) et `CatalogPayloadTests` (les corps du serveur, champ pour champ, lus en
-types du domaine), avec `RemoteCatalogFixture` pour fabrique.
+types du domaine), avec `RemoteCatalogFixture` pour fabrique ; puis l'écran :
+`CatalogRulesTests` (corps et pied d'une liste, chargement anticipé, page fermée sans session
+ou sous un autre serveur, lignes de méta, message d'un échec) et `CatalogStoreTests` (délai de
+frappe, réponse d'une requête dépassée écartée, détail lu une fois, tout vidé au changement de
+compte).
 
 Treize exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
