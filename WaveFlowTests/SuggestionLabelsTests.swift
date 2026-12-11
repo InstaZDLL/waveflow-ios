@@ -72,6 +72,26 @@ struct SuggestionLabelsTests {
         #expect(reason("b", 4) == "Écouté 4 fois, la dernière en novembre 2026")
     }
 
+    /// Les milliers séparés par une espace insécable, dans les deux
+    /// tournures : un « 1031 écoutes » détonnerait à côté des comptes de
+    /// l'accueil.
+    @Test func aForgottenSongGroupsThousandsOfPlays() {
+        func reason(_ id: String, _ plays: Int) -> String? {
+            reasonText(suggestion(.forgotten, id: id, reason: SuggestionReason(playCount: plays, lastPlayedAt: november26)))
+        }
+
+        #expect(reason("a", 1_031) == "1\u{00A0}031 écoutes · dernière écoute en novembre 2026")
+        #expect(reason("b", 1_031) == "Écouté 1\u{00A0}031 fois, la dernière en novembre 2026")
+    }
+
+    @Test(arguments: [
+        (0, "0"), (999, "999"), (1_000, "1\u{00A0}000"), (12_345, "12\u{00A0}345"),
+        (1_234_567, "1\u{00A0}234\u{00A0}567"), (-1_000, "-1\u{00A0}000"),
+    ])
+    func groupsCountsByThousands(value: Int, text: String) {
+        #expect(SuggestionLabels.count(value) == text)
+    }
+
     /// Plutôt rien qu'une phrase qui s'arrête sur « en ».
     @Test func aForgottenSongWithoutDateHasNoReason() {
         #expect(reasonText(suggestion(.forgotten, reason: SuggestionReason(playCount: 4))) == nil)
