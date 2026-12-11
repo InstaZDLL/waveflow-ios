@@ -66,6 +66,28 @@ struct PlayHistoryStoreTests {
         #expect(store.entries.first?.lastPlayedAt == SongFixture.day(-1))
     }
 
+    /// Les morceaux écoutés suivent l'historique : ceux du stockage, puis
+    /// chaque nouvelle écoute. Le test garde l'oubli de [playedSongIDs] dans
+    /// `show(_:)` ; il ne distingue pas une valeur posée d'une valeur
+    /// recalculée à chaque lecture, que l'ancienne propriété calculée passait
+    /// aussi — ce coût-là ne s'observe pas ici.
+    @Test func keepsThePlayedSongsInStepWithTheHistory() async {
+        let stored = PlayHistoryEntry(songID: "a", lastPlayedAt: SongFixture.day(-1), playCount: 2)
+        let store = PlayHistoryStore(
+            repository: InMemoryPlayHistoryRepository(entries: [stored]),
+            now: { SongFixture.now },
+        )
+
+        store.load()
+        await waitForEntries(store, count: 1)
+        #expect(store.playedSongIDs == ["a"])
+
+        store.record(songID: "b")
+        await store.waitForWrites()
+        await waitForEntries(store, count: 2)
+        #expect(store.playedSongIDs == ["a", "b"])
+    }
+
     /// Deux écoutes rapprochées arrivent au stockage dans leur ordre : la
     /// dernière lancée est bien la reprise, même si leurs dates sont égales.
     @Test func recordsPlaysInTheOrderTheyWereMade() async {

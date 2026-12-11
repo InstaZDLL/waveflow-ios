@@ -177,12 +177,16 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   SwiftData des playlists (`LocalDatabase`, fichier `Playlists.store` — ne pas le renommer, ce
   serait perdre les playlists des installations existantes) et suit donc sa dégradation par
   paliers. Une écoute, c'est 20 s du morceau parcourues en lecture, sauts exclus
-  (`ListeningTally`, le seuil d'Android). **Le lecteur ne l'alimente pas encore** : tant que
-  `PlaybackController` n'est pas branché, rien n'entre dans l'historique. Ce branchement devra
-  appeler `start(songID:at:)` à chaque morceau chargé, `observe(position:)` à chaque position
-  de l'observateur périodique, et `seeked(to:)` à chaque `seek` — sans ce dernier, une suite de
-  petits sauts en avant compterait une écoute. La **suggestion du jour** est l'algorithme d'Android
-  (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
+  (`ListeningTally`, le seuil d'Android). `PlaybackController` l'alimente, avec le
+  `PlayHistoryStore` que `WaveFlowApp` lui passe à la construction : `start(songID:at:)` à
+  chaque item chargé et à la répétition d'un morceau (une autre écoute, comme la transition
+  `REPEAT` de Media3), `observe(position:)` à chaque tic de l'observateur périodique. Tout saut
+  passe par `seek(to:)` — barre, « précédent » qui rembobine (un saut, pas une nouvelle écoute,
+  comme sur Android), fin de file, écran verrouillé —, qui l'encadre de `seekRequested(to:)` et
+  `seekFinished(_:at:)` : `seek` est asynchrone, et un tic de l'ancien endroit livré avant
+  l'achèvement ferait passer chaque petit saut en avant pour de la lecture. Un nouveau chemin
+  de saut qui contournerait `seek(to:)` rouvrirait ce défaut. La **suggestion du jour** est
+  l'algorithme d'Android (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
   règles S1–S26 de `../waveflow-android/docs/suggestion-du-jour.md`, sans la source serveur.
 - *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les
   écrans : poser `tabViewBottomAccessory` au premier morceau lancé change l'identité du `TabView` et
@@ -277,11 +281,11 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-cinq suites to
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android), `AtmosphereTests`
 (la nappe du lecteur, lisible pour toute teinte), `QueueTextTests` (ce que le lecteur dit de
 la file, VoiceOver compris), `LibraryRulesTests`
-(tris permis par catégorie, choix gardé par catégorie, comptes, état de la pastille Playlists,
-grille d'albums, tri mémorisé tant que rien ne change),
+(tris permis par catégorie, « ajout récent » compris, choix gardé par catégorie, comptes,
+état de la pastille Playlists, grille d'albums, tri mémorisé tant que rien ne change),
 `CollectionRulesTests` (la ligne « Album · 9 titres · 42 min », la pochette et le repli de l'en-tête),
 et celles des données de l'accueil : `RecentlyAddedTests`, `ListeningTallyTests` (ce qu'est une
-écoute), `ResumeTests` (« Reprendre » et « Écoutés récemment »),
+écoute, et les sauts que le lecteur signale), `ResumeTests` (« Reprendre » et « Écoutés récemment »),
 `InMemoryPlayHistoryRepositoryTests` (le contrat du dépôt d'historique), `PlayHistoryStoreTests`,
 `DailyDrawTests` (les vecteurs du bureau et l'épinglage), `DailySuggestionTests` (les trois
 sortes), `SuggestionLabelsTests` et `DailySuggestionStoreTests`. `SongFixture` est leur fabrique

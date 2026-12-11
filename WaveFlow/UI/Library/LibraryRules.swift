@@ -28,12 +28,12 @@ nonisolated enum LibraryCategory: String, CaseIterable, Identifiable, Sendable {
     /// l'ordre de la bibliothèque. Seuls ceux que les données permettent.
     /// Aucun pour les playlists, que l'utilisateur range lui-même.
     ///
-    /// La spec ajoute « Ajout récent » aux albums et aux titres : il viendra
-    /// avec la date d'ajout du modèle, en troisième position. Pas avant — un
-    /// tri qui ne trie rien serait un mensonge du menu.
+    /// « Ajout récent » aux albums et aux titres, en troisième position comme
+    /// sur Android (`sortOrdersFor`) ; pas aux artistes, qu'Android ne date
+    /// pas non plus.
     var sortOrders: [LibrarySortOrder] {
         switch self {
-        case .albums, .songs: [.title, .artist]
+        case .albums, .songs: [.title, .artist, .recentlyAdded]
         case .artists: [.name, .trackCount]
         case .playlists: []
         }
@@ -42,12 +42,13 @@ nonisolated enum LibraryCategory: String, CaseIterable, Identifiable, Sendable {
 
 /// Un ordre de tri de la bibliothèque.
 nonisolated enum LibrarySortOrder: String, Sendable {
-    case title, artist, name, trackCount
+    case title, artist, recentlyAdded, name, trackCount
 
     var label: String {
         switch self {
         case .title: "Titre"
         case .artist: "Artiste"
+        case .recentlyAdded: "Ajout récent"
         case .name: "Nom"
         case .trackCount: "Nombre de titres"
         }
@@ -111,7 +112,9 @@ private nonisolated func ascending(_ lhs: String, _ rhs: String) -> ComparisonRe
 nonisolated extension Array where Element == Album {
 
     /// Les albums dans l'ordre [order]. Par titre, l'ordre de la bibliothèque,
-    /// rendu tel quel ; par artiste, les albums d'un même artiste par titre.
+    /// rendu tel quel ; par artiste, les albums d'un même artiste par titre ;
+    /// par ajout, le plus récent d'abord, celui de son dernier titre ajouté
+    /// (`Grouping`), comme le `addedAtMs` d'un album Android.
     func sorted(by order: LibrarySortOrder) -> [Album] {
         switch order {
         case .artist:
@@ -121,6 +124,8 @@ nonisolated extension Array where Element == Album {
                     ? ascending($0.title, $1.title) == .orderedAscending
                     : byArtist == .orderedAscending
             }
+        case .recentlyAdded:
+            sortedByRecentlyAdded()
         case .title, .name, .trackCount:
             self
         }
@@ -129,7 +134,8 @@ nonisolated extension Array where Element == Album {
 
 nonisolated extension Array where Element == Song {
 
-    /// Les titres dans l'ordre [order] ; par titre, celui de la bibliothèque.
+    /// Les titres dans l'ordre [order] ; par titre, celui de la bibliothèque ;
+    /// par ajout, le plus récent d'abord.
     func sorted(by order: LibrarySortOrder) -> [Song] {
         switch order {
         case .artist:
@@ -139,6 +145,8 @@ nonisolated extension Array where Element == Song {
                     ? ascending($0.title, $1.title) == .orderedAscending
                     : byArtist == .orderedAscending
             }
+        case .recentlyAdded:
+            sortedByRecentlyAdded()
         case .title, .name, .trackCount:
             self
         }
@@ -159,9 +167,25 @@ nonisolated extension Array where Element == Artist {
                     ? ascending($0.name, $1.name) == .orderedAscending
                     : $0.trackCount > $1.trackCount
             }
-        case .title, .artist, .name:
+        case .title, .artist, .recentlyAdded, .name:
             self
         }
+    }
+}
+
+nonisolated extension Library {
+
+    /// Les albums de la bibliothèque dans l'ordre [order]. « Ajout récent »
+    /// reprend l'ordre que `Library` tient déjà pour l'accueil, calculé une
+    /// fois à son `init`, plutôt que de retrier.
+    func albums(sortedBy order: LibrarySortOrder) -> [Album] {
+        order == .recentlyAdded ? albumsByRecentlyAdded : albums.sorted(by: order)
+    }
+
+    /// Les titres de la bibliothèque dans l'ordre [order], « ajout récent »
+    /// repris de `Library` comme pour les albums.
+    func songs(sortedBy order: LibrarySortOrder) -> [Song] {
+        order == .recentlyAdded ? songsByRecentlyAdded : songs.sorted(by: order)
     }
 }
 

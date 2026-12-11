@@ -54,6 +54,18 @@ final class PlaybackController {
 
     private let player = AVPlayer()
 
+    /// Où vont les écoutes : le lecteur est le seul à savoir qu'un morceau a
+    /// été écouté, et non seulement lancé.
+    ///
+    /// Compté ici et non dans un écran, pour la raison qui fait compter
+    /// Android dans son service : la lecture continue écran verrouillé, et un
+    /// historique qui manquerait ces écoutes-là dirait mal ce qu'on écoute.
+    @ObservationIgnored private let history: PlayHistoryStore
+
+    /// Ce qui distingue une écoute d'un survol, nourri par les tics de
+    /// position et prévenu de chaque saut.
+    @ObservationIgnored private var listening = ListeningTally()
+
     // Plomberie, pas de l'état d'affichage : `@ObservationIgnored` leur évite
     // d'invalider les vues, et les laisse stockées — `@Observable` transforme
     // sinon toute propriété mutable en propriété calculée, à laquelle
@@ -66,7 +78,8 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
 
-    init() {
+    init(history: PlayHistoryStore) {
+        self.history = history
         configureAudioSession()
         observePlayer()
         configureRemoteCommands()
@@ -132,14 +145,28 @@ final class PlaybackController {
     /// de 1) — un appui dans la feuille de la file.
     func jump(toPosition position: Int) { apply(playbackQueue.jump(toPosition: position)) }
 
+    /// Le seul chemin des sauts — barre de progression, « précédent » qui
+    /// rembobine, fin de file, écran verrouillé — : c'est ici que le compte
+    /// d'écoute en est prévenu, une fois pour tous.
     func seek(to seconds: TimeInterval) {
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
+        let jump = listening.seekRequested(to: clamped)
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600)) { [weak self] _ in
-            MainActor.assumeIsolated { self?.didSeek(to: clamped) }
+            MainActor.assumeIsolated { self?.didSeek(jump, to: clamped) }
         }
     }
 
-    private func didSeek(to seconds: TimeInterval) {
+    /// Appelé que le saut ait abouti ou qu'un autre l'ait interrompu : le
+    /// compte d'écoute repart de la position réelle, que [ListeningTally]
+    /// ne retient que pour le dernier saut demandé.
+    ///
+    /// La cible d'un saut interrompu ou abandonné n'est plus une position :
+    /// un saut à 60 s suivi aussitôt de « suivant » s'achève après le
+    /// chargement du morceau suivant (relevé au simulateur), et l'affichait
+    /// à 60 s, écran verrouillé compris, jusqu'au tic d'après.
+    private func didSeek(_ jump: ListeningTally.Seek, to seconds: TimeInterval) {
+        let reached = player.currentTime().seconds
+        guard listening.seekFinished(jump, at: reached.isFinite ? reached : seconds) else { return }
         position = seconds
         updateNowPlayingPlaybackState()
     }
@@ -155,6 +182,10 @@ final class PlaybackController {
     /// C'est le seul endroit qui traduit une décision de file en commandes
     /// `AVPlayer` — la file, elle, ne connaît pas le lecteur.
     private func apply(_ step: PlaybackStep?) {
+        // Nouvelle écoute ou simple saut : la décision est dans
+        // [ListeningTally.follow(_:songID:)], où elle se teste sans lecteur.
+        if let step { listening.follow(step, songID: currentSong?.id) }
+
         switch step {
         case .play:
             loadCurrent(autoplay: true)
@@ -181,6 +212,10 @@ final class PlaybackController {
         player.replaceCurrentItem(with: AVPlayerItem(url: song.url))
         position = 0
         duration = song.duration
+        // Un item neuf est une nouvelle écoute, même s'il porte le morceau
+        // d'avant. Un fichier illisible ne fait jamais avancer la position :
+        // il ne compte pas.
+        listening.start(songID: song.id)
 
         if autoplay {
             activateSession()
@@ -289,6 +324,10 @@ final class PlaybackController {
 
     private func tick(at time: CMTime) {
         position = time.seconds.isFinite ? time.seconds : 0
+
+        if let listened = listening.observe(position: position) {
+            history.record(songID: listened)
+        }
 
         // La durée du tag peut manquer ou mentir : dès que l'item connaît la
         // sienne, elle fait foi.
