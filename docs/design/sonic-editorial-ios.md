@@ -323,9 +323,11 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
 - **Les playlists sont la quatrième pastille**, sur la même page (Android
   leur donne un écran que la pastille ouvre). Elles n'ont pas de tri : la
   place du menu de tri sert à « Nouvelle playlist ».
-- **« Ajout récent »** n'est pas proposé tant que le modèle n'a pas de date
-  d'ajout : un ordre qui ne trie rien serait un mensonge du menu. Sa place est
-  prévue (`LibraryCategory.sortOrders`).
+- **« Ajout récent »** est proposé aux albums et aux titres, en troisième
+  position comme sur Android (`LibraryCategory.sortOrders`), pas aux artistes.
+  Le plus récent d'abord : un titre est daté par l'arrivée de son fichier
+  (`Song.addedAt`), un album par son titre le plus récent ; ce qui n'a pas de
+  date lisible passe en fin de liste, dans l'ordre de la bibliothèque.
 - **Une seule surface qui défile** : une `List`, pour son recyclage sur des
   milliers de titres, ses balayages et ses menus. La grille d'albums y est
   découpée en rangées (deux colonnes sur un iPhone, davantage dès que des
