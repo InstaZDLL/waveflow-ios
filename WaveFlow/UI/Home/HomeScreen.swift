@@ -326,6 +326,37 @@ private struct CardCover: View {
         let side: CGFloat = dynamicTypeSize >= .xxxLarge ? 64 : 96
         Artwork(url: url, seed: seed, cornerRadius: SonicRadius.tile)
             .frame(width: side, height: side)
+            // Où est la pochette dans la carte : la nappe s'y centre
+            // (`cardBackground`), quelle que soit la disposition.
+            .anchorPreference(key: CardCoverAnchor.self, value: .bounds) { $0 }
+    }
+}
+
+/// Le cadre de la pochette d'une carte, remonté jusqu'à son fond.
+private struct CardCoverAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+private extension View {
+
+    /// Le fond d'une carte de lecture, la nappe centrée sur sa pochette
+    /// (`CardCover`) : en ligne comme empilée aux tailles d'accessibilité, où
+    /// la pochette passe au-dessus du texte.
+    ///
+    /// Un modificateur plutôt qu'un `.background { CardBackground }` : une
+    /// préférence ne remonte qu'aux ancêtres, et la vue d'un `.background`
+    /// est une sœur du contenu — seule `backgroundPreferenceValue` lit le
+    /// cadre de la pochette. La carte « En écoute » y passera après la
+    /// fusion du lot qui la tient ; d'ici là, sans ancre, sa nappe garde le
+    /// centrage d'une carte en ligne.
+    func cardBackground(artworkURL: URL?) -> some View {
+        backgroundPreferenceValue(CardCoverAnchor.self) { cover in
+            CardBackground(artworkURL: artworkURL, cover: cover)
+        }
     }
 }
 
@@ -447,7 +478,7 @@ private struct ResumeCard: View {
             }
         }
         .padding(12)
-        .background { CardBackground(artworkURL: song.artworkURL) }
+        .cardBackground(artworkURL: song.artworkURL)
         .clipShape(.rect(cornerRadius: SonicRadius.surface))
     }
 }
@@ -507,6 +538,9 @@ private struct NamedPlayButton: View {
 private struct CardBackground: View {
 
     let artworkURL: URL?
+    /// Le cadre de la pochette, posé par `cardBackground` ; `nil` par un
+    /// `.background` simple.
+    var cover: Anchor<CGRect>? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var dominant: (url: URL?, color: SonicRGB?)?
@@ -518,11 +552,16 @@ private struct CardBackground: View {
         Color.sonicSurface
             .overlay {
                 GeometryReader { geometry in
-                    // Centrée sur la pochette — un carré de la hauteur de la
-                    // carte, à son bord —, sur les trois quarts de la largeur.
+                    // Centrée sur la pochette, sur les trois quarts de la
+                    // largeur. Sans son cadre, la pochette est supposée en
+                    // ligne : un carré de la hauteur de la carte, à son bord.
+                    let size = geometry.size
+                    let center = cover.map { geometry[$0] }.map {
+                        UnitPoint(x: $0.midX / max(size.width, 1), y: $0.midY / max(size.height, 1))
+                    } ?? UnitPoint(x: size.height / 2 / max(size.width, 1), y: 0.5)
                     RadialGradient(
                         colors: [pool.opacity(Atmosphere.coreAlpha), pool.opacity(0)],
-                        center: UnitPoint(x: geometry.size.height / 2 / max(geometry.size.width, 1), y: 0.5),
+                        center: center,
                         startRadius: 0,
                         endRadius: geometry.size.width * 0.75,
                     )
