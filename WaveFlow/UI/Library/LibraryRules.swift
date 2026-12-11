@@ -193,12 +193,12 @@ nonisolated extension Library {
 
 /// « 1 artiste », « 3 artistes ».
 nonisolated func artistCountLabel(_ count: Int) -> String {
-    count <= 1 ? "\(count) artiste" : "\(count) artistes"
+    count <= 1 ? "\(formatCount(count)) artiste" : "\(formatCount(count)) artistes"
 }
 
 /// « 1 playlist », « 2 playlists ».
 nonisolated func playlistCountLabel(_ count: Int) -> String {
-    count <= 1 ? "\(count) playlist" : "\(count) playlists"
+    count <= 1 ? "\(formatCount(count)) playlist" : "\(formatCount(count)) playlists"
 }
 
 /// « 2 albums · 9 titres » : la seconde ligne d'un artiste.

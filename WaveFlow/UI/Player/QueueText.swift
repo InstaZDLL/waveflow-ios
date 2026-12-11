@@ -45,8 +45,9 @@ nonisolated enum QueueText {
             + (next.map { " ; ensuite : \($0)" } ?? "")
     }
 
-    /// « 1 morceau », « 3 morceaux » : zéro et un au singulier.
+    /// « 1 morceau », « 1 200 morceaux » : zéro et un au singulier, les
+    /// milliers séparés comme ailleurs ([formatCount]).
     private static func countOf(_ count: Int, _ singular: String, _ plural: String) -> String {
-        "\(count) \(count > 1 ? plural : singular)"
+        "\(formatCount(count)) \(count > 1 ? plural : singular)"
     }
 }

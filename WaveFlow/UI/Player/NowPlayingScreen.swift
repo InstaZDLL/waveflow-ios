@@ -244,7 +244,7 @@ private struct NowPlayingTopBar: View {
     /// la source.
     private var context: String {
         if let position = player.currentPosition, player.queue.count > 1 {
-            return "Piste \(position) sur \(player.queue.count)"
+            return "Piste \(formatCount(position)) sur \(formatCount(player.queue.count))"
         }
         return song.album?.nonBlank ?? "Bibliothèque locale"
     }
