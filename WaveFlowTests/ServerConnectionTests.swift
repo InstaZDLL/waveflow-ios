@@ -446,10 +446,9 @@ struct ServerConnectionTests {
         await connection.completeSignIn(callback: callback(code: "un-code", state: state))
         try #require(connection.connection?.session.accessToken == "wfa_neuf")
 
-        let current = Task { try await connection.validSession() }
-        // Le laisser démarrer — rejoindre, ou lancer le sien — avant de
-        // relâcher : le test vérifie lequel des deux il a fait.
-        await Task.yield()
+        // Il a rejoint ou lancé le sien avant que la réponse retenue parte :
+        // le test vérifie lequel des deux il a fait.
+        let current = await started { try await connection.validSession() }
         stub.releaseHeld()
 
         await #expect(throws: CancellationError.self) { try await old.value }
@@ -462,10 +461,11 @@ struct ServerConnectionTests {
     /// échec et la reprise de celui qui l'attendait : son 503 porte sur une
     /// connexion quittée, et devient une annulation.
     ///
-    /// L'ordre repose sur celui des reprises : le second appelant, qui a
-    /// rejoint, reprend avant celui qui a lancé — ce que
-    /// `handsTheRefreshedConnectionToEveryConcurrentCaller` constate aussi.
-    /// Il se déconnecte dès sa reprise, avant de rendre la main.
+    /// Les deux appelants se conduisent de même — se déconnecter dès qu'ils
+    /// échouent, avant de rendre la main —, et l'ordre de leurs reprises
+    /// n'est pas garanti : celui qui reprend le premier voit l'échec tel
+    /// quel, puis se déconnecte, et l'autre doit renoncer sur une
+    /// annulation, lequel que ce soit.
     @Test func cancelsACallerWhoseConnectionChangedAfterTheRefreshFailed() async throws {
         let stub = StubServer()
         stub.respond(status: 503)
@@ -474,21 +474,16 @@ struct ServerConnectionTests {
         let connection = make(storage: storage, stub: stub, now: expiry)
         connection.restore()
 
-        let launcher = Task { try await connection.validSession() }
+        let launcher = Task { await Self.signOutOnFailure(connection) }
         await stub.requestReceived()
-        let joiner = Task { () -> (any Error)? in
-            var failure: (any Error)?
-            do { _ = try await connection.validSession() } catch { failure = error }
-            await connection.signOut()
-            return failure
-        }
-        await Task.yield()
+        let joiner = await started { await Self.signOutOnFailure(connection) }
         stub.releaseHeld()
 
-        // Celui qui reprend avant la déconnexion voit l'échec tel quel.
-        let seenByJoiner = await joiner.value
-        #expect(seenByJoiner as? ServerError == .unavailable)
-        await #expect(throws: CancellationError.self) { try await launcher.value }
+        let seen = [await launcher.value, try await joiner.value]
+        #expect(seen.filter { $0 as? ServerError == .unavailable }.count == 1)
+        #expect(seen.filter { $0 is CancellationError }.count == 1)
+        // Un seul rafraîchissement : le second a bien rejoint le premier.
+        #expect(stub.served.filter { $0.url?.path == "/api/v2/auth/refresh" }.count == 1)
         #expect(connection.isConnected == false)
         #expect(try storage.load() == nil)
     }
@@ -504,8 +499,7 @@ struct ServerConnectionTests {
 
         let launcher = Task { try await connection.validSession() }
         await stub.requestReceived()
-        let joiner = Task { try await connection.validSession() }
-        await Task.yield()
+        let joiner = await started { try await connection.validSession() }
         stub.releaseHeld()
 
         await #expect(throws: ServerError.unauthorized) { try await joiner.value }
@@ -727,6 +721,38 @@ struct ServerConnectionTests {
             now: { now },
             makeClient: { AuthClient(server: $0, session: session, now: { now }) },
         )
+    }
+
+    /// Lance `body` dans une tâche du main actor, et ne rend la main qu'une
+    /// fois qu'elle s'est suspendue pour la première fois.
+    ///
+    /// Un rendez-vous plutôt qu'un `Task.yield()`, qui ne garantit rien. La
+    /// tâche signale son départ puis entre dans `body` dans la même
+    /// exécution, et le main actor ne passe à la reprise du test qu'une fois
+    /// cette exécution suspendue : un appel à `validSession()` a alors
+    /// rejoint le rafraîchissement en vol, ou lancé le sien.
+    private func started<Value: Sendable>(
+        _ body: @escaping @MainActor () async throws -> Value,
+    ) async -> Task<Value, Error> {
+        let (departure, signal) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            signal.finish()
+            return try await body()
+        }
+        for await _ in departure {}
+        return task
+    }
+
+    /// Demande une session, et se déconnecte si elle ne vient pas. Rend
+    /// l'échec vu.
+    private static func signOutOnFailure(_ connection: ServerConnection) async -> (any Error)? {
+        do {
+            _ = try await connection.validSession()
+            return nil
+        } catch {
+            await connection.signOut()
+            return error
+        }
     }
 
     private func callback(code: String, state: String) -> URL {
