@@ -272,23 +272,24 @@ struct LibraryRulesTests {
         #expect(artistSummary(artist) == "2 albums · 9 titres")
     }
 
-    /// Les milliers séparés par une espace fine insécable : « 1 031 titres »,
-    /// pas « 1031 titres ».
-    @Test func groupsThousandsWithANarrowNoBreakSpace() {
+    /// Les milliers séparés par une espace insécable : « 1 031 titres », pas
+    /// « 1031 titres » — ni la fine (U+202F), que DM Sans n'a pas et qui
+    /// s'affichait sans largeur.
+    @Test func groupsThousandsWithANoBreakSpace() {
         #expect(formatCount(0) == "0")
         #expect(formatCount(999) == "999")
-        #expect(formatCount(1_000) == "1\u{202F}000")
-        #expect(formatCount(1_031) == "1\u{202F}031")
-        #expect(formatCount(1_234_567) == "1\u{202F}234\u{202F}567")
-        #expect(formatCount(-12_345) == "-12\u{202F}345")
+        #expect(formatCount(1_000) == "1\u{00A0}000")
+        #expect(formatCount(1_031) == "1\u{00A0}031")
+        #expect(formatCount(1_234_567) == "1\u{00A0}234\u{00A0}567")
+        #expect(formatCount(-12_345) == "-12\u{00A0}345")
     }
 
     /// Chaque libellé de compte passe par ce formateur.
     @Test func groupsThousandsInEveryCountLabel() {
-        #expect(trackCountLabel(1_031) == "1\u{202F}031 titres")
-        #expect(albumCountLabel(1_000) == "1\u{202F}000 albums")
-        #expect(artistCountLabel(2_500) == "2\u{202F}500 artistes")
-        #expect(playlistCountLabel(1_200) == "1\u{202F}200 playlists")
+        #expect(trackCountLabel(1_031) == "1\u{00A0}031 titres")
+        #expect(albumCountLabel(1_000) == "1\u{00A0}000 albums")
+        #expect(artistCountLabel(2_500) == "2\u{00A0}500 artistes")
+        #expect(playlistCountLabel(1_200) == "1\u{00A0}200 playlists")
     }
 
     // MARK: - Grille
