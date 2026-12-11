@@ -326,9 +326,8 @@ xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.st
 2. Adaptation des écrans : Now Playing et mini-lecteur (faits, § 6),
    bibliothèque et albums (faits, § 10), accueil et réglages (faits, § 11).
 3. Validation visuelle sur simulateur (faite, § 12).
-4. Catalogue distant du serveur WaveFlow : écrans faits sur un faux
-   catalogue (§ 13) ; le client réseau et l'essai sur un vrai serveur
-   restent à brancher.
+4. Catalogue distant du serveur WaveFlow : écrans faits et branchés sur le
+   client réseau (§ 13) ; l'essai sur un vrai serveur reste à faire.
 
 ## 10. Bibliothèque et pages de collection
 
@@ -599,10 +598,11 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   toujours visible (`searchable`, `.navigationBarDrawer`) : sur Android
   c'est une surface de la page, mais sur iOS la barre de recherche est de
   la navigation (§ 1). Les résultats — titres, albums, artistes, une page
-  de 50 au plus par sorte — remplacent les listes dès la première lettre,
-  après 300 ms sans frappe, comme Android. **Écart** : « Recherche sur le
-  serveur… » s'affiche dès la frappe, délai compris ; Android montre
-  « Aucun résultat » pendant ce délai, ce qui ment une fraction de seconde.
+  de 50 au plus par sorte, sans pagination, comme Android — remplacent les
+  listes dès la première lettre, après 300 ms sans frappe. **Écart**,
+  gardé et à reporter sur Android : « Recherche sur le serveur… »
+  s'affiche dès la frappe, délai compris ; Android montre « Aucun
+  résultat » pendant ce délai, ce qui ment une fraction de seconde.
 - **Le compte est une page de la pile**, ouverte par le bouton de barre
   (`person.crop.circle`, l'icône de compte d'Android) : serveur,
   utilisateur, « Se déconnecter ». La ligne « Compte » des réglages
@@ -613,15 +613,23 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   paraît (`CatalogPrefetch`, `PREFETCH_DISTANCE` d'Android) ; le pied dit
   « Chargement de la suite », ou l'échec et « Réessayer », sans effacer ce
   qui est déjà là.
+- **Les échecs se disent comme sur Android** : « Session expirée »,
+  « Serveur injoignable », sinon « Le serveur n'a pas pu répondre. » —
+  un album disparu du serveur (404) compris, avec « Réessayer ». Une
+  recherche en échec n'a pas de « Réessayer » : la frappe suivante la
+  relance. Une requête que le client abandonne de lui-même
+  (`CancellationError` sans changement de compte) est un échec
+  réessayable, jamais une attente sans fin.
 - **Les pochettes sont de secours** : le serveur n'en sert pas encore, et
-  leur teinte vient du **titre**, comme `coverSeed` d'Android — une même
-  pochette pour un même album, de part et d'autre.
+  leur teinte vient du **titre**, comme `coverSeed` d'Android, et non de
+  l'identifiant (décidé) — une même pochette pour un même album, de part
+  et d'autre.
 - **Les morceaux se lisent, ils ne se jouent pas** : la page d'un album du
   serveur montre ses pistes sans « Lire » ni « Aléatoire » et sans menu de
   ligne, plutôt qu'un bouton qui ne ferait rien. La page d'un artiste montre
   ses albums, l'année sous chaque tuile, comme Android ; les albums où il
-  n'est qu'invité (`appearsOn`) ne sont pas montrés, faute d'équivalent sur
-  Android.
+  n'est qu'invité (`appearsOn`) ne sont pas montrés, pas plus que sur
+  Android (décidé : pas maintenant).
 - **Le mini-lecteur reste** côté serveur : ce qui joue vient de l'appareil,
   et le cacher obligerait à revenir aux onglets locaux pour mettre en pause.
   Sans barre d'onglets pour le porter, il se pose en bas de l'écran
