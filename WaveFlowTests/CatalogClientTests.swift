@@ -87,6 +87,36 @@ struct CatalogClientTests {
         #expect(stub.served.isEmpty)
     }
 
+    /// Une tâche annulée lève `CancellationError` même sans rien à demander :
+    /// l'écran parti ne reçoit pas les trois listes vides.
+    @Test func cancelsABlankSearchInACancelledTask() async throws {
+        let stub = StubServer()
+        let client = make(stub)
+
+        let search = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await client.search("   ", offset: 0, limit: 50)
+        }
+
+        await #expect(throws: CancellationError.self) { try await search.value }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// De même devant un identifiant qui ne désigne rien : l'annulation passe
+    /// avant l'« introuvable », que personne n'attend plus.
+    @Test func cancelsAnUnknownIdentifierInACancelledTask() async throws {
+        let stub = StubServer()
+        let client = make(stub)
+
+        let detail = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await client.artist(id: "pas-un-uuid")
+        }
+
+        await #expect(throws: CancellationError.self) { try await detail.value }
+        #expect(stub.served.isEmpty)
+    }
+
     // MARK: - Pagination
 
     /// Le client et la règle ensemble : on demande tant qu'une page est
