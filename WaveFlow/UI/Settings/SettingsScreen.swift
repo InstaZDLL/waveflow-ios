@@ -23,8 +23,15 @@ struct SettingsScreen: View {
     @Environment(ServerConnection.self) private var connection
     @Environment(\.musicSource) private var source
 
+    /// Le repli du titre d'écran (`FormScreenTitle`) : le nom n'entre dans la
+    /// barre qu'une fois le titre passé dessous.
+    @State private var scroll = ScrollCollapse()
+    @State private var titleHeight = 48.0
+
     var body: some View {
         Form {
+            FormScreenTitle(title: "Réglages", height: $titleHeight)
+
             // Un `Picker` en ligne plutôt que trois boutons : VoiceOver dit
             // quel thème est choisi, et « 1 sur 3 ».
             Section("Apparence") {
@@ -53,11 +60,13 @@ struct SettingsScreen: View {
                 }
             }
         }
+        .trackCollapse(scroll, over: titleHeight)
         .sonicFormPage()
+        .collapsingBarTitle("Réglages", scroll: scroll)
+        // Le nom reste celui de la page pour le bouton retour et VoiceOver ;
+        // la barre l'affiche en ligne, le grand titre est dans la page.
         .navigationTitle("Réglages")
-        // En grand, comme la page d'Android : l'accueil pose une barre en
-        // ligne, que la page empilée hériterait sinon.
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         // La session enregistrée, relue si l'écran Serveur ne l'a pas encore
         // fait : sans elle, la ligne proposerait de se connecter à qui l'est
         // déjà.

@@ -19,6 +19,9 @@ struct ServerScreen: View {
     @State private var typedAddress = ""
     @State private var isConnecting = false
     @State private var addressIsInvalid = false
+    /// Le repli du titre d'écran (`FormScreenTitle`), comme aux Réglages.
+    @State private var scroll = ScrollCollapse()
+    @State private var titleHeight = 48.0
 
     var body: some View {
         @Bindable var connection = connection
@@ -31,8 +34,11 @@ struct ServerScreen: View {
                     signIn
                 }
             }
+            .trackCollapse(scroll, over: titleHeight)
             .sonicFormPage()
+            .collapsingBarTitle("Serveur", scroll: scroll)
             .navigationTitle("Serveur")
+            .navigationBarTitleDisplayMode(.inline)
             .sourcePicker()
         }
         .alert("Connexion", isPresented: Binding(
@@ -50,6 +56,8 @@ struct ServerScreen: View {
 
     private var signIn: some View {
         Form {
+            FormScreenTitle(title: "Serveur", height: $titleHeight)
+
             Section {
                 TextField("music.exemple.com", text: $typedAddress)
                     .sonicFont(.trackTitle)
@@ -100,6 +108,8 @@ struct ServerScreen: View {
 
     private func connected(to current: StoredConnection) -> some View {
         Form {
+            FormScreenTitle(title: "Serveur", height: $titleHeight)
+
             Section("Compte") {
                 account("Serveur", current.address.origin.host() ?? "")
                 account("Utilisateur", current.session.username)
