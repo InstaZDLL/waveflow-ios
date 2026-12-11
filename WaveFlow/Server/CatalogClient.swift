@@ -57,36 +57,97 @@ final class CatalogClient: CatalogSource {
 
     /// Lit `path` avec une session valide, en réessayant une fois sur refus.
     ///
+    /// La requête court sans verrou : la connexion a pu passer à un autre
+    /// serveur ou à un autre compte — ou se fermer — pendant qu'elle courait.
+    /// Ce qu'elle rapporte alors appartient à l'ancien titulaire : ni ses
+    /// données ni son erreur n'ont à atteindre l'écran du nouveau, qui
+    /// afficherait les albums d'un autre ou « session refusée » à qui vient de
+    /// se connecter. Quelle que soit l'issue, elle devient donc une
+    /// annulation — personne n'a rien refusé, c'est l'état local qui est
+    /// passé à autre chose. Seuls l'adresse et le compte comptent : un
+    /// rafraîchissement du même compte renouvelle les jetons sans rien
+    /// changer à ce que la réponse désigne.
+    ///
+    /// Une exception : le renouvellement de la session de la requête refusé
+    /// pour de bon. `ServerConnection` oublie alors la connexion — elle a donc
+    /// changé —, mais c'est elle qui est refusée, et `.unauthorized` remonte.
+    private func get<Payload: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Payload {
+        let first = try await connection.validConnection()
+        let payload: Payload
+        do {
+            payload = try await sendRenewing(path, query: query, from: first)
+        } catch is SessionRefused {
+            // La connexion a bien changé — `ServerConnection` vient de
+            // l'oublier —, mais c'est cette session-là que le serveur refuse :
+            // un vrai refus, que l'écran doit pouvoir dire.
+            throw ServerError.unauthorized
+        } catch {
+            try ensureHeld(by: first)
+            throw error
+        }
+        try ensureHeld(by: first)
+        return payload
+    }
+
+    /// Envoie la requête, et la rejoue **une** fois si le serveur refuse le
+    /// jeton.
+    ///
     /// `ServerConnection` rafraîchit déjà avant l'échéance, mais un jeton
     /// peut être révoqué avant elle : l'horloge le croit bon, le serveur
     /// répond 401. Le jeton refusé est alors périmé, la session renouvelée —
     /// un seul rafraîchissement quand plusieurs requêtes sont refusées
     /// ensemble, et chacune repart avec la session neuve — et la requête
-    /// rejouée **une** fois. Un second refus remonte
-    /// tel quel : la session est bel et bien fermée. Si c'est le
-    /// rafraîchissement lui-même qui est refusé, `ServerConnection` oublie la
-    /// connexion, comme pour tout autre appelant.
-    private func get<Payload: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Payload {
-        let first = try await connection.validConnection()
+    /// rejouée. Un second refus remonte tel quel : la session est bel et bien
+    /// fermée. Si c'est le rafraîchissement lui-même qui est refusé,
+    /// `ServerConnection` oublie la connexion, comme pour tout autre appelant.
+    private func sendRenewing<Payload: Decodable>(
+        _ path: String,
+        query: [URLQueryItem],
+        from first: StoredConnection,
+    ) async throws -> Payload {
         do {
             return try await send(path, query: query, with: first)
         } catch ServerError.unauthorized {
+            // Un refus tardif, arrivé sous un autre compte ou après une
+            // déconnexion, ne porte que sur la session d'avant : renouveler
+            // maintenant lancerait le rafraîchissement du nouveau compte — ou
+            // en rejoindrait un, avec son échec — pour une requête qui ne le
+            // concerne pas.
+            try ensureHeld(by: first)
             connection.expireAccessToken(first.session.accessToken)
-            let renewed = try await connection.validConnection()
-            // La requête a couru sans verrou : la connexion a pu passer à un
-            // autre serveur ou à un autre compte entre-temps. Les identifiants
-            // n'ont de sens que pour qui les a émis — rejouer ailleurs rendrait
-            // un 404, ou pire la ressource d'un autre qui porterait le même.
-            //
-            // Une annulation et non un refus, comme dans `ServerConnection` :
-            // personne n'a refusé la session, c'est l'état local qui est passé
-            // à autre chose. L'écran ne doit pas dire « session refusée » à
-            // qui vient de se connecter ailleurs.
-            guard renewed.address == first.address, renewed.session.userId == first.session.userId else {
-                throw CancellationError()
+            let renewed: StoredConnection
+            do {
+                renewed = try await connection.validConnection()
+            } catch ServerError.unauthorized {
+                // Après la garde ci-dessus, ce refus ne peut porter que sur la
+                // session de `first` : celui d'un rafraîchissement lancé pour
+                // une connexion déjà remplacée lève une annulation.
+                throw SessionRefused()
             }
+            // Les identifiants n'ont de sens que pour qui les a émis : rejouer
+            // ailleurs rendrait un 404, ou pire la ressource d'un autre qui
+            // porterait le même. La génération de `ServerConnection` l'exclut
+            // déjà — tout changement de titulaire pendant le renouvellement
+            // le fait échouer —, mais l'envoi n'a pas à en dépendre : garde
+            // défensive, qu'aucun test ne peut atteindre.
+            guard Self.sameHolder(renewed, first) else { throw CancellationError() }
             return try await send(path, query: query, with: renewed)
         }
+    }
+
+    /// Lève `CancellationError` si la connexion n'est plus au titulaire de
+    /// `first` — autre serveur, autre compte, ou plus de connexion du tout.
+    private func ensureHeld(by first: StoredConnection) throws {
+        guard let current = connection.connection, Self.sameHolder(current, first) else {
+            throw CancellationError()
+        }
+    }
+
+    /// Le renouvellement de la session de la requête refusé pour de bon.
+    private nonisolated struct SessionRefused: Error {}
+
+    private static func sameHolder(_ lhs: StoredConnection, _ rhs: StoredConnection) -> Bool {
+        lhs.address == rhs.address && lhs.session.userId == rhs.session.userId
     }
 
     private func send<Payload: Decodable>(

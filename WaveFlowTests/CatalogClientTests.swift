@@ -229,7 +229,7 @@ struct CatalogClientTests {
     @Test func doesNotRetryForAnotherAccountConnectedMeanwhile() async throws {
         let stub = StubServer()
         stub.respond { request in
-            request.url?.path() == "/api/v2/oauth/token" ? (200, Self.otherAccountTokens) : (401, Data())
+            request.url?.path() == "/api/v2/oauth/token" ? (200, Self.otherAccountTokens()) : (401, Data())
         }
         stub.hold(path: "/api/v2/albums")
         let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
@@ -247,6 +247,99 @@ struct CatalogClientTests {
 
         await #expect(throws: CancellationError.self) { try await page.value }
         #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/oauth/token"])
+    }
+
+    /// Une réponse servie à l'ancien compte reste à l'ancien compte : même
+    /// acceptée par le serveur, elle ne s'affiche pas chez le nouveau.
+    @Test func doesNotHandTheOldAccountsAnswerToTheNewOne() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token"
+                ? (200, Self.otherAccountTokens())
+                : (200, Data("[\(CatalogJSON.album)]".utf8))
+        }
+        stub.hold(path: "/api/v2/albums")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived()
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+    }
+
+    /// Un refus qui arrive après la déconnexion ne dit pas « session
+    /// refusée » : personne n'est plus connecté pour l'entendre, et rien n'est
+    /// à renouveler.
+    @Test func cancelsALateRefusalAfterSignOut() async throws {
+        let stub = StubServer()
+        stub.respond(status: 401)
+        stub.hold(path: "/api/v2/albums")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived()
+        await connection.signOut()
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/logout"])
+    }
+
+    /// Le refus tardif adressé à l'ancien compte ne lance pas le
+    /// rafraîchissement du nouveau — dont la session est ici à échéance, et
+    /// dont l'échec n'a pas à remonter à cette requête.
+    @Test func doesNotRenewTheNewAccountsSessionForALateRefusal() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch request.url?.path() {
+            case "/api/v2/oauth/token": (200, Self.otherAccountTokens(expiresIn: 10))
+            case "/api/v2/auth/refresh": (503, Data())
+            default: (401, Data())
+            }
+        }
+        stub.hold(path: "/api/v2/albums")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived()
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/oauth/token"])
+    }
+
+    /// Un autre compte connecté pendant le renouvellement : l'échec de
+    /// celui-ci porte sur la session d'avant, et ne s'affiche pas chez le
+    /// nouveau.
+    @Test func cancelsWhenTheAccountChangesDuringTheRenewal() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch request.url?.path() {
+            case "/api/v2/oauth/token": (200, Self.otherAccountTokens())
+            case "/api/v2/auth/refresh": (503, Data())
+            default: (401, Data())
+            }
+        }
+        stub.hold(path: "/api/v2/auth/refresh")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived(path: "/api/v2/auth/refresh")
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh", "/api/v2/oauth/token"])
     }
 
     /// Deux pages refusées ensemble — albums et artistes, par exemple : un
@@ -276,13 +369,15 @@ struct CatalogClientTests {
 
     // MARK: - Fixtures
 
-    /// Un autre compte du même serveur.
-    private nonisolated static let otherAccountTokens = Data("""
+    /// Un autre compte du même serveur. `expiresIn` sous la marge de
+    /// `ServerSession.isExpired` rend une session déjà à rafraîchir.
+    private nonisolated static func otherAccountTokens(expiresIn: Int = 900) -> Data {
+        Data("""
         {
           "access_token": "wfa_autre",
           "refresh_token": "wfr_autre",
           "token_type": "Bearer",
-          "expires_in": 900,
+          "expires_in": \(expiresIn),
           "user": {
             "id": "9F0E8D7C-6B5A-4948-8776-655443322110",
             "username": "autre",
@@ -291,6 +386,7 @@ struct CatalogClientTests {
           "device_id": "9F0E8D7C-6B5A-4948-8776-655443322111"
         }
         """.utf8)
+    }
 
     private nonisolated static let tokens = Data("""
         {
@@ -336,6 +432,15 @@ struct CatalogClientTests {
         )
         connection.restore()
         return connection
+    }
+
+    /// Termine une connexion à `address`, avec les jetons que rend le
+    /// serveur simulé sur `/oauth/token`.
+    private func signIn(_ connection: ServerConnection, to address: ServerAddress) async throws {
+        let authorization = connection.beginSignIn(to: address, deviceName: "iPhone")
+        let state = try #require(Self.queryItems(authorization)["state"])
+        await connection.completeSignIn(callback: URL(string: "app.waveflow.ios://auth?code=un-code&state=\(state)")!)
+        try #require(connection.connection?.address == address)
     }
 
     private func make(_ stub: StubServer) -> CatalogClient {

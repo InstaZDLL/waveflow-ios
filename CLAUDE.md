@@ -239,8 +239,10 @@ serveur. Les listes sont paginées par le serveur (`offset`/`limit`, pages de 50
 compte). Sur un 401, `CatalogClient` périme le jeton refusé (`ServerConnection.expireAccessToken`),
 renouvelle la session et rejoue **une** fois ; un second 401 remonte, et un renouvellement
 refusé fait oublier la connexion comme ailleurs. Il lit l'adresse et le jeton d'une seule
-lecture (`validConnection()`) et ne rejoue pas chez un autre serveur ou un autre compte connecté
-entre-temps. Aucun `library_id` n'est envoyé : le serveur rend tout ce que le compte voit.
+lecture (`validConnection()`), et une requête dont le serveur ou le compte change pendant qu'elle
+court — déconnexion comprise — devient une annulation, quelle qu'en soit l'issue : ni la réponse,
+ni le refus, ni l'échec du renouvellement n'appartiennent au nouveau compte, et un refus tardif
+ne lance pas son rafraîchissement. Aucun `library_id` n'est envoyé : le serveur rend tout ce que le compte voit.
 
 **Côté interface**, la source est un mode et non un filtre : `RootView` montre les onglets locaux
 **ou** l'écran serveur, jamais les deux mêlés, et `MusicSource` vit dans l'environnement pour que
