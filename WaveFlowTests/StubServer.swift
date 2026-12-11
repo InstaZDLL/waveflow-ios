@@ -131,7 +131,7 @@ nonisolated final class StubServer: @unchecked Sendable {
         // jusqu'à expiration, au lieu d'échouer en montrant ce qu'il a reçu.
         let handler = lock.withLock { self.handler }
         guard let handler else {
-            wake(with: served, held: false)
+            wake(with: served)
             return false
         }
 
@@ -148,7 +148,7 @@ nonisolated final class StubServer: @unchecked Sendable {
 
         let (status, response) = handler(forwarded)
 
-        let isHeld = wake(with: served, held: heldPath == request.url?.path) {
+        let isHeld = wake(with: served, path: request.url?.path) {
             deliver(status, response)
         }
 
@@ -156,22 +156,29 @@ nonisolated final class StubServer: @unchecked Sendable {
         return true
     }
 
-    /// Enregistre la requête, met la livraison de côté si elle est retenue,
+    /// Enregistre la requête, met la livraison de côté si `path` est retenu,
     /// puis réveille ceux qui l'attendaient — dans cet ordre : le test qui
-    /// reprend s'attend à ce que la retenue soit déjà en place.
+    /// reprend s'attend à ce que la retenue soit déjà en place. Rend `true`
+    /// si la livraison a été mise de côté.
+    ///
+    /// La retenue se décide dans la même section verrouillée que la mise de
+    /// côté : lue avant, un [releaseHeld] passé entre les deux mettrait la
+    /// livraison de côté après la libération, et plus rien ne la livrerait —
+    /// le test resterait pendu.
     @discardableResult
     private func wake(
         with served: ServedRequest,
-        held: Bool,
+        path: String? = nil,
         deliver: (@Sendable () -> Void)? = nil,
     ) -> Bool {
-        let waiting = lock.withLock {
+        let (waiting, held) = lock.withLock {
             requests.append(served)
             let woken = waiters.filter { Self.matches(served, $0.path) }.map(\.continuation)
             waiters.removeAll { Self.matches(served, $0.path) }
 
+            let held = deliver != nil && path != nil && heldPath == path
             if held, let deliver { heldDeliveries.append(deliver) }
-            return woken
+            return (woken, held)
         }
         waiting.forEach { $0.resume() }
 
