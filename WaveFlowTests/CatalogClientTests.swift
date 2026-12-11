@@ -377,6 +377,27 @@ struct CatalogClientTests {
         #expect(connection.isConnected)
     }
 
+    /// Une requête annulée pendant le renouvellement partagé — l'écran est
+    /// parti — renonce sur une annulation, même s'il échoue ensuite : son
+    /// 503 sert aux autres, pas à elle. Le renouvellement, lui, va à son
+    /// terme.
+    @Test func cancelsARequestCancelledWhileTheRenewalFails() async throws {
+        let stub = StubServer()
+        stub.respond(status: 503)
+        stub.hold(path: "/api/v2/auth/refresh")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored(expiresAt: 10)))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived(path: "/api/v2/auth/refresh")
+        page.cancel()
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"])
+        #expect(connection.isConnected)
+    }
+
     /// Une erreur servie à l'ancien compte reste à l'ancien compte : un
     /// « introuvable » qui le concernait ne s'affiche pas chez le nouveau.
     @Test func cancelsAFailureServedToTheOldAccount() async throws {

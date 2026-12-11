@@ -28,8 +28,13 @@ final class ServerConnection {
     /// et le retour de la redirection, et jamais au-delà.
     private var pending: (pkce: PKCE, address: ServerAddress)?
 
-    /// Rafraîchissement en vol. Voir [validConnection].
-    private var refreshing: Task<StoredConnection, Error>?
+    /// Rafraîchissement en vol, avec la génération pour laquelle il a été
+    /// lancé. Voir [validConnection].
+    private var refreshing: (task: Task<StoredConnection, Error>, generation: Int)?
+
+    /// La génération qu'un refus du rafraîchissement a produite en oubliant
+    /// la connexion. Voir [settled].
+    private var refusedGeneration: Int?
 
     /// Change dès que la connexion cesse d'être celle qu'elle était :
     /// déconnexion, refus définitif, ou connexion à un autre serveur. Un
@@ -151,7 +156,7 @@ final class ServerConnection {
         self.connection = nil
         generation += 1
         signInAttempt += 1
-        refreshing?.cancel()
+        refreshing?.task.cancel()
         refreshing = nil
         forgetStoredConnection()
 
@@ -191,19 +196,31 @@ final class ServerConnection {
         // Celui qui rejoint passe la même garde que celui qui a lancé : sans
         // elle, une déconnexion survenue pendant l'attente le laisserait
         // repartir avec des jetons dont plus personne ne veut.
-        if let refreshing {
-            return try stillCurrent(await refreshing.value, from: generation)
+        //
+        // On ne rejoint qu'un rafraîchissement de la même génération : celui
+        // d'une connexion remplacée échange le jeton de l'ancien titulaire, et
+        // le rejoindre rendrait sa `CancellationError` — ou, s'il a déjà
+        // réussi sans avoir été effacé, la connexion de l'ancien titulaire.
+        let task: Task<StoredConnection, Error>
+        if let refreshing, refreshing.generation == generation {
+            task = refreshing.task
+        } else {
+            task = refresh(connection, from: generation)
+            refreshing = (task, generation)
         }
-
-        let task = refresh(connection, from: generation)
-        refreshing = task
         // Seulement si c'est encore la nôtre : une déconnexion suivie d'une
         // reconnexion peut en avoir lancé une autre pendant l'attente, et
         // l'effacer laisserait le prochain appelant en démarrer une troisième
         // — deux rafraîchissements concurrents sur un jeton qui tourne.
-        defer { if refreshing == task { refreshing = nil } }
+        defer { if refreshing?.task == task { refreshing = nil } }
 
-        return try stillCurrent(await task.value, from: generation)
+        let refreshed: StoredConnection
+        do {
+            refreshed = try await task.value
+        } catch {
+            throw settled(error, from: generation)
+        }
+        return try stillCurrent(refreshed, from: generation)
     }
 
     /// Tient pour périmé un jeton d'accès que le serveur vient de refuser.
@@ -288,6 +305,7 @@ final class ServerConnection {
                 guard self.generation == generation else { throw CancellationError() }
                 self.connection = nil
                 self.generation += 1
+                refusedGeneration = self.generation
                 forgetStoredConnection()
                 throw ServerError.unauthorized
             } catch {
@@ -316,6 +334,10 @@ final class ServerConnection {
         // session quittée à effacer, et la laisser marquée ferait oublier la
         // nouvelle au prochain démarrage.
         signOutMarker.set(false)
+        // Le rafraîchissement de l'ancienne connexion n'est plus à rejoindre :
+        // [validConnection] ne le ferait de toute façon pas — il n'est pas de
+        // cette génération —, mais rien ne sert de le retenir.
+        refreshing = nil
         self.connection = connection
         generation += 1
     }
@@ -341,6 +363,27 @@ final class ServerConnection {
         } catch {
             signOutMarker.set(true)
         }
+    }
+
+    /// L'échec d'un rafraîchissement tel que l'appelant lancé à `generation`
+    /// doit le voir.
+    ///
+    /// La tâche contrôle la génération quand la réponse arrive, mais
+    /// l'appelant ne reprend qu'après : une déconnexion ou une autre
+    /// connexion peuvent s'intercaler. L'échec porte alors sur une connexion
+    /// quittée, et devient une annulation.
+    ///
+    /// Sauf le refus de ce rafraîchissement-là : en oubliant la connexion, il
+    /// a lui-même avancé la génération d'un cran. Tant que rien d'autre n'est
+    /// venu depuis, c'est un vrai refus, et il remonte tel quel.
+    private func settled(_ error: any Error, from generation: Int) -> any Error {
+        if self.generation == generation { return error }
+        if case ServerError.unauthorized = error,
+           self.generation == generation + 1,
+           refusedGeneration == self.generation {
+            return error
+        }
+        return CancellationError()
     }
 
     /// Rend la connexion rafraîchie si elle prolonge encore celle de
