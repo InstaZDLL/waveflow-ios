@@ -124,6 +124,33 @@ struct CatalogStoreTests {
         #expect(store.albums.items.map(\.id) == ["ailleurs"])
     }
 
+    /// Le client lève une `CancellationError` quand le serveur ou le compte
+    /// change sous une requête — avant que le store l'apprenne, sa propre
+    /// tâche n'étant pas annulée. Rien ne s'affiche en échec ; le nouveau
+    /// compte, une fois connu, relit tout.
+    @Test func showsNoFailureWhenTheClientGivesUpOnAChangedAccount() async {
+        let sources = Sources()
+        let old = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        old.failure = CancellationError()
+        sources.byAccount[first] = old
+        sources.byAccount[second] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("ailleurs"))])
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("album")
+        store.openAlbum("album-000")
+        await settle(store)
+
+        #expect(store.albums.body == .loading)
+        #expect(store.search.failure == nil)
+        #expect(store.albumDetails["album-000"]?.failure == nil)
+
+        store.update(account: second)
+        await settle(store)
+
+        #expect(store.albums.items.map(\.id) == ["ailleurs"])
+        #expect(store.albumDetails.isEmpty)
+    }
+
     @Test func forgetsEverythingWithoutSession() async {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
         let sources = Sources()
