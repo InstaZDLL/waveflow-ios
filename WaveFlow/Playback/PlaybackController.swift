@@ -22,6 +22,20 @@ final class PlaybackController {
     /// Le morceau joue, ou se charge pour jouer ([showsPlaying(_:)]) — ce que
     /// l'interface montre, et ce que le bouton de lecture met en pause.
     private(set) var isPlaying = false
+
+    /// La file est allée au bout d'elle-même : le dernier morceau a fini de
+    /// jouer sans répétition, et le lecteur s'est arrêté (`PlaybackStep.stop`
+    /// à la fin naturelle). Le `isEnded` d'Android, dont l'accueil tire
+    /// « Écoute terminée » (`HomeListening`).
+    ///
+    /// Un fait du lecteur, pas une conclusion : la répétition ou l'aléatoire
+    /// changés après coup se relisent à l'affichage. Le fait cesse dès que le
+    /// lecteur repart — lecture relancée, saut, autre morceau chargé —, comme
+    /// Media3 quitte `STATE_ENDED`. Un « suivant » appuyé sur le dernier
+    /// morceau arrête aussi la file, mais ne l'a pas écoutée jusqu'au bout :
+    /// il ne le pose pas.
+    private(set) var reachedEnd = false
+
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
 
@@ -149,6 +163,8 @@ final class PlaybackController {
     /// rembobine, fin de file, écran verrouillé — : c'est ici que le compte
     /// d'écoute en est prévenu, une fois pour tous.
     func seek(to seconds: TimeInterval) {
+        // Un saut quitte la fin, comme il fait quitter `STATE_ENDED` à Media3.
+        reachedEnd = false
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
         let jump = listening.seekRequested(to: clamped)
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600)) { [weak self] _ in
@@ -198,8 +214,14 @@ final class PlaybackController {
             seek(to: 0)
 
         case .stop:
+            // Le retour au début passe par `seek(to:)`, qui efface la fin :
+            // « suivant » sur une file déjà au bout l'y laisse, comme Media3
+            // qui n'a rien à suivre. La fin naturelle, elle, se pose après,
+            // voir [observePlayer].
+            let ended = reachedEnd
             player.pause()
             seek(to: 0)
+            reachedEnd = ended
 
         case nil:
             break
@@ -210,6 +232,7 @@ final class PlaybackController {
         guard let song = currentSong else { return }
 
         player.replaceCurrentItem(with: AVPlayerItem(url: song.url))
+        reachedEnd = false
         position = 0
         duration = song.duration
         // Un item neuf est une nouvelle écoute, même s'il porte le morceau
@@ -317,7 +340,10 @@ final class PlaybackController {
             // « répéter le morceau » s'appliquer, contrairement au bouton.
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.apply(self.playbackQueue.next(userInitiated: false))
+                let step = self.playbackQueue.next(userInitiated: false)
+                self.apply(step)
+                // Après `apply`, qui remet la file au début du dernier morceau.
+                if step == .stop { self.reachedEnd = true }
             }
         }
     }
@@ -383,6 +409,9 @@ final class PlaybackController {
     /// Recalcule l'état affiché à partir du lecteur, à chaque notification KVO.
     private func refreshPlayingState() {
         isPlaying = playerShowsPlaying
+        // Relancé — disque, écran verrouillé, casque —, le dernier morceau
+        // rejoue : la file n'est plus au bout.
+        if isPlaying { reachedEnd = false }
         updateNowPlayingPlaybackState()
     }
 

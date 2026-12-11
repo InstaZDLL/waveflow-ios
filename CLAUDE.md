@@ -295,7 +295,8 @@ et celles des données de l'accueil : `RecentlyAddedTests`, `ListeningTallyTests
 `DailyDrawTests` (les vecteurs du bureau et l'épinglage), `DailySuggestionTests` (les trois
 sortes), `SuggestionLabelsTests` et `DailySuggestionStoreTests` (dont le passage de minuit),
 puis l'écran lui-même : `HomeRulesTests` (salutation et son prochain changement, blocs montrés
-selon les données, priorité « En écoute » · « Reprendre » · départ, étagères) et
+selon les données, priorité « En écoute » · « Reprendre » · départ, étagères, état de la carte
+de lecture : « En écoute », « En pause » ou « Écoute terminée ») et
 `ThemeChoiceTests` (les valeurs persistées du thème). `SongFixture` est leur fabrique
 commune de morceaux.
 

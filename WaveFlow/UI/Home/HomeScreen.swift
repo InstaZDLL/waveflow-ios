@@ -385,8 +385,9 @@ private struct CardText: View {
     }
 }
 
-/// **En écoute** : le morceau que tient le lecteur, en lecture ou en pause,
-/// et sa progression au pied de la carte. Toute la carte ouvre le lecteur :
+/// **En écoute** : le morceau que tient le lecteur — en lecture, en pause ou
+/// au bout de la file ([HomeListening]) —, et sa progression au pied de la
+/// carte. Toute la carte ouvre le lecteur :
 /// le mini-lecteur, juste en dessous, porte déjà lecture et pause.
 private struct NowPlayingCard: View {
 
@@ -401,7 +402,12 @@ private struct NowPlayingCard: View {
                 HStack(spacing: 16) {
                     CardCover(url: song.artworkURL, seed: song.artworkSeed)
                     CardText(
-                        kicker: player.isPlaying ? "En écoute" : "En pause",
+                        kicker: HomeListening.of(
+                            isPlaying: player.isPlaying,
+                            reachedEnd: player.reachedEnd,
+                            upcomingCount: player.upcomingCount,
+                            repeatMode: player.repeatMode,
+                        ).label,
                         title: song.title,
                         subtitle: [song.displayArtist, song.album?.nonBlank].compactMap { $0 }.joined(separator: " · "),
                     )

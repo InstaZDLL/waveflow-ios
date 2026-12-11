@@ -187,6 +187,42 @@ struct HomeRulesTests {
         #expect(compose(historyIsLoading: true, nowPlaying: song("a1")).module == .nowPlaying(song("a1")))
     }
 
+    // MARK: - L'état de la carte de lecture
+
+    @Test func saysListeningWhilePlaying() {
+        let state = HomeListening.of(isPlaying: true, reachedEnd: false, upcomingCount: 3, repeatMode: .off)
+        #expect(state == .playing)
+        #expect(state.label == "En écoute")
+    }
+
+    /// Le dernier morceau joué jusqu'au bout, sans répétition ni suite.
+    @Test func saysFinishedOnceTheQueueRanOut() {
+        let state = HomeListening.of(isPlaying: false, reachedEnd: true, upcomingCount: 0, repeatMode: .off)
+        #expect(state == .finished)
+        #expect(state.label == "Écoute terminée")
+    }
+
+    /// Une pause n'est pas une fin, même sur le dernier morceau.
+    @Test func saysPausedWhenStoppedBeforeTheEnd() {
+        let state = HomeListening.of(isPlaying: false, reachedEnd: false, upcomingCount: 0, repeatMode: .off)
+        #expect(state == .paused)
+        #expect(state.label == "En pause")
+    }
+
+    /// Ce qui change après la fin se relit : une répétition allumée ferait
+    /// repartir la file, et l'aléatoire rebâti remet des morceaux devant.
+    @Test(arguments: [(0, RepeatMode.all), (0, .one), (2, .off)])
+    func saysPausedWhenSomethingWouldStillPlay(upcomingCount: Int, repeatMode: RepeatMode) {
+        let state = HomeListening.of(isPlaying: false, reachedEnd: true, upcomingCount: upcomingCount, repeatMode: repeatMode)
+        #expect(state == .paused)
+    }
+
+    /// Relancé après la fin, le dernier morceau rejoue : en écoute, avant que
+    /// le lecteur ait oublié la fin.
+    @Test func saysListeningWhenPlayedAgainAfterTheEnd() {
+        #expect(HomeListening.of(isPlaying: true, reachedEnd: true, upcomingCount: 0, repeatMode: .off) == .playing)
+    }
+
     // MARK: - Écoutés récemment
 
     /// L'album de la reprise est déjà sur sa carte : la rangée ne le répète
