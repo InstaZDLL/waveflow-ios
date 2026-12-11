@@ -153,6 +153,60 @@ struct ServerConnectionTests {
         #expect(stub.served.first?.url?.path == "/api/v2/auth/logout")
     }
 
+    /// Un trousseau qui refuse d'effacer ne rétablit pas la session quittée :
+    /// ni à la reprise suivante de ce lancement — chaque écran du serveur
+    /// rappelle `restore()` —, ni au démarrage suivant.
+    @Test func doesNotRestoreASessionTheStorageCouldNotForget() async throws {
+        let storage = InMemorySessionStorage(stored(), failingClears: KeychainError(status: -25308))
+        let marker = InMemorySignOutMarker()
+        let connection = make(storage: storage, marker: marker)
+        connection.restore()
+
+        await connection.signOut()
+        connection.restore()
+
+        #expect(connection.isConnected == false)
+        let relaunched = make(storage: storage, marker: marker)
+        relaunched.restore()
+        #expect(relaunched.isConnected == false)
+    }
+
+    /// L'effacement refusé est retenté à la reprise suivante ; une fois
+    /// accepté, plus rien ne reste à effacer.
+    @Test func forgetsTheQuitSessionOnceTheStorageAccepts() async throws {
+        let storage = InMemorySessionStorage(stored(), failingClears: KeychainError(status: -25308))
+        let marker = InMemorySignOutMarker()
+        let connection = make(storage: storage, marker: marker)
+        connection.restore()
+        await connection.signOut()
+        try #require(try storage.load() != nil)
+
+        storage.acceptClears()
+        make(storage: storage, marker: marker).restore()
+
+        #expect(try storage.load() == nil)
+        #expect(marker.isSet == false)
+    }
+
+    /// Se reconnecter après une déconnexion restée due : la nouvelle session
+    /// remplace l'ancienne dans le stockage, et le démarrage suivant la
+    /// retrouve au lieu de l'oublier avec celle qu'on a quittée.
+    @Test func keepsANewConnectionMadeAfterAPendingSignOut() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = InMemorySessionStorage(failingClears: KeychainError(status: -25308))
+        let marker = InMemorySignOutMarker(true)
+        let connection = make(storage: storage, stub: stub, marker: marker)
+
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: address, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+        try #require(connection.isConnected)
+
+        let relaunched = make(storage: storage, marker: marker)
+        relaunched.restore()
+        #expect(relaunched.connection?.session.accessToken == "wfa_abc")
+    }
+
     // MARK: - Rafraîchissement
 
     @Test func usesAValidSessionWithoutTouchingTheNetwork() async throws {
@@ -360,6 +414,23 @@ struct ServerConnectionTests {
         #expect(try storage.load() == nil)
     }
 
+    /// Le même oubli quand le trousseau refuse d'effacer : la session au jeton
+    /// mort ne revient pas à la reprise suivante.
+    @Test func doesNotRestoreARejectedSessionTheStorageCouldNotForget() async throws {
+        let stub = StubServer()
+        stub.respond(status: 401, body: Data())
+        let storage = InMemorySessionStorage(stored(), failingClears: KeychainError(status: -25308))
+        let connection = make(storage: storage, stub: stub, now: expiry)
+        connection.restore()
+        await #expect(throws: ServerError.unauthorized) {
+            try await connection.validSession()
+        }
+
+        connection.restore()
+
+        #expect(connection.isConnected == false)
+    }
+
     /// Une panne de réseau n'est pas un refus : la session reste, et le
     /// prochain appel réessaiera.
     @Test func keepsTheConnectionWhenTheRefreshCannotReachTheServer() async throws {
@@ -431,10 +502,12 @@ struct ServerConnectionTests {
         storage: SessionStorage = InMemorySessionStorage(),
         stub: StubServer = StubServer(),
         now: Date = Date(timeIntervalSince1970: 0),
+        marker: SignOutMarker = InMemorySignOutMarker(),
     ) -> ServerConnection {
         let session = stub.session
         return ServerConnection(
             storage: storage,
+            signOutMarker: marker,
             now: { now },
             makeClient: { AuthClient(server: $0, session: session, now: { now }) },
         )
