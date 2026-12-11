@@ -17,10 +17,15 @@ import Foundation
 /// au-delà de [CatalogPage.maxSize]) `.validation`. Le client réel laisse
 /// passer le reste tel quel : une panne de réseau en `URLError`, une réponse
 /// illisible en `DecodingError`. Une tâche annulée lève `CancellationError`,
-/// à ne pas montrer comme un échec.
+/// à ne pas montrer comme un échec — de même qu'une requête dont la connexion
+/// a changé (autre serveur, autre compte) pendant qu'elle courait.
 ///
 /// Isolé sur le main actor, comme les écrans et les stores qui l'appellent :
 /// le client réel lit la session de `ServerConnection`, qui y vit.
+/// `@MainActor` est écrit bien que l'isolation par défaut du projet le pose
+/// déjà : déduite, une violation n'est qu'un avertissement en mode de
+/// langage 5 ; écrite, c'est une erreur.
+@MainActor
 protocol CatalogSource: AnyObject {
 
     /// `GET /api/v2/albums`, dans l'ordre par défaut du serveur : par titre,
@@ -41,8 +46,10 @@ protocol CatalogSource: AnyObject {
     ///
     /// `offset` et `limit` valent **pour chaque sorte** : la page 2 rend
     /// jusqu'à `limit` artistes, `limit` albums et `limit` morceaux de plus.
-    /// Une requête vide ou blanche rend des résultats vides sans appel — le
-    /// serveur la refuserait.
+    /// Chaque sorte est triée par le serveur, par titre ou par nom sans tenir
+    /// compte de la casse — pas par pertinence. Une requête vide ou blanche
+    /// rend des résultats vides sans appel : le serveur n'en rendrait pas
+    /// davantage.
     func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults
 }
 

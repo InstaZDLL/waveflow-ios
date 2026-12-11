@@ -21,17 +21,21 @@ struct InMemoryCatalogSourceTests {
         #expect(beyond.isEmpty)
     }
 
-    /// Le `ORDER BY title COLLATE NOCASE, id` du serveur.
+    /// Le `ORDER BY title COLLATE NOCASE, id` du serveur. `NOCASE` ne replie
+    /// que l'ASCII : « Éz » (C3 89) passe avant « éa » (C3 A9), et tous deux
+    /// après les titres ASCII.
     @Test func sortsAlbumsByTitleIgnoringCaseThenById() async throws {
         let source = InMemoryCatalogSource(albums: [
+            Fixture.detail(Fixture.album("e", title: "éa")),
             Fixture.detail(Fixture.album("c", title: "beta")),
+            Fixture.detail(Fixture.album("d", title: "Éz")),
             Fixture.detail(Fixture.album("b", title: "Alpha")),
             Fixture.detail(Fixture.album("a", title: "beta")),
         ])
 
         let albums = try await source.albums(offset: 0, limit: 10)
 
-        #expect(albums.map(\.id) == ["b", "a", "c"])
+        #expect(albums.map(\.id) == ["b", "a", "c", "d", "e"])
     }
 
     @Test func sortsArtistsByNameIgnoringCase() async throws {
@@ -113,7 +117,7 @@ struct InMemoryCatalogSourceTests {
         #expect(next.songs.map(\.id) == ["a1-2"])
     }
 
-    /// Le serveur refuserait une requête vide : elle ne part pas.
+    /// Le serveur rendrait trois listes vides : l'appel ne part pas.
     @Test func answersABlankSearchWithNothingAndNoCall() async throws {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
 
@@ -138,6 +142,37 @@ struct InMemoryCatalogSourceTests {
         source.failure = ServerError.unavailable
 
         await #expect(throws: ServerError.unavailable) { try await source.albums(offset: 0, limit: 50) }
+    }
+
+    /// La recherche du serveur trie chaque sorte par titre, sans pertinence :
+    /// l'ordre de création ne compte pas.
+    @Test func ordersSearchResultsByTitleLikeTheServer() async throws {
+        let source = InMemoryCatalogSource(albums: [
+            Fixture.detail(Fixture.album("z", title: "Zeta echo")),
+            Fixture.detail(Fixture.album("a", title: "Alpha echo")),
+        ])
+
+        let results = try await source.search("echo", offset: 0, limit: 1)
+
+        #expect(results.albums.map(\.title) == ["Alpha echo"])
+    }
+
+    /// Les morceaux aussi, toutes pochettes confondues : par titre, puis par
+    /// identifiant.
+    @Test func ordersSongsByTitleThenIdLikeTheServer() async throws {
+        let source = InMemoryCatalogSource(albums: [
+            RemoteAlbumDetail(album: Fixture.album("z"), songs: [
+                Fixture.song("s3", title: "Zéro"),
+                Fixture.song("s2", title: "aria"),
+            ]),
+            RemoteAlbumDetail(album: Fixture.album("a"), songs: [
+                Fixture.song("s1", title: "Aria"),
+            ]),
+        ])
+
+        let results = try await source.search("r", offset: 0, limit: 10)
+
+        #expect(results.songs.map(\.id) == ["s1", "s2", "s3"])
     }
 
     /// Ce qu'il faut pour agir pendant un chargement : l'appel est arrivé, sa
