@@ -193,12 +193,12 @@ nonisolated extension Library {
 
 /// « 1 artiste », « 3 artistes ».
 nonisolated func artistCountLabel(_ count: Int) -> String {
-    count <= 1 ? "\(count) artiste" : "\(count) artistes"
+    count <= 1 ? "\(formatCount(count)) artiste" : "\(formatCount(count)) artistes"
 }
 
 /// « 1 playlist », « 2 playlists ».
 nonisolated func playlistCountLabel(_ count: Int) -> String {
-    count <= 1 ? "\(count) playlist" : "\(count) playlists"
+    count <= 1 ? "\(formatCount(count)) playlist" : "\(formatCount(count)) playlists"
 }
 
 /// « 2 albums · 9 titres » : la seconde ligne d'un artiste.
@@ -267,18 +267,29 @@ nonisolated func countLabel(
 
 // MARK: - Grille
 
-/// La grille d'albums : des tuiles de 150 pt au moins, deux colonnes au moins.
+/// La grille d'albums : des tuiles de 150 pt au moins, deux colonnes au moins
+/// — sauf aux tailles d'accessibilité de Dynamic Type.
 nonisolated enum LibraryGrid {
 
     static let spacing = 12.0
     static let minTileWidth = 150.0
 
+    /// La tuile la plus étroite aux tailles d'accessibilité : à deux colonnes
+    /// de 150 pt, le nom d'un album se coupait au milieu d'un mot
+    /// (« Dough / nut », vu au simulateur en
+    /// `accessibility-extra-extra-extra-large`). Android garde deux colonnes,
+    /// mais sa police plafonne à 2×, celle d'iOS va au-delà.
+    static let minAccessibleTileWidth = 300.0
+
     /// Le nombre de colonnes pour [width] points utiles (la gouttière ôtée) :
     /// deux sur un iPhone, en portrait comme sous la plus grande gouttière ;
     /// davantage dès que des tuiles de 150 pt tiennent — en paysage, sur un
-    /// iPad.
-    static func columns(forWidth width: Double) -> Int {
-        max(2, Int((width + spacing) / (minTileWidth + spacing)))
+    /// iPad. Aux tailles d'accessibilité ([accessibilitySize]), une seule
+    /// colonne sur un iPhone en portrait, davantage dès que des tuiles de
+    /// 300 pt tiennent.
+    static func columns(forWidth width: Double, accessibilitySize: Bool = false) -> Int {
+        let tile = accessibilitySize ? minAccessibleTileWidth : minTileWidth
+        return max(accessibilitySize ? 1 : 2, Int((width + spacing) / (tile + spacing)))
     }
 }
 

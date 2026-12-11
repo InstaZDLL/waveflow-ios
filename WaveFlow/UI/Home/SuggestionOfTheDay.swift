@@ -10,6 +10,8 @@ struct SuggestionOfTheDay: View {
     let play: () -> Void
     let another: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let song = suggestion.band.song
         VStack(alignment: .leading, spacing: 4) {
@@ -31,41 +33,71 @@ struct SuggestionOfTheDay: View {
                 .padding(.trailing, -12)
             }
 
-            HStack(spacing: 16) {
-                Artwork(url: song.artworkURL, seed: suggestion.band.artworkSeed, cornerRadius: SonicRadius.tile)
-                    .frame(width: Self.cover, height: Self.cover)
-                    .background { SuggestionGlow(artworkURL: song.artworkURL) }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    if let line = suggestion.line {
-                        // Trois lignes : à police doublée, deux coupaient la
-                        // date d'ajout en son milieu (Android).
-                        Text(line)
-                            .sonicFont(.body)
-                            .foregroundStyle(Color.sonicInk2)
-                            .sonicLineLimit(3)
-                            .padding(.bottom, 2)
+            if dynamicTypeSize.isAccessibilitySize {
+                // Aux tailles d'accessibilité, le texte passe sous la
+                // pochette et le disque : entre les deux, il ne lui restait
+                // que le tiers de la largeur, et un titre se coupait au
+                // milieu d'un mot (vu au simulateur, comme sur « Reprendre »).
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        cover(of: song)
+                        Spacer(minLength: 16)
+                        disc(for: song)
                     }
-                    Text(song.title)
-                        .sonicFont(.section)
-                        .foregroundStyle(Color.sonicInk)
-                        .sonicLineLimit(2)
-                    Text(song.displayArtist)
-                        .sonicFont(.body)
-                        .foregroundStyle(Color.sonicInk2)
-                        .sonicLineLimit()
+                    // Le texte avant le disque pour VoiceOver, comme dans la
+                    // disposition en ligne : on sait ce qu'on écoute avant de
+                    // le lancer.
+                    details(of: song)
+                        .accessibilitySortPriority(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-
-                PlayButton(isPlaying: false, size: 44, action: play)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Écouter \(song.title)")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { play() }
+                .accessibilityElement(children: .contain)
+            } else {
+                HStack(spacing: 16) {
+                    cover(of: song)
+                    details(of: song)
+                    disc(for: song)
+                }
             }
         }
         .padding(.top, 8)
+    }
+
+    private func cover(of song: Song) -> some View {
+        Artwork(url: song.artworkURL, seed: suggestion.band.artworkSeed, cornerRadius: SonicRadius.tile)
+            .frame(width: Self.cover, height: Self.cover)
+            .background { SuggestionGlow(artworkURL: song.artworkURL) }
+    }
+
+    private func details(of song: Song) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let line = suggestion.line {
+                // Trois lignes : à police doublée, deux coupaient la
+                // date d'ajout en son milieu (Android).
+                Text(line)
+                    .sonicFont(.body)
+                    .foregroundStyle(Color.sonicInk2)
+                    .sonicLineLimit(3)
+                    .padding(.bottom, 2)
+            }
+            Text(song.title)
+                .sonicFont(.section)
+                .foregroundStyle(Color.sonicInk)
+                .sonicLineLimit(2)
+            Text(song.displayArtist)
+                .sonicFont(.body)
+                .foregroundStyle(Color.sonicInk2)
+                .sonicLineLimit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func disc(for song: Song) -> some View {
+        PlayButton(isPlaying: false, size: 44, action: play)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Écouter \(song.title)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { play() }
     }
 
     private static let cover: CGFloat = 88

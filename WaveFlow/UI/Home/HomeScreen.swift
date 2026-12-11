@@ -326,6 +326,37 @@ private struct CardCover: View {
         let side: CGFloat = dynamicTypeSize >= .xxxLarge ? 64 : 96
         Artwork(url: url, seed: seed, cornerRadius: SonicRadius.tile)
             .frame(width: side, height: side)
+            // Où est la pochette dans la carte : la nappe s'y centre
+            // (`cardBackground`), quelle que soit la disposition.
+            .anchorPreference(key: CardCoverAnchor.self, value: .bounds) { $0 }
+    }
+}
+
+/// Le cadre de la pochette d'une carte, remonté jusqu'à son fond.
+private struct CardCoverAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+private extension View {
+
+    /// Le fond d'une carte de lecture, la nappe centrée sur sa pochette
+    /// (`CardCover`) : en ligne comme empilée aux tailles d'accessibilité, où
+    /// la pochette passe au-dessus du texte.
+    ///
+    /// Un modificateur plutôt qu'un `.background { CardBackground }` : une
+    /// préférence ne remonte qu'aux ancêtres, et la vue d'un `.background`
+    /// est une sœur du contenu — seule `backgroundPreferenceValue` lit le
+    /// cadre de la pochette. La carte « En écoute » y passera après la
+    /// fusion du lot qui la tient ; d'ici là, sans ancre, sa nappe garde le
+    /// centrage d'une carte en ligne.
+    func cardBackground(artworkURL: URL?) -> some View {
+        backgroundPreferenceValue(CardCoverAnchor.self) { cover in
+            CardBackground(artworkURL: artworkURL, cover: cover)
+        }
     }
 }
 
@@ -396,38 +427,58 @@ private struct NowPlayingCard: View {
 
 /// **Reprendre** : rien n'étant chargé, la dernière écoute, relancée dans son
 /// album par le disque ; le reste de la carte ouvre l'album.
+///
+/// Aux tailles d'accessibilité, le texte passe sous la pochette, et le disque
+/// à sa hauteur, à droite : entre la pochette et le disque, il ne restait au
+/// texte que le tiers de la carte, et « Reprendre » se coupait en
+/// « REPREND / RE » (vu au simulateur).
 private struct ResumeCard: View {
 
     let resume: Resume
     let play: () -> Void
 
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let song = resume.song
-        HStack(spacing: 8) {
-            Button {
-                if let album = resume.album { openRoute(.album(album.id)) }
-            } label: {
-                HStack(spacing: 16) {
-                    CardCover(url: song.artworkURL, seed: song.artworkSeed)
-                    CardText(
-                        kicker: "Reprendre",
-                        title: song.title,
-                        subtitle: [song.displayArtist, resume.album?.title].compactMap { $0 }.joined(separator: " · "),
-                    )
-                }
-                .contentShape(.rect)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
+        let open = Button {
+            if let album = resume.album { openRoute(.album(album.id)) }
+        } label: {
+            layout {
+                CardCover(url: song.artworkURL, seed: song.artworkSeed)
+                CardText(
+                    kicker: "Reprendre",
+                    title: song.title,
+                    subtitle: [song.displayArtist, resume.album?.title].compactMap { $0 }.joined(separator: " · "),
+                )
             }
-            .buttonStyle(.plain)
-            .disabled(resume.album == nil)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(resume.album == nil ? "" : "Ouvre l'album")
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(resume.album == nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(resume.album == nil ? "" : "Ouvre l'album")
+        let disc = NamedPlayButton(label: "Reprendre \(song.title)", size: 48, action: play)
 
-            NamedPlayButton(label: "Reprendre \(song.title)", size: 48, action: play)
+        Group {
+            if stacked {
+                // Le disque recouvre le coin vide à droite de la pochette ;
+                // posé après la carte, il reste le second arrêt de VoiceOver.
+                open.overlay(alignment: .topTrailing) { disc }
+            } else {
+                HStack(spacing: 8) {
+                    open
+                    disc
+                }
+            }
         }
         .padding(12)
-        .background { CardBackground(artworkURL: song.artworkURL) }
+        .cardBackground(artworkURL: song.artworkURL)
         .clipShape(.rect(cornerRadius: SonicRadius.surface))
     }
 }
@@ -487,6 +538,9 @@ private struct NamedPlayButton: View {
 private struct CardBackground: View {
 
     let artworkURL: URL?
+    /// Le cadre de la pochette, posé par `cardBackground` ; `nil` par un
+    /// `.background` simple.
+    var cover: Anchor<CGRect>? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var dominant: (url: URL?, color: SonicRGB?)?
@@ -498,11 +552,16 @@ private struct CardBackground: View {
         Color.sonicSurface
             .overlay {
                 GeometryReader { geometry in
-                    // Centrée sur la pochette — un carré de la hauteur de la
-                    // carte, à son bord —, sur les trois quarts de la largeur.
+                    // Centrée sur la pochette, sur les trois quarts de la
+                    // largeur. Sans son cadre, la pochette est supposée en
+                    // ligne : un carré de la hauteur de la carte, à son bord.
+                    let size = geometry.size
+                    let center = cover.map { geometry[$0] }.map {
+                        UnitPoint(x: $0.midX / max(size.width, 1), y: $0.midY / max(size.height, 1))
+                    } ?? UnitPoint(x: size.height / 2 / max(size.width, 1), y: 0.5)
                     RadialGradient(
                         colors: [pool.opacity(Atmosphere.coreAlpha), pool.opacity(0)],
-                        center: UnitPoint(x: geometry.size.height / 2 / max(geometry.size.width, 1), y: 0.5),
+                        center: center,
                         startRadius: 0,
                         endRadius: geometry.size.width * 0.75,
                     )

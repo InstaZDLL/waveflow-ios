@@ -34,7 +34,7 @@ struct QueueSheet: View {
                                 row(for: song, position: offset + 1)
                             }
                         } label: {
-                            sectionLabel("Précédents · \(previous.count)")
+                            sectionLabel("Précédents · \(formatCount(previous.count))")
                         }
                         .sonicRow()
                     }

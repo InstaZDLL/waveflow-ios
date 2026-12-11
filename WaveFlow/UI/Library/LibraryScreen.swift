@@ -53,6 +53,7 @@ private struct LibraryPage: View {
     @Environment(PlaybackController.self) private var player
     @Environment(\.requestImport) private var requestImport
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var scroll = ScrollCollapse()
     @State private var width = 0.0
@@ -232,11 +233,15 @@ private struct LibraryPage: View {
     }
 
     /// Les albums en grille : deux colonnes sur un iPhone, plus dès que des
-    /// tuiles de 150 pt tiennent. La grille est découpée en rangées, une
+    /// tuiles de 150 pt tiennent — une seule aux tailles d'accessibilité
+    /// (`LibraryGrid`). La grille est découpée en rangées, une
     /// ligne de liste chacune : la liste garde ainsi son recyclage, et la
     /// rangée sa clé — l'identifiant de son premier album.
     private func albumRows(_ albums: [Album]) -> some View {
-        let columns = LibraryGrid.columns(forWidth: width - gutter * 2)
+        let columns = LibraryGrid.columns(
+            forWidth: width - gutter * 2,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+        )
         let rows = stride(from: 0, to: albums.count, by: columns).map { start in
             AlbumRow(albums: Array(albums[start ..< min(start + columns, albums.count)]))
         }

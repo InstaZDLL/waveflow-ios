@@ -20,6 +20,14 @@ struct QueueTextTests {
             == "Voir la file — 0 morceau ensuite")
     }
 
+    /// Une longue file compte ses milliers comme la bibliothèque.
+    @Test func theQueueCountsGroupThousands() {
+        #expect(QueueText.upcomingNote(count: 1_030, shuffled: false, repeatMode: .off)
+            == "À suivre · 1\u{00A0}030 morceaux")
+        #expect(QueueText.buttonDescription(upcoming: 1_030, next: nil, repeatMode: .off)
+            == "Voir la file — 1\u{00A0}030 morceaux ensuite")
+    }
+
     /// La file finie, en répétition de la file, elle reprend avec le premier.
     @Test func theQueueButtonAtTheEndUnderRepeatAllSaysTheQueueRestarts() {
         #expect(QueueText.buttonDescription(upcoming: 0, next: "Blissful Dreams", repeatMode: .all)

@@ -272,6 +272,27 @@ struct LibraryRulesTests {
         #expect(artistSummary(artist) == "2 albums · 9 titres")
     }
 
+    /// Les milliers séparés par une espace insécable : « 1 031 titres », pas
+    /// « 1031 titres » — ni la fine (U+202F), que DM Sans n'a pas et qui
+    /// s'affichait sans largeur.
+    @Test func groupsThousandsWithANoBreakSpace() {
+        #expect(formatCount(0) == "0")
+        #expect(formatCount(999) == "999")
+        #expect(formatCount(1_000) == "1\u{00A0}000")
+        #expect(formatCount(1_031) == "1\u{00A0}031")
+        #expect(formatCount(1_234_567) == "1\u{00A0}234\u{00A0}567")
+        #expect(formatCount(-12_345) == "-12\u{00A0}345")
+    }
+
+    /// Les quatre libellés de compte de la bibliothèque — titres, albums,
+    /// artistes, playlists — passent par ce formateur.
+    @Test func groupsThousandsInEveryCountLabel() {
+        #expect(trackCountLabel(1_031) == "1\u{00A0}031 titres")
+        #expect(albumCountLabel(1_000) == "1\u{00A0}000 albums")
+        #expect(artistCountLabel(2_500) == "2\u{00A0}500 artistes")
+        #expect(playlistCountLabel(1_200) == "1\u{00A0}200 playlists")
+    }
+
     // MARK: - Grille
 
     /// Deux colonnes sur un iPhone (353 pt utiles sur un 17 Pro) ; trois dès
@@ -286,6 +307,17 @@ struct LibraryRulesTests {
     @Test func neverDropsBelowTwoColumns() {
         #expect(LibraryGrid.columns(forWidth: 100) == 2)
         #expect(LibraryGrid.columns(forWidth: 0) == 2)
+    }
+
+    /// Aux tailles d'accessibilité, une colonne sur un iPhone, même le plus
+    /// large (393 pt utiles sur un 17 Pro Max) ; deux dès que deux tuiles de
+    /// 300 pt et leur écart tiennent (612 pt), jamais zéro.
+    @Test func laysAlbumsInOneColumnAtAccessibilitySizes() {
+        #expect(LibraryGrid.columns(forWidth: 353, accessibilitySize: true) == 1)
+        #expect(LibraryGrid.columns(forWidth: 393, accessibilitySize: true) == 1)
+        #expect(LibraryGrid.columns(forWidth: 611, accessibilitySize: true) == 1)
+        #expect(LibraryGrid.columns(forWidth: 612, accessibilitySize: true) == 2)
+        #expect(LibraryGrid.columns(forWidth: 0, accessibilitySize: true) == 1)
     }
 
     // MARK: - Pochettes
