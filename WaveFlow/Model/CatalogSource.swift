@@ -1,0 +1,57 @@
+import Foundation
+
+/// La lecture du catalogue d'un serveur WaveFlow.
+///
+/// Les écrans parlent à ce protocole et jamais au client HTTP : c'est ce qui
+/// laisse les aperçus, la galerie Debug et les tests tourner sur
+/// `InMemoryCatalogSource`, sans réseau ni session. Le client réel est
+/// `CatalogClient`.
+///
+/// Les listes sont **paginées par le serveur** (`offset`/`limit`) et triées
+/// par lui ; il ne dit pas combien il en reste. Une page plus courte que
+/// `limit` est le seul signal de fin — c'est la règle de [CatalogPaging].
+///
+/// Les erreurs sont des `ServerError`, lues selon le contrat : un album ou un
+/// artiste absent **ou** inaccessible lève `.notFound`, une session refusée
+/// pour de bon `.unauthorized`, une page hors bornes (`limit` au-delà de
+/// [CatalogPage.maxSize]) `.validation`. Une tâche annulée lève
+/// `CancellationError`, à ne pas montrer comme un échec.
+///
+/// Isolé sur le main actor, comme les écrans et les stores qui l'appellent :
+/// le client réel lit la session de `ServerConnection`, qui y vit.
+protocol CatalogSource: AnyObject {
+
+    /// `GET /api/v2/albums`, dans l'ordre par défaut du serveur : par titre,
+    /// sans tenir compte de la casse.
+    func albums(offset: Int, limit: Int) async throws -> [RemoteAlbum]
+
+    /// `GET /api/v2/artists`, par nom, sans tenir compte de la casse. Chaque
+    /// artiste porte son nombre d'albums.
+    func artists(offset: Int, limit: Int) async throws -> [RemoteArtist]
+
+    /// `GET /api/v2/albums/{id}` : l'album et ses morceaux d'un seul coup.
+    func album(id: String) async throws -> RemoteAlbumDetail
+
+    /// `GET /api/v2/artists/{id}` : l'artiste, ses albums et ses apparitions.
+    func artist(id: String) async throws -> RemoteArtistDetail
+
+    /// `GET /api/v2/search`, sur les trois sortes à la fois.
+    ///
+    /// `offset` et `limit` valent **pour chaque sorte** : la page 2 rend
+    /// jusqu'à `limit` artistes, `limit` albums et `limit` morceaux de plus.
+    /// Une requête vide ou blanche rend des résultats vides sans appel — le
+    /// serveur la refuserait.
+    func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults
+}
+
+/// Les tailles de page du catalogue.
+nonisolated enum CatalogPage {
+
+    /// Éléments demandés par page, comme `CATALOG_PAGE_SIZE` d'Android : une
+    /// page doit arriver assez vite pour que le défilement ne marque pas
+    /// d'arrêt, et assez grosse pour remplir plusieurs écrans.
+    static let size = 50
+
+    /// Au-delà, le serveur répond 422.
+    static let maxSize = 500
+}
