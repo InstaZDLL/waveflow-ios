@@ -5,6 +5,12 @@ import SwiftUI
 ///
 /// Le catalogue viendra prendre sa place ; pour l'instant l'écran ne fait que
 /// la connexion, et le dit plutôt que de laisser croire à une page vide.
+///
+/// Un `Form` natif, comme les réglages, et pour la même raison ses lignes
+/// prennent les rôles de texte de Sonic (`trackTitle`) : `sonicFormPage` ne
+/// pose aucune police, et l'écran restait seul en SF Pro au milieu du
+/// DM Sans de l'application (vu au simulateur). Les en-têtes et pieds de
+/// section restent ceux du système, comme dans les réglages.
 struct ServerScreen: View {
 
     @Environment(ServerConnection.self) private var connection
@@ -46,6 +52,7 @@ struct ServerScreen: View {
         Form {
             Section {
                 TextField("music.exemple.com", text: $typedAddress)
+                    .sonicFont(.trackTitle)
                     .textContentType(.URL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
@@ -71,8 +78,10 @@ struct ServerScreen: View {
                             ProgressView()
                             Text("Connexion…")
                         }
+                        .sonicFont(.trackTitle)
                     } else {
                         Text("Se connecter")
+                            .sonicFont(.trackTitle)
                     }
                 }
                 .disabled(isConnecting || ServerAddress(typedAddress) == nil)
@@ -92,17 +101,32 @@ struct ServerScreen: View {
     private func connected(to current: StoredConnection) -> some View {
         Form {
             Section("Compte") {
-                LabeledContent("Serveur", value: current.address.origin.host() ?? "")
-                LabeledContent("Utilisateur", value: current.session.username)
+                account("Serveur", current.address.origin.host() ?? "")
+                account("Utilisateur", current.session.username)
             }
 
             Section {
-                Button("Se déconnecter", role: .destructive) {
+                Button(role: .destructive) {
                     Task { await connection.signOut() }
+                } label: {
+                    Text("Se déconnecter")
+                        .sonicFont(.trackTitle)
                 }
             } footer: {
                 Text("Parcourir la musique du serveur arrive dans une prochaine version.")
             }
+        }
+    }
+
+    /// Une ligne du compte : son nom, et sa valeur en seconde encre — les
+    /// rôles de la ligne « À propos » des réglages.
+    private func account(_ label: String, _ value: String) -> some View {
+        LabeledContent {
+            Text(value)
+                .sonicFont(.body)
+        } label: {
+            Text(label)
+                .sonicFont(.trackTitle)
         }
     }
 
