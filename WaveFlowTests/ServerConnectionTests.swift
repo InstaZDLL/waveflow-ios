@@ -460,6 +460,25 @@ struct ServerConnectionTests {
         #expect(current.session.accessToken == "wfa_stocke")
     }
 
+    /// Deux appelants à l'échéance : un seul rafraîchissement, deux succès.
+    /// Celui qui rejoint reprend avant celui qui a lancé ; installée par ce
+    /// dernier, la connexion n'était pas encore en place, et le premier
+    /// repartait sur une annulation.
+    @Test func handsTheRefreshedConnectionToEveryConcurrentCaller() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let connection = make(storage: InMemorySessionStorage(stored()), stub: stub, now: expiry)
+        connection.restore()
+
+        async let first = connection.validConnection()
+        async let second = connection.validConnection()
+        let connections = try await [first, second]
+
+        #expect(connections.map(\.session.accessToken) == ["wfa_abc", "wfa_abc"])
+        #expect(connections.map(\.address) == [address, address])
+        #expect(stub.served.count == 1)
+    }
+
     /// Un jeton révoqué avant son échéance : l'horloge le croit bon, le
     /// serveur l'a refusé. Le périmer fait rafraîchir au prochain appel au
     /// lieu de le présenter de nouveau.

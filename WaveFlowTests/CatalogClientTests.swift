@@ -76,8 +76,8 @@ struct CatalogClientTests {
         #expect(query(of: request) == ["q": "C++ & co", "offset": "0", "limit": "50"])
     }
 
-    /// Effacer le champ de recherche ne coûte rien — et le serveur refuserait
-    /// une requête vide.
+    /// Effacer le champ de recherche ne coûte rien : le serveur rendrait trois
+    /// listes vides.
     @Test func doesNotSendABlankSearch() async throws {
         let stub = StubServer()
 
@@ -199,7 +199,8 @@ struct CatalogClientTests {
 
     /// La requête a couru sans verrou : connecté entre-temps à un autre
     /// serveur, le refus de l'ancien ne se rejoue pas chez le nouveau, où
-    /// l'identifiant demandé ne veut rien dire.
+    /// l'identifiant demandé ne veut rien dire. Une annulation, pas un refus :
+    /// la nouvelle connexion, elle, n'a rien de refusé.
     @Test func doesNotRetryOnAnotherServerConnectedMeanwhile() async throws {
         let stub = StubServer()
         stub.respond { request in
@@ -218,12 +219,78 @@ struct CatalogClientTests {
         try #require(connection.connection?.address == other)
         stub.releaseHeld()
 
-        await #expect(throws: ServerError.unauthorized) { try await page.value }
+        await #expect(throws: CancellationError.self) { try await page.value }
         #expect(stub.served.map { $0.url?.host() } == ["music.example.com", "autre.example.com"])
         #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/oauth/token"])
     }
 
+    /// Même serveur, autre compte : la ressource demandée par l'ancien n'a
+    /// pas à être rendue au nouveau.
+    @Test func doesNotRetryForAnotherAccountConnectedMeanwhile() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token" ? (200, Self.otherAccountTokens) : (401, Data())
+        }
+        stub.hold(path: "/api/v2/albums")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let page = Task { try await client.albums(offset: 0, limit: 50) }
+        await stub.requestReceived()
+
+        let authorization = connection.beginSignIn(to: address, deviceName: "iPhone")
+        let state = try #require(Self.queryItems(authorization)["state"])
+        await connection.completeSignIn(callback: URL(string: "app.waveflow.ios://auth?code=un-code&state=\(state)")!)
+        try #require(connection.connection?.address == address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await page.value }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/oauth/token"])
+    }
+
+    /// Deux pages refusées ensemble — albums et artistes, par exemple : un
+    /// seul renouvellement, et les deux repartent avec la session neuve.
+    /// Celle qui rejoint le renouvellement reprend avant celle qui l'a lancé :
+    /// elle doit trouver la connexion déjà en place.
+    @Test func renewsOnceForTwoRequestsRefusedTogether() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case ("/api/v2/albums", "Bearer wfa_abc"): (200, Data("[\(CatalogJSON.album)]".utf8))
+            case ("/api/v2/artists", "Bearer wfa_abc"): (200, Data("[\(CatalogJSON.artistSummary)]".utf8))
+            default: (401, Data())
+            }
+        }
+        let client = make(stub)
+
+        async let albums = client.albums(offset: 0, limit: 50)
+        async let artists = client.artists(offset: 0, limit: 50)
+        let (albumPage, artistPage) = try await (albums, artists)
+
+        #expect(albumPage.count == 1)
+        #expect(artistPage.count == 1)
+        #expect(stub.served.filter { $0.url?.path() == "/api/v2/auth/refresh" }.count == 1)
+    }
+
     // MARK: - Fixtures
+
+    /// Un autre compte du même serveur.
+    private nonisolated static let otherAccountTokens = Data("""
+        {
+          "access_token": "wfa_autre",
+          "refresh_token": "wfr_autre",
+          "token_type": "Bearer",
+          "expires_in": 900,
+          "user": {
+            "id": "9F0E8D7C-6B5A-4948-8776-655443322110",
+            "username": "autre",
+            "role": "user"
+          },
+          "device_id": "9F0E8D7C-6B5A-4948-8776-655443322111"
+        }
+        """.utf8)
 
     private nonisolated static let tokens = Data("""
         {

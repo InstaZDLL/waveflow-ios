@@ -42,8 +42,9 @@ final class CatalogClient: CatalogSource {
     }
 
     func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults {
-        // `q` est obligatoire, et le serveur répondrait 400 à une requête
-        // vide : effacer le champ de recherche ne doit rien coûter.
+        // Le serveur rend trois listes vides pour un `q` blanc : l'appel ne
+        // servirait à rien, et effacer le champ de recherche ne doit rien
+        // coûter.
         guard query.nonBlank != nil else { return .empty }
         let results: SearchPayload = try await get(
             "search",
@@ -59,8 +60,9 @@ final class CatalogClient: CatalogSource {
     /// `ServerConnection` rafraîchit déjà avant l'échéance, mais un jeton
     /// peut être révoqué avant elle : l'horloge le croit bon, le serveur
     /// répond 401. Le jeton refusé est alors périmé, la session renouvelée —
-    /// un seul rafraîchissement même si plusieurs requêtes ont été refusées
-    /// ensemble — et la requête rejouée **une** fois. Un second refus remonte
+    /// un seul rafraîchissement quand plusieurs requêtes sont refusées
+    /// ensemble, et chacune repart avec la session neuve — et la requête
+    /// rejouée **une** fois. Un second refus remonte
     /// tel quel : la session est bel et bien fermée. Si c'est le
     /// rafraîchissement lui-même qui est refusé, `ServerConnection` oublie la
     /// connexion, comme pour tout autre appelant.
@@ -75,8 +77,13 @@ final class CatalogClient: CatalogSource {
             // autre serveur ou à un autre compte entre-temps. Les identifiants
             // n'ont de sens que pour qui les a émis — rejouer ailleurs rendrait
             // un 404, ou pire la ressource d'un autre qui porterait le même.
+            //
+            // Une annulation et non un refus, comme dans `ServerConnection` :
+            // personne n'a refusé la session, c'est l'état local qui est passé
+            // à autre chose. L'écran ne doit pas dire « session refusée » à
+            // qui vient de se connecter ailleurs.
             guard renewed.address == first.address, renewed.session.userId == first.session.userId else {
-                throw ServerError.unauthorized
+                throw CancellationError()
             }
             return try await send(path, query: query, with: renewed)
         }
