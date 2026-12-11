@@ -318,8 +318,11 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
   native dit elle-même où l'on est.
 - **Les pastilles sont un état de l'écran**, pas une route : iOS n'a pas la
   mort de processus d'Android à traverser. La pastille ouverte et le tri de
-  chaque catégorie vivent dans `RootView`, comme les piles : poser le
-  mini-lecteur change l'identité du `TabView`.
+  chaque catégorie vivent dans `RootView`, comme les piles : passer côté
+  serveur retire les onglets de la hiérarchie, et le retour les ramènerait
+  sinon à leur début. Le mini-lecteur, lui, ne les touche pas : il s'allume
+  par `tabViewBottomAccessory(isEnabled:)`, sans changer l'identité du
+  `TabView`.
 - **Les playlists sont la quatrième pastille**, sur la même page (Android
   leur donne un écran que la pastille ouvre). Elles n'ont pas de tri : la
   place du menu de tri sert à « Nouvelle playlist ».
