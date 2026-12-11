@@ -524,9 +524,11 @@ Les questions que la passe a soulevées, tranchées le 11 décembre 2026 :
    séparés par une espace insécable (U+00A0) : `formatCount`, dans
    `Labels.swift`, sert les libellés de compte de l'interface — titres,
    albums, artistes, playlists, file, « Piste 2 sur 1 031 » (`0303e95`,
-   `14cd5ee`) —,
-   sauf le nombre d'écoutes de la suggestion du jour
-   (`Model/SuggestionLabels.swift`), pas encore branché.
+   `14cd5ee`) —, à deux exceptions près, que le lot de l'accueil branchera :
+   le nombre d'écoutes de la suggestion du jour
+   (`Model/SuggestionLabels.swift`) et le rapport d'un import en partie
+   raté, « 3 importé(s), 1 en échec. » (`RootView`), qui écrivent encore
+   leurs nombres eux-mêmes.
    L'espace *fine* insécable (U+202F), choisie d'abord, ne se voyait pas :
    DM Sans n'en a pas le glyphe, et la police de repli de CoreText la rend
    sans largeur (« 1031 » mesure 28,4 pt à 17 pt avec ou sans elle, 32,2 pt

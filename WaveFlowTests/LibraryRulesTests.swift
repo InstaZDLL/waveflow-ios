@@ -284,7 +284,8 @@ struct LibraryRulesTests {
         #expect(formatCount(-12_345) == "-12\u{00A0}345")
     }
 
-    /// Chaque libellé de compte passe par ce formateur.
+    /// Les quatre libellés de compte de la bibliothèque — titres, albums,
+    /// artistes, playlists — passent par ce formateur.
     @Test func groupsThousandsInEveryCountLabel() {
         #expect(trackCountLabel(1_031) == "1\u{00A0}031 titres")
         #expect(albumCountLabel(1_000) == "1\u{00A0}000 albums")
