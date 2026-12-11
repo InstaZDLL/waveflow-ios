@@ -35,10 +35,12 @@ nonisolated extension Color {
 
     /// Un jeton, résolu à l'apparence du moment.
     ///
-    /// `UIColor(dynamicProvider:)` plutôt qu'un `Color` par apparence : SwiftUI
-    /// le résout dans l'environnement de la vue qui le peint, et suit donc un
-    /// `preferredColorScheme` ou un `environment(\.colorScheme, …)` posé plus
-    /// haut — le lecteur forcé en sombre a les jetons du sombre.
+    /// `UIColor(dynamicProvider:)` plutôt qu'un `Color` par apparence : la
+    /// couleur se résout aux traits de la vue qui la peint, au moment où elle
+    /// la peint. Elle suit donc le thème des réglages, posé sur les fenêtres
+    /// (`ThemeChoice.applyToWindows`), jusque dans ce qu'elles présentent —
+    /// lecteur plein écran, sheets —, et change d'apparence sans reconstruire
+    /// la vue.
     static func sonic(_ token: SonicToken) -> Color {
         Color(uiColor: UIColor { traits in
             SonicPalette.of(dark: traits.userInterfaceStyle == .dark)[token].uiColor

@@ -115,14 +115,25 @@ nonisolated final class InMemorySessionStorage: SessionStorage, @unchecked Senda
     /// l'ancien jeton est déjà dépensé.
     private let writeFailure: Error?
 
+    /// Panne à l'effacement seulement, levée par [acceptClears] : un trousseau
+    /// qui garde une session qu'on lui demande d'oublier, puis se rétablit.
+    private var clearFailure: Error?
+
     init(
         _ stored: StoredConnection? = nil,
         failing failure: Error? = nil,
         failingWrites writeFailure: Error? = nil,
+        failingClears clearFailure: Error? = nil,
     ) {
         self.stored = stored
         self.failure = failure
         self.writeFailure = writeFailure
+        self.clearFailure = clearFailure
+    }
+
+    /// L'effacement refusé jusque-là réussit désormais.
+    func acceptClears() {
+        lock.withLock { clearFailure = nil }
     }
 
     func load() throws -> StoredConnection? {
@@ -136,7 +147,9 @@ nonisolated final class InMemorySessionStorage: SessionStorage, @unchecked Senda
     }
 
     func clear() throws {
-        if let failure { throw failure }
-        lock.withLock { stored = nil }
+        try lock.withLock {
+            if let failure = failure ?? clearFailure { throw failure }
+            stored = nil
+        }
     }
 }

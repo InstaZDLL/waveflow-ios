@@ -74,6 +74,50 @@ nonisolated enum HomeModule: Hashable, Sendable {
     case start
 }
 
+/// Ce que la carte du morceau chargé dit de lui, au-dessus de son titre — le
+/// `listeningState` d'Android.
+nonisolated enum HomeListening: Hashable, Sendable {
+
+    /// Le morceau joue, ou se charge pour jouer.
+    case playing
+
+    /// La file est allée au bout et n'a plus rien à jouer.
+    case finished
+
+    /// Tout le reste : une pause, un arrêt sur « suivant », une fin qu'une
+    /// répétition allumée depuis rouvrirait.
+    case paused
+
+    var label: String {
+        switch self {
+        case .playing: "En écoute"
+        case .finished: "Écoute terminée"
+        case .paused: "En pause"
+        }
+    }
+
+    /// L'état du lecteur, en trois mots.
+    ///
+    /// « Écoute terminée » demande le fait (la file allée au bout,
+    /// `PlaybackController.reachedEnd`) **et** ce qu'il en reste à l'instant
+    /// où l'on regarde, comme `playbackFinished` sur Android : rien qui suive
+    /// dans l'ordre de traversée — l'aléatoire rebâti après la fin remet des
+    /// morceaux devant —, et pas de répétition, qu'un appui sur lecture ferait
+    /// repartir. iOS tient l'ordre réel de la file (`upcomingCount`) : pas de
+    /// cas où il ne décrirait pas la file, contrairement au `playOrder` de
+    /// Media3.
+    static func of(
+        isPlaying: Bool,
+        reachedEnd: Bool,
+        upcomingCount: Int,
+        repeatMode: RepeatMode,
+    ) -> HomeListening {
+        if isPlaying { return .playing }
+        if reachedEnd && upcomingCount == 0 && repeatMode == .off { return .finished }
+        return .paused
+    }
+}
+
 // MARK: - Les étagères
 
 /// Ce qui montre une étagère : une pochette, ou le disque d'un artiste.
@@ -310,7 +354,17 @@ nonisolated enum HomeLayout {
     /// deux tuiles pleines et un peu plus du tiers de la troisième — le bord
     /// qui dit que la rangée défile —, bornée de 132 à 200 pt. La formule
     /// d'Android (`carouselTileWidth`).
-    static func tileWidth(forWidth width: Double, gutter: Double) -> Double {
+    ///
+    /// Aux tailles d'accessibilité ([accessibilitySize]), une tuile pleine et
+    /// le même bord de la suivante, bornée de 132 à 320 pt : à 150 pt, le
+    /// titre d'un album se coupait au milieu d'un mot (« Dough / nut », vu au
+    /// simulateur). Divergence d'iOS : Android ne règle pas la tuile sur la
+    /// taille du texte.
+    static func tileWidth(forWidth width: Double, gutter: Double, accessibilitySize: Bool = false) -> Double {
+        if accessibilitySize {
+            let share = (width - gutter - carouselSpacing) / 1.35
+            return min(max(share, 132), 320)
+        }
         let share = (width - gutter - carouselSpacing * 2) / 2.35
         return min(max(share, 132), 200)
     }

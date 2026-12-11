@@ -50,8 +50,8 @@ nonisolated enum SuggestionLabels {
     static let neverPlayedKinds = ["Jamais écouté", "Il t'attend dans la bibliothèque", "Une première écoute"]
 
     static let forgottenReasons: [(Int, String) -> String] = [
-        { count, month in "\(count) \(count <= 1 ? "écoute" : "écoutes") · dernière écoute en \(month)" },
-        { count, month in "Écouté \(count) fois, la dernière en \(month)" },
+        { count, month in "\(Self.count(count)) \(count <= 1 ? "écoute" : "écoutes") · dernière écoute en \(month)" },
+        { count, month in "Écouté \(Self.count(count)) fois, la dernière en \(month)" },
     ]
 
     static let inTheSpiritReasons: [(String) -> String] = [
@@ -81,6 +81,29 @@ nonisolated enum SuggestionLabels {
     static let inTheSpiritSalt = 2
     static let listenedArtistSalt = 3
     static let addedSalt = 4
+
+    // MARK: - Les comptes
+
+    /// « 1 031 » : les milliers séparés par une espace insécable (U+00A0),
+    /// comme les comptes du reste de l'interface. Pas l'espace fine
+    /// (U+202F) du français soigné : DM Sans n'en a pas le glyphe, et elle
+    /// s'affichait sans largeur.
+    ///
+    /// La règle de `formatCount` (`UI/Labels.swift`), le formateur des
+    /// comptes de l'interface, redite ici en quelques lignes : `Model/` est
+    /// du domaine pur et n'importe rien de l'interface. Les deux copies
+    /// doivent rendre le même texte, ce que `SuggestionLabelsTests` vérifie.
+    /// Pas de `NumberFormatter` non plus, dont le séparateur suit les données
+    /// de langue du système : U+202F pour `fr_FR` (mesuré sur macOS 27).
+    static func count(_ value: Int) -> String {
+        let digits = String(value.magnitude)
+        var grouped = ""
+        for (index, digit) in digits.enumerated() {
+            if index > 0 && (digits.count - index) % 3 == 0 { grouped.append("\u{00A0}") }
+            grouped.append(digit)
+        }
+        return value < 0 ? "-" + grouped : grouped
+    }
 
     // MARK: - Les dates
 

@@ -22,6 +22,14 @@ final class PlaybackController {
     /// Le morceau joue, ou se charge pour jouer ([showsPlaying(_:)]) — ce que
     /// l'interface montre, et ce que le bouton de lecture met en pause.
     private(set) var isPlaying = false
+
+    /// La file est allée au bout d'elle-même : le dernier morceau a fini de
+    /// jouer sans répétition. Les règles vivent dans [QueueEnd], où elles se
+    /// testent sans lecteur ; ce contrôleur ne fait que la nourrir.
+    var reachedEnd: Bool { end.reached }
+
+    private var end = QueueEnd()
+
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
 
@@ -53,6 +61,11 @@ final class PlaybackController {
     // MARK: - Interne
 
     private let player = AVPlayer()
+
+    /// L'item que joue le lecteur. Lu par les tests de la fin de morceau
+    /// (`PlaybackEndTests`), qui ont à signaler la fin de l'item courant
+    /// comme `AVPlayer` le fait ; l'interface n'en a pas besoin.
+    var currentItem: AVPlayerItem? { player.currentItem }
 
     /// Où vont les écoutes : le lecteur est le seul à savoir qu'un morceau a
     /// été écouté, et non seulement lancé.
@@ -137,18 +150,30 @@ final class PlaybackController {
         updateNowPlayingPlaybackState()
     }
 
-    func skipNext() { apply(playbackQueue.next(userInitiated: true)) }
+    func skipNext() { apply(playbackQueue.next(userInitiated: true), from: .gesture) }
 
-    func skipPrevious() { apply(playbackQueue.previous(elapsed: position)) }
+    func skipPrevious() { apply(playbackQueue.previous(elapsed: position), from: .gesture) }
 
     /// Joue le morceau placé à [position] dans l'ordre de traversée (à partir
     /// de 1) — un appui dans la feuille de la file.
-    func jump(toPosition position: Int) { apply(playbackQueue.jump(toPosition: position)) }
+    func jump(toPosition position: Int) {
+        apply(playbackQueue.jump(toPosition: position), from: .gesture)
+    }
 
     /// Le seul chemin des sauts — barre de progression, « précédent » qui
     /// rembobine, fin de file, écran verrouillé — : c'est ici que le compte
     /// d'écoute en est prévenu, une fois pour tous.
-    func seek(to seconds: TimeInterval) {
+    ///
+    /// Un saut quitte la fin de file, comme il fait quitter `STATE_ENDED` à
+    /// Media3.
+    func seek(to seconds: TimeInterval) { seek(to: seconds, keepingEnd: false) }
+
+    /// [seek(to:)], avec [keepingEnd] pour le retour au début que fait `.stop`
+    /// lui-même : il fait partie de l'arrêt, et non d'un geste. Une surcharge
+    /// plutôt qu'un paramètre par défaut, que la référence `seek(to:)` de
+    /// l'écran du lecteur ne désignerait plus.
+    private func seek(to seconds: TimeInterval, keepingEnd: Bool) {
+        if !keepingEnd { end.seeked() }
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
         let jump = listening.seekRequested(to: clamped)
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600)) { [weak self] _ in
@@ -181,10 +206,14 @@ final class PlaybackController {
     ///
     /// C'est le seul endroit qui traduit une décision de file en commandes
     /// `AVPlayer` — la file, elle, ne connaît pas le lecteur.
-    private func apply(_ step: PlaybackStep?) {
-        // Nouvelle écoute ou simple saut : la décision est dans
-        // [ListeningTally.follow(_:songID:)], où elle se teste sans lecteur.
-        if let step { listening.follow(step, songID: currentSong?.id) }
+    private func apply(_ step: PlaybackStep?, from origin: QueueEnd.Origin) {
+        // Nouvelle écoute ou simple saut, file au bout ou non : les décisions
+        // sont dans [ListeningTally] et [QueueEnd], où elles se testent sans
+        // lecteur.
+        if let step {
+            listening.follow(step, songID: currentSong?.id)
+            end.follow(step, from: origin)
+        }
 
         switch step {
         case .play:
@@ -198,8 +227,10 @@ final class PlaybackController {
             seek(to: 0)
 
         case .stop:
+            // Le retour au début fait partie de l'arrêt : il garde ce que
+            // [QueueEnd] vient de décider.
             player.pause()
-            seek(to: 0)
+            seek(to: 0, keepingEnd: true)
 
         case nil:
             break
@@ -210,6 +241,7 @@ final class PlaybackController {
         guard let song = currentSong else { return }
 
         player.replaceCurrentItem(with: AVPlayerItem(url: song.url))
+        end.loaded()
         position = 0
         duration = song.duration
         // Un item neuf est une nouvelle écoute, même s'il porte le morceau
@@ -308,16 +340,27 @@ final class PlaybackController {
             player.observe(\.currentItem?.status, options: [.new]) { _, _ in refresh() },
         ]
 
+        // `object: nil` : l'item change à chaque morceau, et l'observateur est
+        // posé une fois. La notification vient donc de **tout** item qui
+        // finit, d'où le filtre sur l'item courant : une fin livrée en retard,
+        // après le chargement d'un autre morceau, ferait sinon avancer la file
+        // depuis le nouveau, et pourrait poser « Écoute terminée » à tort.
+        // La comparaison se fait sur le main actor, où l'item est remplacé.
         endObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification,
             object: nil,
             queue: .main,
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            // Ni l'item ni la notification ne sont `Sendable` : seule leur
+            // identité passe au main actor.
+            let finished = (notification.object as AnyObject?).map(ObjectIdentifier.init)
             // Fin naturelle du morceau : `userInitiated: false` laisse le mode
             // « répéter le morceau » s'appliquer, contrairement au bouton.
             MainActor.assumeIsolated {
-                guard let self else { return }
-                self.apply(self.playbackQueue.next(userInitiated: false))
+                guard let self, let current = self.player.currentItem,
+                      finished == ObjectIdentifier(current)
+                else { return }
+                self.apply(self.playbackQueue.next(userInitiated: false), from: .naturalEnd)
             }
         }
     }
@@ -383,6 +426,9 @@ final class PlaybackController {
     /// Recalcule l'état affiché à partir du lecteur, à chaque notification KVO.
     private func refreshPlayingState() {
         isPlaying = playerShowsPlaying
+        // Relancé — disque, écran verrouillé, casque —, le dernier morceau
+        // rejoue : la file n'est plus au bout.
+        if isPlaying { end.resumed() }
         updateNowPlayingPlaybackState()
     }
 

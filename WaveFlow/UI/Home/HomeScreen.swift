@@ -117,6 +117,7 @@ struct HomePage: View {
     let actions: HomeActions
 
     @Environment(\.requestImport) private var requestImport
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var scroll = ScrollCollapse()
     @State private var width = 0.0
@@ -143,6 +144,15 @@ struct HomePage: View {
     private var columnWidth: Double { min(width, HomeLayout.maxWidth) }
 
     private var gutter: CGFloat { SonicSpacing.gutter(forWidth: columnWidth) }
+
+    /// La tuile des carrousels, élargie aux tailles d'accessibilité.
+    private var tileWidth: Double {
+        HomeLayout.tileWidth(
+            forWidth: columnWidth,
+            gutter: gutter,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+        )
+    }
 
     private var column: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -197,7 +207,7 @@ struct HomePage: View {
                         title: "Ajouts récents",
                         albums: content.recentlyAdded,
                         gutter: gutter,
-                        tileWidth: HomeLayout.tileWidth(forWidth: columnWidth, gutter: gutter),
+                        tileWidth: tileWidth,
                         seeAll: { actions.openCategory(.albums) },
                     )
                 }
@@ -206,7 +216,7 @@ struct HomePage: View {
                         title: "Écoutés récemment",
                         albums: content.recentlyPlayed,
                         gutter: gutter,
-                        tileWidth: HomeLayout.tileWidth(forWidth: columnWidth, gutter: gutter),
+                        tileWidth: tileWidth,
                         seeAll: nil,
                     )
                 }
@@ -350,9 +360,8 @@ private extension View {
     /// Un modificateur plutôt qu'un `.background { CardBackground }` : une
     /// préférence ne remonte qu'aux ancêtres, et la vue d'un `.background`
     /// est une sœur du contenu — seule `backgroundPreferenceValue` lit le
-    /// cadre de la pochette. La carte « En écoute » y passera après la
-    /// fusion du lot qui la tient ; d'ici là, sans ancre, sa nappe garde le
-    /// centrage d'une carte en ligne.
+    /// cadre de la pochette. « Reprendre » et « En écoute » le prennent
+    /// toutes deux.
     func cardBackground(artworkURL: URL?) -> some View {
         backgroundPreferenceValue(CardCoverAnchor.self) { cover in
             CardBackground(artworkURL: artworkURL, cover: cover)
@@ -385,34 +394,53 @@ private struct CardText: View {
     }
 }
 
-/// **En écoute** : le morceau que tient le lecteur, en lecture ou en pause,
-/// et sa progression au pied de la carte. Toute la carte ouvre le lecteur :
+/// **En écoute** : le morceau que tient le lecteur — en lecture, en pause ou
+/// au bout de la file ([HomeListening]) —, et sa progression au pied de la
+/// carte. Toute la carte ouvre le lecteur :
 /// le mini-lecteur, juste en dessous, porte déjà lecture et pause.
+///
+/// Aux tailles d'accessibilité, le texte passe sous la pochette et le chevron
+/// dans le coin, comme sur la carte « Reprendre » : entre la pochette et le
+/// chevron, le surtitre se serait coupé au milieu d'un mot.
 private struct NowPlayingCard: View {
 
     let song: Song
     let open: () -> Void
 
     @Environment(PlaybackController.self) private var player
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
+        let chevron = Image(systemName: "chevron.right")
+            .foregroundStyle(Color.sonicInk3)
+            .accessibilityHidden(true)
         Button(action: open) {
             VStack(spacing: 0) {
-                HStack(spacing: 16) {
+                layout {
                     CardCover(url: song.artworkURL, seed: song.artworkSeed)
                     CardText(
-                        kicker: player.isPlaying ? "En écoute" : "En pause",
+                        kicker: HomeListening.of(
+                            isPlaying: player.isPlaying,
+                            reachedEnd: player.reachedEnd,
+                            upcomingCount: player.upcomingCount,
+                            repeatMode: player.repeatMode,
+                        ).label,
                         title: song.title,
                         subtitle: [song.displayArtist, song.album?.nonBlank].compactMap { $0 }.joined(separator: " · "),
                     )
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(Color.sonicInk3)
-                        .accessibilityHidden(true)
+                    if !stacked { chevron }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if stacked { chevron }
                 }
                 .padding(12)
                 CompactSillage(progress: player.progress)
             }
-            .background { CardBackground(artworkURL: song.artworkURL) }
+            .cardBackground(artworkURL: song.artworkURL)
             .clipShape(.rect(cornerRadius: SonicRadius.surface))
             .contentShape(.rect(cornerRadius: SonicRadius.surface))
         }
@@ -538,8 +566,8 @@ private struct NamedPlayButton: View {
 private struct CardBackground: View {
 
     let artworkURL: URL?
-    /// Le cadre de la pochette, posé par `cardBackground` ; `nil` par un
-    /// `.background` simple.
+    /// Le cadre de la pochette, posé par `cardBackground` ; `nil` pour une
+    /// carte sans `CardCover`.
     var cover: Anchor<CGRect>? = nil
 
     @Environment(\.colorScheme) private var colorScheme

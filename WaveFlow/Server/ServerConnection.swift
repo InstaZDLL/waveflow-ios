@@ -45,15 +45,18 @@ final class ServerConnection {
     private var signInAttempt = 0
 
     private let storage: SessionStorage
+    private let signOutMarker: SignOutMarker
     private let makeClient: @Sendable (ServerAddress) -> AuthClient
     private let now: @Sendable () -> Date
 
     init(
         storage: SessionStorage = KeychainSessionStorage(),
+        signOutMarker: SignOutMarker = UserDefaultsSignOutMarker(),
         now: @escaping @Sendable () -> Date = { Date() },
         makeClient: @escaping @Sendable (ServerAddress) -> AuthClient = { AuthClient(server: $0) },
     ) {
         self.storage = storage
+        self.signOutMarker = signOutMarker
         self.now = now
         self.makeClient = makeClient
     }
@@ -65,8 +68,17 @@ final class ServerConnection {
     /// Un stockage illisible laisse l'application démarrer déconnectée plutôt
     /// que de la faire tomber : la musique locale n'a que faire du serveur, et
     /// se reconnecter reste possible.
+    ///
+    /// Une déconnexion que le stockage n'a pas pu effacer passe avant : la
+    /// session qu'il garde a été quittée, et la relire la rétablirait — dans
+    /// ce lancement, puisque chaque écran du serveur rappelle `restore()`,
+    /// comme au suivant. L'effacement est retenté à la place.
     func restore() {
         guard connection == nil else { return }
+        guard !signOutMarker.isSet else {
+            forgetStoredConnection()
+            return
+        }
         connection = try? storage.load()
     }
 
@@ -141,7 +153,7 @@ final class ServerConnection {
         signInAttempt += 1
         refreshing?.cancel()
         refreshing = nil
-        try? storage.clear()
+        forgetStoredConnection()
 
         await makeClient(connection.address).logout(connection.session)
     }
@@ -210,7 +222,7 @@ final class ServerConnection {
             if self.generation == generation {
                 self.connection = nil
                 self.generation += 1
-                try? storage.clear()
+                forgetStoredConnection()
             }
             throw ServerError.unauthorized
         }
@@ -227,8 +239,35 @@ final class ServerConnection {
     /// l'ancien jeton est déjà dépensé ; voir [validSession].
     private func persist(_ connection: StoredConnection) throws {
         try storage.save(connection)
+        // La connexion enregistrée est désormais celle-ci : il n'y a plus de
+        // session quittée à effacer, et la laisser marquée ferait oublier la
+        // nouvelle au prochain démarrage.
+        signOutMarker.set(false)
         self.connection = connection
         generation += 1
+    }
+
+    /// Efface la connexion enregistrée, ou marque la déconnexion comme due si
+    /// le stockage refuse.
+    ///
+    /// Ni erreur levée ni message : la connexion est déjà quittée en mémoire,
+    /// et la marque empêche toute reprise de la rétablir. Il ne reste que des
+    /// jetons inutilisés dans le trousseau, que la prochaine reprise tente à
+    /// nouveau d'effacer — et que la révocation de `signOut()` a déjà rendus
+    /// caducs côté serveur quand le réseau répondait.
+    ///
+    /// Limite connue : le trousseau survit à la désinstallation de
+    /// l'application, pas `UserDefaults`. Réinstallée avant que l'effacement
+    /// ait abouti, elle relirait la session quittée — révoquée si le réseau
+    /// répondait à la déconnexion, et refusée alors au premier
+    /// rafraîchissement.
+    private func forgetStoredConnection() {
+        do {
+            try storage.clear()
+            signOutMarker.set(false)
+        } catch {
+            signOutMarker.set(true)
+        }
     }
 
     /// Rend la session si la connexion qu'elle prolonge est encore celle de

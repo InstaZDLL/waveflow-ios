@@ -318,14 +318,19 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
   native dit elle-même où l'on est.
 - **Les pastilles sont un état de l'écran**, pas une route : iOS n'a pas la
   mort de processus d'Android à traverser. La pastille ouverte et le tri de
-  chaque catégorie vivent dans `RootView`, comme les piles : poser le
-  mini-lecteur change l'identité du `TabView`.
+  chaque catégorie vivent dans `RootView`, comme les piles : passer côté
+  serveur retire les onglets de la hiérarchie, et le retour les ramènerait
+  sinon à leur début. Le mini-lecteur, lui, ne les touche pas : il s'allume
+  par `tabViewBottomAccessory(isEnabled:)`, sans changer l'identité du
+  `TabView`.
 - **Les playlists sont la quatrième pastille**, sur la même page (Android
   leur donne un écran que la pastille ouvre). Elles n'ont pas de tri : la
   place du menu de tri sert à « Nouvelle playlist ».
-- **« Ajout récent »** n'est pas proposé tant que le modèle n'a pas de date
-  d'ajout : un ordre qui ne trie rien serait un mensonge du menu. Sa place est
-  prévue (`LibraryCategory.sortOrders`).
+- **« Ajout récent »** est proposé aux albums et aux titres, en troisième
+  position comme sur Android (`LibraryCategory.sortOrders`), pas aux artistes.
+  Le plus récent d'abord : un titre est daté par l'arrivée de son fichier
+  (`Song.addedAt`), un album par son titre le plus récent ; ce qui n'a pas de
+  date lisible passe en fin de liste, dans l'ordre de la bibliothèque.
 - **Une seule surface qui défile** : une `List`, pour son recyclage sur des
   milliers de titres, ses balayages et ses menus. La grille d'albums y est
   découpée en rangées (deux colonnes sur un iPhone, davantage dès que des
@@ -462,7 +467,7 @@ texte listées sous *Par condition*, sans défaut.
 
 | Écran | Vu | Corrigé | Reste |
 | --- | --- | --- | --- |
-| Accueil vide, en lecture de la bibliothèque, sans historique (carte de départ), avec « Reprendre », avec « En écoute », avec la suggestion | les six états ; données extrêmes ; une seule entrée | « Reprendre » et la suggestion coupaient leurs mots aux tailles d'accessibilité : empilées (`e43c239`) ; empilée, « Reprendre » gardait sa nappe au centre d'une carte en ligne, sur le titre : centrée sur la pochette où qu'elle soit (`e4f4b34`), rendu en ligne inchangé | la carte « En écoute » passera au même fond après la fusion d'E2 — d'ici là sa nappe garde le centrage en ligne ; elle a aussi la même disposition (pochette, texte, chevron) : même risque, carte confiée à E2 ; la tuile du carrousel, plus large aux tailles d'accessibilité, confiée à E2 (*Décisions*, 1) |
+| Accueil vide, en lecture de la bibliothèque, sans historique (carte de départ), avec « Reprendre », avec « En écoute », avec la suggestion | les six états ; données extrêmes ; une seule entrée | « Reprendre » et la suggestion coupaient leurs mots aux tailles d'accessibilité : empilées (`e43c239`) ; empilée, « Reprendre » gardait sa nappe au centre d'une carte en ligne, sur le titre : centrée sur la pochette où qu'elle soit (`e4f4b34`), rendu en ligne inchangé ; « En écoute », de même disposition (pochette, texte, chevron), coupait son surtitre aux mêmes tailles : empilée, le chevron dans le coin (`64c2235`), et sa nappe passe au même fond, centrée sur la pochette — vue en `accessibility-extra-extra-extra-large`, en clair et en sombre (`d1ff50d`) ; la tuile du carrousel s'élargit aux mêmes tailles (`dfbf4d3`, *Décisions*, 1) | — |
 | Bibliothèque : quatre pastilles, chaque tri, états vides | les tris de chaque pastille (Titre · Artiste · Ajout récent, Nom · Nombre de titres, aucun pour les playlists) ; vides ; 1 031 titres | lignes de titre coupées en plein mot aux tailles d'accessibilité (« Dough / nut ») : la durée passe sous le texte (`bc2b694`) ; grille d'albums à une colonne aux mêmes tailles (`0d28a9b`) ; « 1 031 titres » (`0303e95`, `14cd5ee`) | — |
 | Pages d'album, d'artiste, de playlist | nappe, repli, lignes, mode édition et menu de la playlist (Renommer, Supprimer en rouge) ; nom de 110 caractères coupé à trois lignes ; pochette non carrée | les lignes, par `TrackRow` | — |
 | Recherche : vide, sans résultat, avec résultats | les trois ; arabe ; bibliothèque vide | les lignes, par `TrackRow` | champ au-dessus du titre, gardé (*Décisions*, 4) ; aux tailles d'accessibilité, le champ natif s'affiche vide tant qu'il n'a pas le focus (focalisé, il montre la requête) — rendu d'iOS 27.2, pas de l'app |
@@ -522,16 +527,16 @@ Les questions que la passe a soulevées, tranchées le 11 décembre 2026 :
    garde deux colonnes, mais sa police plafonne à 2×. La grille de la
    bibliothèque passe à des tuiles de 300 pt au moins, une colonne sur un
    iPhone (`LibraryGrid`, `0d28a9b`) ; la tuile du carrousel de l'accueil
-   s'élargit aux mêmes tailles (`HomeLayout.tileWidth`), dans un lot à part.
+   s'élargit aux mêmes tailles (`HomeLayout.tileWidth`, `dfbf4d3`).
 2. **Les comptes** s'écrivent à la française, « 1 031 titres », les milliers
    séparés par une espace insécable (U+00A0) : `formatCount`, dans
    `Labels.swift`, sert les libellés de compte de l'interface — titres,
    albums, artistes, playlists, file, « Piste 2 sur 1 031 » (`0303e95`,
-   `14cd5ee`) —, à deux exceptions près, que le lot de l'accueil branchera :
-   le nombre d'écoutes de la suggestion du jour
-   (`Model/SuggestionLabels.swift`) et le rapport d'un import en partie
-   raté, « 3 importé(s), 1 en échec. » (`RootView`), qui écrivent encore
-   leurs nombres eux-mêmes.
+   `14cd5ee`) —, et le rapport d'un import en partie raté, « 3 importé(s),
+   1 en échec. » (`RootView`, `171dc54`). Le nombre d'écoutes de la
+   suggestion du jour (`Model/SuggestionLabels.swift`, `061459d`) suit la
+   même règle par une copie, `Model/` n'important rien de l'interface ;
+   `SuggestionLabelsTests` tient les deux égales (`f73d181`).
    L'espace *fine* insécable (U+202F), choisie d'abord, ne se voyait pas :
    DM Sans n'en a pas le glyphe, et la police de repli de CoreText la rend
    sans largeur (« 1031 » mesure 28,4 pt à 17 pt avec ou sans elle, 32,2 pt

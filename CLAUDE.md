@@ -191,10 +191,13 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   de saut qui contournerait `seek(to:)` rouvrirait ce défaut. La **suggestion du jour** est
   l'algorithme d'Android (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
   règles S1–S26 de `../waveflow-android/docs/suggestion-du-jour.md`, sans la source serveur.
-- *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les
-  écrans : poser `tabViewBottomAccessory` au premier morceau lancé change l'identité du `TabView` et
-  jetterait l'état des vues filles. Même raison pour la sélection d'onglet ancrée dans `@State`, et
-  pour la pastille ouverte de la bibliothèque et ses tris (`LibraryCategory`, `LibrarySortChoices`).
+- *Identité des vues SwiftUI* — le mini-lecteur s'allume par `tabViewBottomAccessory(isEnabled:)`
+  (iOS 26.1), jamais en posant le modificateur dans une autre branche : cela changeait l'identité du
+  `TabView` au premier morceau lancé, et la requête de la recherche comme le défilement de la
+  bibliothèque, tenus par les écrans, repartaient de zéro. Les `NavigationPath` des onglets, la
+  sélection d'onglet et la pastille ouverte de la bibliothèque avec ses tris (`LibraryCategory`,
+  `LibrarySortChoices`) vivent tout de même dans `RootView` : passer côté serveur retire les onglets
+  de la hiérarchie, et le retour les ramènerait sinon à leur racine.
 - *Navigation* — trois onglets, comme Android : Accueil, choisi au lancement, Bibliothèque
   (pastilles Albums · Artistes · Titres · Playlists) et Recherche (`Tab(role: .search)`). Les
   étagères de l'accueil ouvrent la pastille correspondante de la bibliothèque ; les réglages
@@ -277,10 +280,11 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-sept suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-huit suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
-`PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
+`PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueEndTests` (quand la
+file est allée au bout d'elle-même, ce qui la pose et ce qui l'efface), `InMemoryPlaylistRepositoryTests`
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
 `ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec),
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android), `AtmosphereTests`
@@ -295,11 +299,12 @@ et celles des données de l'accueil : `RecentlyAddedTests`, `ListeningTallyTests
 `DailyDrawTests` (les vecteurs du bureau et l'épinglage), `DailySuggestionTests` (les trois
 sortes), `SuggestionLabelsTests` et `DailySuggestionStoreTests` (dont le passage de minuit),
 puis l'écran lui-même : `HomeRulesTests` (salutation et son prochain changement, blocs montrés
-selon les données, priorité « En écoute » · « Reprendre » · départ, étagères) et
+selon les données, priorité « En écoute » · « Reprendre » · départ, étagères, état de la carte
+de lecture : « En écoute », « En pause » ou « Écoute terminée ») et
 `ThemeChoiceTests` (les valeurs persistées du thème). `SongFixture` est leur fabrique
 commune de morceaux.
 
-Onze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Douze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -307,6 +312,8 @@ Onze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarne
 `SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
 `ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
+`PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
+item comprise),
 `AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 

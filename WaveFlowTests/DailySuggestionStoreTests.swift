@@ -226,11 +226,11 @@ struct DailySuggestionStoreTests {
         #expect(store.band == nil)
     }
 
-    /// Le tirage enregistré se relit d'un lancement à l'autre.
+    /// Le tirage enregistré dans les préférences se relit.
     @Test func storesTheDrawInUserDefaults() throws {
-        let suite = "DailySuggestionStoreTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = try ScratchDefaults()
+        defer { scratch.remove() }
+        let defaults = scratch.defaults
         let draw = DailyDraw(
             day: 20_796,
             presses: 2,
@@ -239,14 +239,19 @@ struct DailySuggestionStoreTests {
 
         UserDefaultsDailyDrawStorage(defaults: defaults).save(draw)
 
+        // Relu par un second stockage sur les mêmes préférences, depuis leur
+        // copie en mémoire : aucun relancement n'est simulé. Le moment où
+        // `UserDefaults` écrit son fichier ne regarde que lui, pas ce
+        // stockage : rien ici ne l'attend ni ne le force (pas de
+        // `synchronize()`, que l'app n'appelle pas).
         #expect(UserDefaultsDailyDrawStorage(defaults: defaults).load() == draw)
     }
 
     /// Un tirage illisible vaut « aucun tirage », pas une panne.
     @Test func readsAnUnreadableDrawAsNone() throws {
-        let suite = "DailySuggestionStoreTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = try ScratchDefaults()
+        defer { scratch.remove() }
+        let defaults = scratch.defaults
         defaults.set(Data("pas du JSON".utf8), forKey: "suggestion.dailyDraw")
 
         #expect(UserDefaultsDailyDrawStorage(defaults: defaults).load() == nil)
@@ -257,9 +262,9 @@ struct DailySuggestionStoreTests {
     /// ferait planter l'accueil à chaque calcul.
     @Test(arguments: [-1, DailyDraw.maximumPresses + 1, Int.max])
     func readsAnImpossiblePressCountAsNone(presses: Int) throws {
-        let suite = "DailySuggestionStoreTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = try ScratchDefaults()
+        defer { scratch.remove() }
+        let defaults = scratch.defaults
         defaults.set(try JSONEncoder().encode(DailyDraw(day: today, presses: presses)), forKey: "suggestion.dailyDraw")
 
         #expect(UserDefaultsDailyDrawStorage(defaults: defaults).load() == nil)
@@ -267,13 +272,39 @@ struct DailySuggestionStoreTests {
 
     /// Le plus grand nombre d'appuis qu'`afterPress` écrit se relit.
     @Test func readsTheLargestPressCount() throws {
-        let suite = "DailySuggestionStoreTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = try ScratchDefaults()
+        defer { scratch.remove() }
+        let defaults = scratch.defaults
         let draw = DailyDraw(day: today, presses: DailyDraw.maximumPresses)
         defaults.set(try JSONEncoder().encode(draw), forKey: "suggestion.dailyDraw")
 
         #expect(UserDefaultsDailyDrawStorage(defaults: defaults).load() == draw)
+    }
+}
+
+/// De vraies préférences, dans un dossier temporaire propre au test.
+///
+/// Une suite nommée irait dans les préférences de l'utilisateur
+/// (`~/Library/Preferences` sous le harnais lancé sur un Mac), et
+/// `removePersistentDomain` en vide les clés sans effacer le fichier : chaque
+/// test y laissait un plist. La suite porte ici un nom de chemin absolu :
+/// son fichier, quand `UserDefaults` l'écrit, va dans le dossier du test
+/// (`<dossier>/defaults.plist`), que `remove()` efface avec lui. Le stockage
+/// passe toujours par `UserDefaults`, comme dans l'application.
+private struct ScratchDefaults {
+
+    let folder: URL
+    let defaults: UserDefaults
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DailySuggestionStoreTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defaults = try #require(UserDefaults(suiteName: folder.appendingPathComponent("defaults").path))
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: folder)
     }
 }
 
