@@ -227,7 +227,7 @@ struct DailySuggestionStoreTests {
     }
 
     /// Le tirage enregistré se relit d'un lancement à l'autre.
-    @Test func storesTheDrawInUserDefaults() throws {
+    @Test func storesTheDrawInUserDefaults() async throws {
         let scratch = try ScratchDefaults()
         defer { scratch.remove() }
         let defaults = scratch.defaults
@@ -241,7 +241,13 @@ struct DailySuggestionStoreTests {
 
         #expect(UserDefaultsDailyDrawStorage(defaults: defaults).load() == draw)
         // Écrit dans le dossier du test, que `remove()` efface : rien ne
-        // reste dans les préférences de l'utilisateur.
+        // reste dans les préférences de l'utilisateur. La relecture vient de
+        // la copie en mémoire ; le fichier, `UserDefaults` l'écrit quand il
+        // veut : on l'attend, deux secondes au plus, plutôt que de forcer
+        // l'écriture par `synchronize()`, que le code de l'app n'appelle pas.
+        for _ in 0..<40 where !FileManager.default.fileExists(atPath: scratch.plist.path) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(FileManager.default.fileExists(atPath: scratch.plist.path))
     }
 
