@@ -343,6 +343,19 @@ struct HomeRulesTests {
         #expect(HomeLayout.tileWidth(forWidth: 320, gutter: 20) == 132)
         #expect(HomeLayout.tileWidth(forWidth: 840, gutter: 24) == 200)
     }
+
+    /// Aux tailles d'accessibilité, une tuile pleine et le bord de la
+    /// suivante : assez large pour qu'un titre ne se coupe pas au milieu d'un
+    /// mot.
+    @Test func widensCarouselTilesForAccessibilitySizes() {
+        // 402 − 20 − 12 = 370, pour 1,35 tuile.
+        let share: Double = 370
+        #expect(HomeLayout.tileWidth(forWidth: 402, gutter: 20, accessibilitySize: true) == share / 1.35)
+        #expect(HomeLayout.tileWidth(forWidth: 402, gutter: 20, accessibilitySize: true)
+            > HomeLayout.tileWidth(forWidth: 402, gutter: 20))
+        #expect(HomeLayout.tileWidth(forWidth: 160, gutter: 16, accessibilitySize: true) == 132)
+        #expect(HomeLayout.tileWidth(forWidth: 840, gutter: 24, accessibilitySize: true) == 320)
+    }
 }
 
 /// Le thème choisi dans les réglages.

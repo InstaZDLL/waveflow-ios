@@ -354,7 +354,17 @@ nonisolated enum HomeLayout {
     /// deux tuiles pleines et un peu plus du tiers de la troisième — le bord
     /// qui dit que la rangée défile —, bornée de 132 à 200 pt. La formule
     /// d'Android (`carouselTileWidth`).
-    static func tileWidth(forWidth width: Double, gutter: Double) -> Double {
+    ///
+    /// Aux tailles d'accessibilité ([accessibilitySize]), une tuile pleine et
+    /// le même bord de la suivante, bornée de 132 à 320 pt : à 150 pt, le
+    /// titre d'un album se coupait au milieu d'un mot (« Dough / nut », vu au
+    /// simulateur). Divergence d'iOS : Android ne règle pas la tuile sur la
+    /// taille du texte.
+    static func tileWidth(forWidth width: Double, gutter: Double, accessibilitySize: Bool = false) -> Double {
+        if accessibilitySize {
+            let share = (width - gutter - carouselSpacing) / 1.35
+            return min(max(share, 132), 320)
+        }
         let share = (width - gutter - carouselSpacing * 2) / 2.35
         return min(max(share, 132), 200)
     }

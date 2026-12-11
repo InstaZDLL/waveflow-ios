@@ -117,6 +117,7 @@ struct HomePage: View {
     let actions: HomeActions
 
     @Environment(\.requestImport) private var requestImport
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var scroll = ScrollCollapse()
     @State private var width = 0.0
@@ -143,6 +144,15 @@ struct HomePage: View {
     private var columnWidth: Double { min(width, HomeLayout.maxWidth) }
 
     private var gutter: CGFloat { SonicSpacing.gutter(forWidth: columnWidth) }
+
+    /// La tuile des carrousels, élargie aux tailles d'accessibilité.
+    private var tileWidth: Double {
+        HomeLayout.tileWidth(
+            forWidth: columnWidth,
+            gutter: gutter,
+            accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+        )
+    }
 
     private var column: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -197,7 +207,7 @@ struct HomePage: View {
                         title: "Ajouts récents",
                         albums: content.recentlyAdded,
                         gutter: gutter,
-                        tileWidth: HomeLayout.tileWidth(forWidth: columnWidth, gutter: gutter),
+                        tileWidth: tileWidth,
                         seeAll: { actions.openCategory(.albums) },
                     )
                 }
@@ -206,7 +216,7 @@ struct HomePage: View {
                         title: "Écoutés récemment",
                         albums: content.recentlyPlayed,
                         gutter: gutter,
-                        tileWidth: HomeLayout.tileWidth(forWidth: columnWidth, gutter: gutter),
+                        tileWidth: tileWidth,
                         seeAll: nil,
                     )
                 }
