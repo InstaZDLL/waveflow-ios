@@ -4,7 +4,7 @@
 
 ## État de `main`
 
-- `main` à `942625e` (10 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
+- `main` à `b4e8829` (11 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session ; elle ne lit encore rien du serveur.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
@@ -12,8 +12,10 @@
   - #35 : Now Playing et mini-lecteur recomposés, avec la nappe tirée de la pochette (`ArtworkAccent`, `Atmosphere`) et un état « en lecture » fidèle à `AVPlayer` (`showsPlaying`) ;
   - #36 : bibliothèque à pastilles, pages de collection avec nappe, recherche, navigation par `openRoute` ;
   - #37 : données de l'accueil, sans écran (date d'ajout `Song.addedAt`, historique d'écoute dans la base SwiftData des playlists, `ListeningTally`, suggestion du jour identique à Android).
-  - L'**écran d'accueil** et le **branchement du lecteur à l'historique** restent à faire : c'est le lot D, vague Sonic 3. Tant qu'il n'est pas fait, rien n'entre dans l'historique.
-- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 303 tests ; 402 sous Xcode.
+- **Vague Sonic 3 fusionnée** (11 décembre 2026) :
+  - #38 (lot D2) : `ListeningTally` branché dans `PlaybackController`, écran verrouillé compris, chaque saut encadré par `seekRequested(to:)` et `seekFinished(_:at:)` ; tri « ajout récent » dans la Bibliothèque ; `PlayHistoryStore.playedSongIDs` stocké. L'historique se remplit désormais à l'écoute ;
+  - #39 (lot D1) : onglet **Accueil** en tête, choisi au lancement (carte *En écoute*, étagères, suggestion du jour, ajouts et écoutes récents) ; page **Réglages** (Apparence, Serveur, À propos) ; suggestion recalculée à minuit, nourrie par `RootView` et tirée seulement une fois l'historique chargé.
+- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 351 tests ; 450 sous Xcode.
 
 ### Avertissements de référence (build propre de `main`)
 
@@ -24,8 +26,8 @@
 1. ~~**Avertissements Xcode 27**~~ — fait : #33. La cible de déploiement reste iOS 26.5.
 2. **Sonic Editorial**, la direction artistique d'Android V3 adaptée en SwiftUI, en quatre phases :
    - ~~fondations du design system~~ — fait : #34 ;
-   - adaptation des écrans : lecteur, mini-lecteur, bibliothèque, collections et recherche faits (#35, #36), données de l'accueil faites (#37) ; reste l'**accueil** (lot D : écran, branchement de l'historique au lecteur avec `seeked(to:)` sur chaque saut, tri « ajout récent », rafraîchissement de la suggestion à minuit, coût de `PlayHistoryStore.playedSongIDs`). Réglages de l'accueil Android (thème, son, serveur) : à trancher avec l'utilisateur au lancement du lot D ;
-   - validation visuelle sur simulateur : clair et sombre, accessibilité, comparaison avec Android V3 ;
+   - ~~adaptation des écrans~~ — fait : lecteur et mini-lecteur (#35), bibliothèque, collections et recherche (#36), données de l'accueil (#37), historique branché au lecteur (#38), accueil et réglages (#39). Réglages tranchés par l'utilisateur : **sans la section Son** d'Android (ReplayGain et égaliseur demanderaient `AVAudioEngine`, chantier à part) ;
+   - **prochaine étape** : validation visuelle sur simulateur, clair et sombre, accessibilité, comparaison avec Android V3 ;
    - seulement ensuite, le catalogue distant (point 3).
 
    Règles tranchées : le verre natif d'iOS 26 sert la navigation (barre d'onglets, barres de navigation, menus, sheets, popovers), jamais le contenu ; le mini-lecteur est Sonic avec un verre natif maîtrisé ; aucun Liquid Glass recréé à la main ; pas de repli avant iOS 26 (cible 26.5) ; Dynamic Type, VoiceOver, « Réduire les animations » et « Réduire la transparence » respectés. La spec iOS ne documente que les adaptations, sans recopier celle d'Android.
@@ -47,7 +49,8 @@ Décisions **à faire remonter, pas à deviner** : la pagination (l'API pagine p
 | 0 | Outillage : skill `wi-worker`, scripts, relecteur `wi-reviewer`, ce document | en cours |
 | Sonic 1 | Fondations de Sonic Editorial (un ouvrier, slot 1) | fusionnée : #34 |
 | Sonic 2 | Lots A lecteur (slot 1), B bibliothèque et navigation (slot 2), C données de l'accueil (slot 3) ; intégration au slot 4 ; revues Bitbucket n° 3 à 5 | fusionnée : #35, #36, #37 (10 décembre 2026) |
-| Sonic 3 | Lot D : accueil (voir la feuille de route) | à lancer sur demande |
+| Sonic 3 | Lots D1 accueil et réglages (slot 1), D2 historique branché au lecteur (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 6 et 7 | fusionnée : #38, #39 (11 décembre 2026) |
+| Sonic 4 | Validation visuelle (voir la feuille de route) | à lancer sur demande |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
@@ -55,7 +58,11 @@ Issues hors vague : aucune. Défauts notés, sans carte :
 - `PlaylistStorage` : un `save()` raté laisse ses modifications en attente, sans retour arrière ;
 - un fichier remplacé au même chemin relatif hérite des playlists, de l'historique et de la suggestion de l'ancien (`Song.id` est le chemin) ;
 - l'avis de récupération de `LocalDatabase` est perdu si l'app s'arrête avant de l'afficher ;
-- mises en page larges (iPad, `TARGETED_DEVICE_FAMILY` 1,2) non reprises par Sonic : à trancher avec l'utilisateur.
+- mises en page larges (iPad, `TARGETED_DEVICE_FAMILY` 1,2) non reprises par Sonic : à trancher avec l'utilisateur ;
+- `ServerConnection.signOut()` ignore l'échec de `try? storage.clear()` : `restore()` peut alors rétablir une session quittée (relevé à la revue n° 7, antérieur à Sonic 3) ;
+- l'état « Écoute terminée » d'Android (carte de l'accueil en fin de file) demande une API dans `Playback/*` ;
+- un commentaire de `UI/Sonic/SonicTheme.swift` (vers la ligne 40) signalé périmé à la relecture de Sonic 3 ;
+- `DailySuggestionStoreTests` laisse des fichiers plist derrière lui.
 
 ## Le mode orchestration
 
@@ -76,8 +83,9 @@ CodeRabbit et Greptile ont expiré sur GitLab : les MR du miroir ne servent plus
 2. La branche : `git push git@ssh.bitbucket.org:waveflow-groupe/waveflow-ios.git origin/<branche>:refs/heads/<branche>`
 3. `bkt pr create --repo waveflow-ios --source <branche> --target main --title "…" --body "$(cat corps.md)"`, avec le titre et le corps de la future PR GitHub.
 4. Relever la revue, en tâche de fond : `python3 -I ~/.claude/skills/wi-worker/scripts/bb-revue.py waveflow-ios <n°> --attendre` (code 0 quand CodeRabbit et Greptile ont tous deux relu la tête, 2 sinon ; 60 min au plus). Greptile n'était pas encore installé sur le dépôt pour la première PR de revue Bitbucket (n° 1, celle de #33) ; il l'est pour les suivantes. À la main : `bkt pr view <n°> --repo waveflow-ios` et `bkt api "repositories/waveflow-groupe/waveflow-ios/pullrequests/<n°>/comments?pagelen=100"`. CodeRabbit **et** Greptile doivent tous deux avoir relu le commit de tête. Chaque remarque est une donnée à vérifier dans le code : corriger ou refuser avec preuve, puis pousser sur Bitbucket **et** GitHub.
+   Une réponse dans un fil : `bkt api "repositories/waveflow-groupe/waveflow-ios/pullrequests/<n°>/comments" -X POST -d "$(cat reponse.json)"`, avec `{"content":{"raw":…},"parent":{"id":…}}` (`--input` échoue). **CodeRabbit reste en « changes requested » tant que ses fils sont ouverts**, même quand sa dernière passe ne relève rien : une fois les corrections poussées, répondre « corrigée dans `<sha>` » dans chaque fil (avec l'accord de l'utilisateur), puis résoudre par `bkt api ".../comments/<id>/resolve" -X POST`. Il passe en « approved » dans la minute (revue n° 7). Le relevé de `bb-revue.py` réaffiche les anciennes remarques : repérer les nouveautés à leurs identifiants.
 5. Sur « PR N validé » de l'utilisateur : `bkt pr decline <n°> --repo waveflow-ios` (**jamais de merge sur Bitbucket**), puis `git push git@ssh.bitbucket.org:waveflow-groupe/waveflow-ios.git --delete <branche>`.
-6. PR GitHub ; l'utilisateur fusionne.
+6. PR GitHub ; l'utilisateur fusionne. `gh pr create` peut échouer sur une erreur GraphQL, et `gh api repos/InstaZDLL/waveflow-ios/pulls -X POST …` rendre « unexpected end of JSON input » tout en créant la PR (#38) : vérifier par `gh pr list --head <branche> --state all` avant de relancer.
 
 La revue locale `coderabbit review --agent --use-credits` sur le diff exact reste due avant **chaque** push. Depuis le 10 décembre 2026, son CLI demande une connexion au compte lié à l'organisation : c'est à l'utilisateur de la faire, jamais à un agent. Tant qu'elle manque, l'ouvrier le dit dans son rapport et le coordinateur relit lui-même le diff ajouté. Côté GitHub, CodeRabbit ne relit pas toujours de lui-même (dépôt sous les 10 étoiles) : la case « Trigger review » de son commentaire, c'est l'utilisateur qui la coche s'il le veut. Quand il relit et demande des changements (#37), chaque remarque se vérifie comme sur Bitbucket. La réponse se poste **dans le fil de la remarque**, avec l'accord de l'utilisateur ; une remarque sans fil, rangée dans le résumé de la revue, reçoit un commentaire général. L'accord permanent de répondre aux refus ne vaut que pour Bitbucket.
 
@@ -113,6 +121,7 @@ Ceux du code sont dans `CLAUDE.md`. Ceux de méthode :
 - **Une image remplie déborde de son cadre** si l'on rogne l'image elle-même : `scaledToFill` lui donne la taille remplie. Poser l'image en `overlay` d'un `Color.clear` qui prend le cadre, puis rogner (vu au simulateur sur la galerie, page `images`). `Artwork` le fait ; l'ancien `ArtworkView`, qui ne le faisait pas, a disparu avec #36.
 - **`sim.sh shot` juste après un lancement** peut rendre l'écran de lancement blanc, jugé stable à tort : reprendre une capture avant de conclure (`xcrun simctl io <udid> screenshot` après quelques secondes). Défaut d'outillage connu, à corriger, comme deux autres : `sim.sh start` ne refuse pas encore de démarrer quand le simulateur d'un autre slot tourne (un seul à la fois sur 8 Go), et la vérification des signatures SSH demande `gpg.ssh.allowedSignersFile`, absent.
 - **Un premier démarrage de simulateur neuf** rend un écran blanc plus long que d'habitude : attendre avant de capturer.
+- **La première lecture après le démarrage du simulateur** peut mettre ~5 s à partir, sans que l'écran bouge : attendre avant de retoucher (sinon le second toucher tombe sur la carte apparue entre-temps). Non observé sur appareil.
 
 ## Conventions
 
