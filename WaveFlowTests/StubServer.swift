@@ -25,7 +25,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (URLRequest) -> (Int, Data))?
     private var requests: [ServedRequest] = []
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
     private var heldDeliveries: [@Sendable () -> Void] = []
 
@@ -93,15 +93,23 @@ nonisolated final class StubServer: @unchecked Sendable {
     /// point de rendez-vous, il agirait peut-être avant que l'appel ait
     /// commencé, et vérifierait alors tout autre chose que ce qu'il annonce.
     /// Rend la main tout de suite si une requête est déjà arrivée.
-    func requestReceived() async {
+    ///
+    /// Avec `path`, attend une requête de ce chemin-là : ce qu'il faut quand
+    /// celle à saisir n'est pas la première — le rafraîchissement qui suit un
+    /// refus, par exemple.
+    func requestReceived(path: String? = nil) async {
         await withCheckedContinuation { continuation in
             let alreadyServed = lock.withLock {
-                guard requests.isEmpty else { return true }
-                waiters.append(continuation)
+                guard !requests.contains(where: { Self.matches($0, path) }) else { return true }
+                waiters.append((path, continuation))
                 return false
             }
             if alreadyServed { continuation.resume() }
         }
+    }
+
+    private static func matches(_ request: ServedRequest, _ path: String?) -> Bool {
+        path == nil || request.url?.path == path
     }
 
     /// Sert `request` : la réponse part par `deliver`, tout de suite ou au
@@ -159,10 +167,11 @@ nonisolated final class StubServer: @unchecked Sendable {
     ) -> Bool {
         let waiting = lock.withLock {
             requests.append(served)
-            defer { waiters = [] }
+            let woken = waiters.filter { Self.matches(served, $0.path) }.map(\.continuation)
+            waiters.removeAll { Self.matches(served, $0.path) }
 
             if held, let deliver { heldDeliveries.append(deliver) }
-            return waiters
+            return woken
         }
         waiting.forEach { $0.resume() }
 

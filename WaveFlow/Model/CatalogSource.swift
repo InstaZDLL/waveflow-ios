@@ -18,7 +18,8 @@ import Foundation
 /// passer le reste tel quel : une panne de réseau en `URLError`, une réponse
 /// illisible en `DecodingError`. Une tâche annulée lève `CancellationError`,
 /// à ne pas montrer comme un échec — de même qu'une requête dont la connexion
-/// a changé (autre serveur, autre compte) pendant qu'elle courait.
+/// a changé (autre serveur, autre compte, déconnexion) pendant qu'elle
+/// courait : ni ses données ni son erreur n'appartiennent au compte courant.
 ///
 /// Isolé sur le main actor, comme les écrans et les stores qui l'appellent :
 /// le client réel lit la session de `ServerConnection`, qui y vit.

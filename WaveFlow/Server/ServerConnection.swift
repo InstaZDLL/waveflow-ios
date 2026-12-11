@@ -239,6 +239,10 @@ final class ServerConnection {
     /// Échange le jeton de rafraîchissement, puis installe la connexion
     /// prolongée — ou oublie la connexion si le serveur refuse.
     ///
+    /// Si la connexion a changé pendant l'échange, rien n'est installé ni
+    /// oublié, et la tâche lève `CancellationError`, réponse acceptée comme
+    /// refusée.
+    ///
     /// Sur le main actor, comme tout ce type : l'installation se fait dans la
     /// tâche, avant qu'elle rende sa valeur. Voir [validConnection].
     private func refresh(
@@ -276,12 +280,15 @@ final class ServerConnection {
                 // À condition que le refus porte encore sur la connexion
                 // courante : se déconnecter puis se reconnecter pendant
                 // l'attente ferait autrement effacer la nouvelle session sur un
-                // refus adressé à l'ancienne.
-                if self.generation == generation {
-                    self.connection = nil
-                    self.generation += 1
-                    forgetStoredConnection()
-                }
+                // refus adressé à l'ancienne. Et ceux qui attendaient renoncent
+                // alors sur une annulation, comme pour un rafraîchissement
+                // réussi trop tard : « session refusée » parlerait d'une
+                // connexion que l'application a déjà quittée, à qui vient
+                // peut-être d'en ouvrir une autre.
+                guard self.generation == generation else { throw CancellationError() }
+                self.connection = nil
+                self.generation += 1
+                forgetStoredConnection()
                 throw ServerError.unauthorized
             }
         }

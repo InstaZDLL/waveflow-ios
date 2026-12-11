@@ -364,6 +364,35 @@ struct ServerConnectionTests {
         #expect(try storage.load()?.session.accessToken == "wfa_neuf")
     }
 
+    /// Le refus d'un rafraîchissement lancé pour l'ancienne connexion
+    /// n'efface pas la nouvelle, et ne dit pas « session refusée » à qui
+    /// l'attendait : c'est une annulation, comme quand il réussit trop tard.
+    @Test func cancelsTheCallersOfARefreshRefusedAfterTheConnectionChanged() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path == "/api/v2/oauth/token"
+                ? (200, Self.tokens(access: "wfa_neuf", refresh: "wfr_neuf"))
+                : (401, Data())
+        }
+        stub.hold(path: "/api/v2/auth/refresh")
+        let storage = InMemorySessionStorage(stored())
+        let connection = make(storage: storage, stub: stub, now: expiry)
+        connection.restore()
+
+        let refreshing = Task { try await connection.validSession() }
+        await stub.requestReceived()
+
+        let other = try #require(ServerAddress("https://autre.example.com"))
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: other, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+        try #require(connection.connection?.address == other)
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await refreshing.value }
+        #expect(connection.connection?.session.accessToken == "wfa_neuf")
+        #expect(try storage.load()?.session.accessToken == "wfa_neuf")
+    }
+
     /// Une déconnexion pendant un rafraîchissement laisse l'application
     /// déconnectée, quels que soient les appelants en attente.
     ///
