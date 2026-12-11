@@ -38,11 +38,19 @@ struct PlaybackEndTests {
         PlaybackController(history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()))
     }
 
-    /// Signale la fin de [item], puis laisse la file principale, où
-    /// l'observateur est posé, la traiter.
-    private func finish(_ item: AVPlayerItem?) async throws {
+    /// Signale la fin de [item]. L'observateur la traite sur la file
+    /// principale, plus tard : un test attend l'effet par `waitUntil`, jamais
+    /// un délai fixe, qu'une file chargée (la CI) dépasserait.
+    private func finish(_ item: AVPlayerItem?) {
         NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
-        try await Task.sleep(for: .milliseconds(200))
+    }
+
+    /// Signale la fin du dernier morceau et attend que la file soit au bout :
+    /// le point de départ des tests qui en sortent.
+    private func finishTheQueue(_ player: PlaybackController) async throws {
+        finish(player.currentItem)
+        try await waitUntil { player.reachedEnd }
+        try #require(player.reachedEnd)
     }
 
     /// Attend que [condition] devienne vraie, deux secondes au plus.
@@ -71,18 +79,21 @@ struct PlaybackEndTests {
         let player = makePlayer()
         player.play(songs, startIndex: 0)
 
-        try await finish(player.currentItem)
+        finish(player.currentItem)
+        try await waitUntil { player.currentSong?.id == "b.m4a" }
 
         #expect(player.currentSong?.id == "b.m4a")
     }
 
     /// Une fin livrée en retard, celle d'un item déjà remplacé, ne fait pas
-    /// avancer la file depuis le nouveau.
+    /// avancer la file depuis le nouveau. Seul test qui attend que rien ne
+    /// change : un délai borné, faute d'effet à guetter.
     @Test func ignoresTheEndOfAnotherItem() async throws {
         let player = makePlayer()
         player.play(songs, startIndex: 0)
 
-        try await finish(AVPlayerItem(url: nowhere.appendingPathComponent("autre.m4a")))
+        finish(AVPlayerItem(url: nowhere.appendingPathComponent("autre.m4a")))
+        try await Task.sleep(for: .milliseconds(500))
 
         #expect(player.currentSong?.id == "a.m4a")
         #expect(!player.reachedEnd)
@@ -92,7 +103,8 @@ struct PlaybackEndTests {
         let player = makePlayer()
         player.play(songs, startIndex: 1)
 
-        try await finish(player.currentItem)
+        finish(player.currentItem)
+        try await waitUntil { player.reachedEnd }
 
         #expect(player.reachedEnd)
         #expect(player.currentSong?.id == "b.m4a")
@@ -103,7 +115,7 @@ struct PlaybackEndTests {
     @Test func skippingOnAnEndedQueueKeepsItEnded() async throws {
         let player = makePlayer()
         player.play(songs, startIndex: 1)
-        try await finish(player.currentItem)
+        try await finishTheQueue(player)
 
         player.skipNext()
 
@@ -113,7 +125,7 @@ struct PlaybackEndTests {
     @Test func loadingASongLeavesTheEnd() async throws {
         let player = makePlayer()
         player.play(songs, startIndex: 1)
-        try await finish(player.currentItem)
+        try await finishTheQueue(player)
 
         player.play(songs, startIndex: 0)
 
@@ -138,8 +150,7 @@ struct PlaybackEndTests {
 
         let player = makePlayer()
         player.play([silence], startIndex: 0)
-        try await finish(player.currentItem)
-        #expect(player.reachedEnd)
+        try await finishTheQueue(player)
 
         player.togglePlayPause()
         try await waitUntil { player.isPlaying }
@@ -151,7 +162,7 @@ struct PlaybackEndTests {
     @Test func seekingLeavesTheEnd() async throws {
         let player = makePlayer()
         player.play(songs, startIndex: 1)
-        try await finish(player.currentItem)
+        try await finishTheQueue(player)
 
         player.seek(to: 1)
 
