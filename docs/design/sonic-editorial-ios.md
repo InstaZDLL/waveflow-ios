@@ -329,7 +329,8 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
 - **Une seule surface qui défile** : une `List`, pour son recyclage sur des
   milliers de titres, ses balayages et ses menus. La grille d'albums y est
   découpée en rangées (deux colonnes sur un iPhone, davantage dès que des
-  tuiles de 150 pt tiennent).
+  tuiles de 150 pt tiennent ; aux tailles d'accessibilité, des tuiles de
+  300 pt, donc une colonne sur un iPhone, § 12).
 - **Le titre d'écran est dans la page**, en DM Sans ; la barre de navigation
   native n'affiche le nom qu'une fois le titre passé dessous. Même chose sur
   la page d'un album, où le nom entre dans la barre sur la fin du repli de la
@@ -415,7 +416,10 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
   lecteur ouvert dans l'ancien thème),
   *Serveur* (« Compte » quand une session existe, sinon « Se connecter à un
   serveur » ; les deux passent la source en mode serveur) et *À propos* (la
-  version). Pas de section *Son* pour l'instant.
+  version). Pas de section *Son* pour l'instant. Comme l'écran Serveur, la
+  page porte son titre en tête du formulaire, en DM Sans
+  (`FormScreenTitle`) : la barre native, en ligne, garde le retour et ne
+  reçoit le nom qu'une fois le titre passé dessous.
 - **Accessibilité** : la pochette des cartes passe de 96 à 64 pt aux grandes
   tailles de texte, pour laisser la place aux titres ; aux tailles
   d'accessibilité, « Reprendre » et la suggestion du jour posent leur texte
@@ -458,15 +462,15 @@ Sauf mention, chaque écran a été vu en clair et en sombre, de
 
 | Écran | Vu | Corrigé | Reste |
 | --- | --- | --- | --- |
-| Accueil vide, en lecture de la bibliothèque, sans historique (carte de départ), avec « Reprendre », avec « En écoute », avec la suggestion | les six états ; données extrêmes ; une seule entrée | « Reprendre » et la suggestion coupaient leurs mots aux tailles d'accessibilité : empilées (`e43c239`) | la carte « En écoute » a la même disposition (pochette, texte, chevron) : même risque, carte confiée à E2 ; la tuile du carrousel, voir *Questions* |
-| Bibliothèque : quatre pastilles, chaque tri, états vides | les tris de chaque pastille (Titre · Artiste · Ajout récent, Nom · Nombre de titres, aucun pour les playlists) ; vides ; 1 031 titres | lignes de titre coupées en plein mot aux tailles d'accessibilité (« Dough / nut ») : la durée passe sous le texte (`bc2b694`) | grille d'albums, voir *Questions* ; comptes à quatre chiffres, voir *Questions* |
+| Accueil vide, en lecture de la bibliothèque, sans historique (carte de départ), avec « Reprendre », avec « En écoute », avec la suggestion | les six états ; données extrêmes ; une seule entrée | « Reprendre » et la suggestion coupaient leurs mots aux tailles d'accessibilité : empilées (`e43c239`) | la carte « En écoute » a la même disposition (pochette, texte, chevron) : même risque, carte confiée à E2 ; la tuile du carrousel, plus large aux tailles d'accessibilité, confiée à E2 (*Décisions*, 1) |
+| Bibliothèque : quatre pastilles, chaque tri, états vides | les tris de chaque pastille (Titre · Artiste · Ajout récent, Nom · Nombre de titres, aucun pour les playlists) ; vides ; 1 031 titres | lignes de titre coupées en plein mot aux tailles d'accessibilité (« Dough / nut ») : la durée passe sous le texte (`bc2b694`) ; grille d'albums à une colonne aux mêmes tailles (`0d28a9b`) ; « 1 031 titres » (`0303e95`, `14cd5ee`) | — |
 | Pages d'album, d'artiste, de playlist | nappe, repli, lignes, mode édition et menu de la playlist (Renommer, Supprimer en rouge) ; nom de 110 caractères coupé à trois lignes ; pochette non carrée | les lignes, par `TrackRow` | — |
-| Recherche : vide, sans résultat, avec résultats | les trois ; arabe ; bibliothèque vide | les lignes, par `TrackRow` | champ au-dessus du titre, voir *Questions* ; aux tailles d'accessibilité, le champ natif s'affiche vide tant qu'il n'a pas le focus (focalisé, il montre la requête) — rendu d'iOS 27.2, pas de l'app |
+| Recherche : vide, sans résultat, avec résultats | les trois ; arabe ; bibliothèque vide | les lignes, par `TrackRow` | champ au-dessus du titre, gardé (*Décisions*, 4) ; aux tailles d'accessibilité, le champ natif s'affiche vide tant qu'il n'a pas le focus (focalisé, il montre la requête) — rendu d'iOS 27.2, pas de l'app |
 | Lecteur plein écran | lecture, pause (pochette en retrait, « EN PAUSE »), disposition compacte dès `accessibility-medium` avec un titre d'une heure, « File » en fin de file | — | un mot plus long que la ligne (« déraisonnablement ») se coupe : inévitable sans césure |
 | File | sheet native, « En cours », « À suivre · 18 morceaux » | — | — |
 | Mini-lecteur | clair, sombre, données longues ; son texte s'arrête à la taille par défaut (§ 6) | — | — |
-| Réglages | clair, sombre, `extra-small`, `accessibility-extra-extra-extra-large` | — | grand titre en SF Pro, voir *Questions* |
-| Serveur sans session | formulaire, source, clair et sombre | lignes laissées en SF Pro, site jumeau de `0356c49` : rôles de Sonic (`48b7c22`) | grand titre, comme les Réglages ; l'état connecté n'a pas pu être vu (il demande une session) |
+| Réglages | clair, sombre, `extra-small`, `accessibility-extra-extra-extra-large` | grand titre natif en SF Pro : titre dans la page, en DM Sans (`33f5bae`) | — |
+| Serveur sans session | formulaire, source, clair et sombre | lignes laissées en SF Pro, site jumeau de `0356c49` : rôles de Sonic (`48b7c22`) ; titre dans la page, comme les Réglages (`33f5bae`) | l'état connecté n'a pas pu être vu (il demande une session) |
 | Import | sélecteur de fichiers, clair et sombre : il suit le thème et l'accent | — | — |
 | « Bibliothèque illisible » | **non atteint** dans l'app réelle : un `Documents` sans droits de lecture (`chmod 000`) donne « Aucune musique », le scanner rendant une liste vide sans erreur ; l'état n'est lu que dans le code | — | comportement de `Data/`, hors de cette passe |
 | « Lecture de la bibliothèque… » | **non capturé** (il ne dure que le premier scan) ; lu dans le code | — | — |
@@ -489,7 +493,7 @@ Sauf mention, chaque écran a été vu en clair et en sombre, de
 - **Augmenter le contraste** : seuls les contrôles natifs changent (boutons
   de barre et barre d'onglets). Les jetons de Sonic n'ont pas de variante à
   contraste renforcé ; leurs contrastes tiennent déjà l'AA (§ 4). Voir
-  *Questions*.
+  *Décisions*, 5.
 - **VoiceOver** : relu dans le code, pas écouté — libellé de chaque bouton
   à icône (réglages, autre suggestion, options d'une ligne, réduire le
   lecteur, morceau suivant, trier par), bascules (`isToggle` et état),
@@ -505,26 +509,37 @@ Sauf mention, chaque écran a été vu en clair et en sombre, de
   la police du système les rend), emoji, durée d'une heure (« 1:02:05 »,
   « 1 h 02 »), une seule entrée (singuliers), 1 031 titres.
 
-### Questions
+### Décisions
 
-Remontées, non tranchées ici :
+Les questions que la passe a soulevées, tranchées le 11 décembre 2026 :
 
-1. **La tuile d'album aux tailles d'accessibilité** coupe son nom en plein
-   mot (« Dough / nut ») dans la grille de la bibliothèque et le carrousel
-   de l'accueil : deux colonnes de 150 pt, ou 132 à 200 pt de carrousel, ne
-   tiennent pas un mot de huit lettres à ces tailles. Android garde deux
-   colonnes, mais sa police plafonne à 2×. Proposition : une colonne
-   (`LibraryGrid`) et une tuile plus large (`HomeLayout.tileWidth`) aux
-   tailles d'accessibilité.
-2. **Les comptes à quatre chiffres** s'écrivent « 1031 titres », sans
-   l'espace des milliers du français — comme Android (`"$count titres"`).
-3. **Les grands titres natifs** de Réglages et de Serveur sont en SF Pro,
-   seuls de l'app : les autres écrans portent leur titre dans la page, en
-   DM Sans.
-4. **Le champ de recherche** est au-dessus du titre « Recherche » (le
-   champ de `searchable` est dans la barre, le titre dans la page).
-5. **« Augmenter le contraste »** : faut-il des variantes renforcées des
-   jetons de Sonic ?
+1. **La tuile d'album aux tailles d'accessibilité** coupait son nom en plein
+   mot (« Dough / nut ») : deux colonnes de 150 pt, ou 132 à 200 pt de
+   carrousel, ne tiennent pas un mot de huit lettres à ces tailles. Android
+   garde deux colonnes, mais sa police plafonne à 2×. La grille de la
+   bibliothèque passe à des tuiles de 300 pt au moins, une colonne sur un
+   iPhone (`LibraryGrid`, `0d28a9b`) ; la tuile du carrousel de l'accueil
+   s'élargit aux mêmes tailles (`HomeLayout.tileWidth`), dans un lot à part.
+2. **Les comptes** s'écrivent à la française, « 1 031 titres », les milliers
+   séparés par une espace insécable (U+00A0) : `formatCount`, dans
+   `Labels.swift`, sert les libellés de compte de l'interface — titres,
+   albums, artistes, playlists, file, « Piste 2 sur 1 031 » (`0303e95`,
+   `14cd5ee`) —,
+   sauf le nombre d'écoutes de la suggestion du jour
+   (`Model/SuggestionLabels.swift`), pas encore branché.
+   L'espace *fine* insécable (U+202F), choisie d'abord, ne se voyait pas :
+   DM Sans n'en a pas le glyphe, et la police de repli de CoreText la rend
+   sans largeur (« 1031 » mesure 28,4 pt à 17 pt avec ou sans elle, 32,2 pt
+   avec U+00A0) ; d'où l'espace insécable ordinaire, que DM Sans a. Android
+   écrit encore « 1031 titres » : l'écart est à y reporter.
+3. **Le titre de Réglages et de Serveur** est dans la page, en DM Sans, comme
+   celui de la Bibliothèque et de la Recherche (`FormScreenTitle`,
+   `33f5bae`). La barre native reste, pour le retour et le sélecteur de
+   source.
+4. **Le champ de recherche** reste au-dessus du titre « Recherche » : c'est
+   la disposition native de `searchable`, gardée.
+5. **« Augmenter le contraste »** : des variantes renforcées des jetons de
+   Sonic sont une suite, à définir d'abord dans la spec d'Android.
 
 ### Hors de portée du simulateur
 
