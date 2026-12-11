@@ -6,6 +6,11 @@ import Testing
 ///
 /// - Note: exclue du harnais Linux — elle passe par CryptoKit et par
 ///   l'interception d'`URLProtocol`.
+///
+/// La limite de temps fait d'une requête attendue qui ne vient pas un échec
+/// nommé, au lieu d'un hôte de test pendu : elle annule le test, et
+/// `StubServer.requestReceived` l'écoute.
+@Suite(.timeLimit(.minutes(1)))
 struct ServerConnectionTests {
 
     private let address = ServerAddress("https://music.example.com")!
@@ -124,7 +129,7 @@ struct ServerConnectionTests {
         let state = try #require(stateParameter(of: connection.beginSignIn(to: address, deviceName: "iPhone")))
         async let finished: Void = connection.completeSignIn(callback: callback(code: "un-code", state: state))
 
-        await stub.requestReceived()
+        try await stub.requestReceived()
         connection.cancelSignIn()
         stub.releaseHeld()
         await finished
@@ -294,7 +299,7 @@ struct ServerConnectionTests {
 
         async let refreshed: ServerSession = connection.validSession()
 
-        await stub.requestReceived()
+        try await stub.requestReceived()
         await connection.signOut()
         stub.releaseHeld()
 
@@ -325,7 +330,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         async let first: ServerSession = connection.validSession()
-        await stub.requestReceived()
+        try await stub.requestReceived()
         async let second: ServerSession = connection.validSession()
 
         // Rendre la main pour que le second appel démarre et rejoigne celui
@@ -380,7 +385,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         let refreshing = Task { try await connection.validSession() }
-        await stub.requestReceived()
+        try await stub.requestReceived()
 
         let other = try #require(ServerAddress("https://autre.example.com"))
         let state = try #require(stateParameter(of: connection.beginSignIn(to: other, deviceName: "iPhone")))
@@ -410,7 +415,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         let refreshing = Task { try await connection.validSession() }
-        await stub.requestReceived()
+        try await stub.requestReceived()
 
         let other = try #require(ServerAddress("https://autre.example.com"))
         let state = try #require(stateParameter(of: connection.beginSignIn(to: other, deviceName: "iPhone")))
@@ -439,7 +444,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         let old = Task { try await connection.validSession() }
-        await stub.requestReceived()
+        try await stub.requestReceived()
 
         let other = try #require(ServerAddress("https://autre.example.com"))
         let state = try #require(stateParameter(of: connection.beginSignIn(to: other, deviceName: "iPhone")))
@@ -475,7 +480,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         let launcher = Task { await Self.signOutOnFailure(connection) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
         let joiner = await started { await Self.signOutOnFailure(connection) }
         stub.releaseHeld()
 
@@ -498,7 +503,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         let launcher = Task { try await connection.validSession() }
-        await stub.requestReceived()
+        try await stub.requestReceived()
         let joiner = await started { try await connection.validSession() }
         stub.releaseHeld()
 
@@ -524,7 +529,7 @@ struct ServerConnectionTests {
         connection.restore()
 
         async let first: ServerSession = connection.validSession()
-        await stub.requestReceived()
+        try await stub.requestReceived()
         async let second: ServerSession = connection.validSession()
 
         stub.releaseHeld()

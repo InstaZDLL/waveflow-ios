@@ -6,6 +6,11 @@ import Testing
 ///
 /// - Note: exclue du harnais Linux : elle intercepte les requêtes par
 ///   `URLProtocol`, dont le comportement diffère hors plateformes Apple.
+///
+/// La limite de temps fait d'une requête attendue qui ne vient pas un échec
+/// nommé, au lieu d'un hôte de test pendu : elle annule le test, et
+/// `StubServer.requestReceived` l'écoute.
+@Suite(.timeLimit(.minutes(1)))
 struct AuthClientTests {
 
     private let server = ServerAddress("https://music.example.com")!

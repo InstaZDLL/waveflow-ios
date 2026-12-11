@@ -342,7 +342,9 @@ item comprise),
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests
 réseau tournent donc en parallèle sans se voir. Ne pas revenir à un emplacement statique partagé,
 qui obligeait à sérialiser les suites et laissait un test sans réponse installée s'exécuter contre
-celle du précédent.
+celle du précédent. Les suites qui s'en servent portent `.timeLimit(.minutes(1))` : une requête attendue
+(`requestReceived`) qui ne vient pas devient un échec nommé au lieu de pendre l'hôte — la limite
+annule le test, et l'attente l'écoute ; aucun délai dans le helper.
 
 `LibraryScannerTests` fabrique ses fichiers audio au lieu d'en déposer dans le dépôt : du silence
 encodé en AAC par `AVAudioFile`, puis remuxé avec ses tags par un export en passthrough. Un `.m4a`
