@@ -396,35 +396,55 @@ private struct NowPlayingCard: View {
 
 /// **Reprendre** : rien n'étant chargé, la dernière écoute, relancée dans son
 /// album par le disque ; le reste de la carte ouvre l'album.
+///
+/// Aux tailles d'accessibilité, le texte passe sous la pochette, et le disque
+/// à sa hauteur, à droite : entre la pochette et le disque, il ne restait au
+/// texte que le tiers de la carte, et « Reprendre » se coupait en
+/// « REPREND / RE » (vu au simulateur).
 private struct ResumeCard: View {
 
     let resume: Resume
     let play: () -> Void
 
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let song = resume.song
-        HStack(spacing: 8) {
-            Button {
-                if let album = resume.album { openRoute(.album(album.id)) }
-            } label: {
-                HStack(spacing: 16) {
-                    CardCover(url: song.artworkURL, seed: song.artworkSeed)
-                    CardText(
-                        kicker: "Reprendre",
-                        title: song.title,
-                        subtitle: [song.displayArtist, resume.album?.title].compactMap { $0 }.joined(separator: " · "),
-                    )
-                }
-                .contentShape(.rect)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
+        let open = Button {
+            if let album = resume.album { openRoute(.album(album.id)) }
+        } label: {
+            layout {
+                CardCover(url: song.artworkURL, seed: song.artworkSeed)
+                CardText(
+                    kicker: "Reprendre",
+                    title: song.title,
+                    subtitle: [song.displayArtist, resume.album?.title].compactMap { $0 }.joined(separator: " · "),
+                )
             }
-            .buttonStyle(.plain)
-            .disabled(resume.album == nil)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(resume.album == nil ? "" : "Ouvre l'album")
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(resume.album == nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(resume.album == nil ? "" : "Ouvre l'album")
+        let disc = NamedPlayButton(label: "Reprendre \(song.title)", size: 48, action: play)
 
-            NamedPlayButton(label: "Reprendre \(song.title)", size: 48, action: play)
+        Group {
+            if stacked {
+                // Le disque recouvre le coin vide à droite de la pochette ;
+                // posé après la carte, il reste le second arrêt de VoiceOver.
+                open.overlay(alignment: .topTrailing) { disc }
+            } else {
+                HStack(spacing: 8) {
+                    open
+                    disc
+                }
+            }
         }
         .padding(12)
         .background { CardBackground(artworkURL: song.artworkURL) }
