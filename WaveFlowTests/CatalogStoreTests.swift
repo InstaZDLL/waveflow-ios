@@ -124,30 +124,61 @@ struct CatalogStoreTests {
         #expect(store.albums.items.map(\.id) == ["ailleurs"])
     }
 
-    /// Le client lève une `CancellationError` quand le serveur ou le compte
-    /// change sous une requête — avant que le store l'apprenne, sa propre
-    /// tâche n'étant pas annulée. Rien ne s'affiche en échec ; le nouveau
-    /// compte, une fois connu, relit tout.
-    @Test func showsNoFailureWhenTheClientGivesUpOnAChangedAccount() async {
+    /// Une source qui abandonne d'elle-même (`CancellationError`) sans que le
+    /// store ait rien annulé — le client, quand la session lui échappe sous
+    /// le même compte. Chaque vue le dit en échec, et « Réessayer » relit :
+    /// se taire laisserait une liste, une page et une recherche en attente
+    /// sans fin.
+    @Test func failsWhenTheSourceGivesUpOnItsOwn() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        source.failure = CancellationError()
         let sources = Sources()
-        let old = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
-        old.failure = CancellationError()
-        sources.byAccount[first] = old
-        sources.byAccount[second] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("ailleurs"))])
+        sources.byAccount[first] = source
         let store = store(sources)
         store.update(account: first)
         store.setSearchQuery("album")
         store.openAlbum("album-000")
         await settle(store)
 
-        #expect(store.albums.body == .loading)
-        #expect(store.search.failure == nil)
-        #expect(store.albumDetails["album-000"]?.failure == nil)
+        let unexpected = "Une erreur inattendue est survenue."
+        #expect(store.albums.body == .failed(unexpected))
+        #expect(store.search.body == .failed(unexpected))
+        #expect(remotePage(store.albumDetails["album-000"], account: store.account, origin: first.server)
+            == .failed(unexpected, canRetry: true))
+
+        source.failure = nil
+        store.loadMoreAlbums()
+        store.openAlbum("album-000")
+        await settle(store)
+
+        #expect(store.albums.items.count == 3)
+        #expect(store.albumDetails["album-000"]?.value?.album.id == "album-000")
+    }
+
+    /// Un autre compte annule les tâches du store : leurs réponses, même
+    /// levées en `CancellationError`, ne s'affichent pas en échec, et le
+    /// nouveau compte relit tout.
+    @Test func showsNoFailureWhenAnotherAccountCancels() async {
+        let sources = Sources()
+        let old = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        old.hold()
+        sources.byAccount[first] = old
+        sources.byAccount[second] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("ailleurs"))])
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("album")
+        store.openAlbum("album-000")
+        // Les quatre appels — albums, artistes, recherche, album — en vol.
+        while old.calls.count < 4 { await Task.yield() }
+        let stale = [store.albumsTask, store.artistsTask, store.searchTask] + store.detailTasks.values.map { $0 }
 
         store.update(account: second)
+        old.releaseHeld()
+        for task in stale { await task?.value }
         await settle(store)
 
         #expect(store.albums.items.map(\.id) == ["ailleurs"])
+        #expect(store.search.failure == nil)
         #expect(store.albumDetails.isEmpty)
     }
 

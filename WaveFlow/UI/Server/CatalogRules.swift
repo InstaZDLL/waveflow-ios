@@ -213,6 +213,11 @@ nonisolated enum RemoteSearchBody: Equatable, Sendable {
     case results
 }
 
+/// Une requête que la source a abandonnée d'elle-même (`CancellationError`)
+/// sans que le store l'ait annulée : un échec réessayable, et non le silence
+/// qu'on doit à une annulation voulue. Il se dit comme un échec inattendu.
+nonisolated struct CatalogInterruption: Error {}
+
 // MARK: - Textes
 
 /// Ce que dit le catalogue quand le serveur ne rend pas ce qu'on lui demande.

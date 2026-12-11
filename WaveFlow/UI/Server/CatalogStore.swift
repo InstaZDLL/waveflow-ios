@@ -133,6 +133,11 @@ final class CatalogStore {
     /// La réponse passe par `CatalogPaging`, qui ignore celle d'une demande
     /// d'avant un changement de compte : une page de l'ancien compte arrivée
     /// après coup ne se mêle pas à la liste du nouveau.
+    ///
+    /// Une `CancellationError` que le store n'a pas demandée — la source qui
+    /// abandonne d'elle-même — devient un échec : `CatalogPaging` la tairait,
+    /// et une première page vide resterait « en chargement », sans rien pour
+    /// réessayer.
     private func loadNextPage<Item>(
         _ list: ReferenceWritableKeyPath<CatalogStore, CatalogPaging<Item>>,
         fetch: @escaping (any CatalogSource, CatalogPageRequest) async throws -> [Item],
@@ -142,6 +147,8 @@ final class CatalogStore {
             do {
                 let page = try await fetch(source, request)
                 self?[keyPath: list].receive(page, for: request)
+            } catch is CancellationError where !Task.isCancelled {
+                self?[keyPath: list].fail(CatalogInterruption(), for: request)
             } catch {
                 self?[keyPath: list].fail(error, for: request)
             }
@@ -186,8 +193,10 @@ final class CatalogStore {
                 try await Task.sleep(for: searchDelay)
                 results = try await source.search(query, offset: 0, limit: CatalogPage.size)
                 failure = nil
-            } catch is CancellationError {
+            } catch is CancellationError where Task.isCancelled {
                 // Une frappe suivante, ou un autre compte : la suite est à eux.
+                // Une annulation venue de la source seule, elle, est un échec
+                // — sans quoi « Recherche sur le serveur… » resterait affiché.
                 return
             } catch {
                 results = .empty
@@ -229,11 +238,11 @@ final class CatalogStore {
             let outcome: RemoteDetail<Value>
             do {
                 outcome = RemoteDetail(value: try await fetch(source))
-            } catch is CancellationError {
+            } catch is CancellationError where Task.isCancelled {
                 // Un autre compte a tout vidé, cette tâche avec : il n'y a
-                // plus rien à écrire. Une annulation venue d'ailleurs — la
-                // session qui change sous l'appel (`ServerConnection`) —
-                // précède ce même changement de compte.
+                // plus rien à écrire. Une annulation venue de la source seule
+                // est un échec : le détail resterait sinon « en chargement »,
+                // et la garde d'entrée refuserait toute nouvelle demande.
                 return
             } catch {
                 outcome = RemoteDetail(failure: catalogFailureMessage(error))
