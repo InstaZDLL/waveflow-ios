@@ -7,6 +7,11 @@ import Testing
 ///
 /// - Note: exclue du harnais Linux — elle passe par l'interception
 ///   d'`URLProtocol` et par `ServerConnection` (CryptoKit).
+///
+/// La limite de temps fait d'une requête attendue qui ne vient pas un échec
+/// nommé, au lieu d'un hôte de test pendu : elle annule le test, et
+/// `StubServer.requestReceived` l'écoute.
+@Suite(.timeLimit(.minutes(1)))
 struct CatalogClientTests {
 
     private let address = ServerAddress("https://music.example.com")!
@@ -247,7 +252,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
 
         let authorization = connection.beginSignIn(to: other, deviceName: "iPhone")
         let state = try #require(Self.queryItems(authorization)["state"])
@@ -272,7 +277,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
 
         let authorization = connection.beginSignIn(to: address, deviceName: "iPhone")
         let state = try #require(Self.queryItems(authorization)["state"])
@@ -299,7 +304,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
         try await signIn(connection, to: address)
         try #require(connection.connection?.session.username == "autre")
         stub.releaseHeld()
@@ -318,7 +323,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
         await connection.signOut()
         stub.releaseHeld()
 
@@ -343,7 +348,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
         try await signIn(connection, to: address)
         try #require(connection.connection?.session.username == "autre")
         stub.releaseHeld()
@@ -369,7 +374,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived(path: "/api/v2/auth/refresh")
+        try await stub.requestReceived(path: "/api/v2/auth/refresh")
         try await signIn(connection, to: address)
         try #require(connection.connection?.session.username == "autre")
         stub.releaseHeld()
@@ -391,7 +396,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived(path: "/api/v2/auth/refresh")
+        try await stub.requestReceived(path: "/api/v2/auth/refresh")
         try await signIn(connection, to: address)
         try #require(connection.connection?.session.username == "autre")
         stub.releaseHeld()
@@ -425,7 +430,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let page = Task { try await client.albums(offset: 0, limit: 50) }
-        await stub.requestReceived(path: "/api/v2/auth/refresh")
+        try await stub.requestReceived(path: "/api/v2/auth/refresh")
         page.cancel()
         stub.releaseHeld()
 
@@ -448,7 +453,7 @@ struct CatalogClientTests {
         let client = CatalogClient(connection: connection, session: stub.session)
 
         let detail = Task { try await client.album(id: CatalogJSON.albumID) }
-        await stub.requestReceived()
+        try await stub.requestReceived()
         try await signIn(connection, to: address)
         try #require(connection.connection?.session.username == "autre")
         stub.releaseHeld()

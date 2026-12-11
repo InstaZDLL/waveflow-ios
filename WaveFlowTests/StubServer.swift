@@ -25,7 +25,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (URLRequest) -> (Int, Data))?
     private var requests: [ServedRequest] = []
-    private var waiters: [(path: String?, continuation: CheckedContinuation<Void, Never>)] = []
+    private var waiters: [(id: UUID, path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
     private var heldDeliveries: [@Sendable () -> Void] = []
 
@@ -97,15 +97,35 @@ nonisolated final class StubServer: @unchecked Sendable {
     /// Avec `path`, attend une requête de ce chemin-là : ce qu'il faut quand
     /// celle à saisir n'est pas la première — le rafraîchissement qui suit un
     /// refus, par exemple.
-    func requestReceived(path: String? = nil) async {
-        await withCheckedContinuation { continuation in
-            let alreadyServed = lock.withLock {
-                guard !requests.contains(where: { Self.matches($0, path) }) else { return true }
-                waiters.append((path, continuation))
-                return false
+    ///
+    /// Lève `CancellationError` si la tâche est annulée avant. Aucun délai
+    /// ici : c'est le `.timeLimit` des suites qui borne l'attente d'une
+    /// requête qui ne vient pas, et il n'agit qu'en annulant le test — une
+    /// attente qui ne l'écouterait pas laisserait l'hôte pendu au lieu
+    /// d'échouer.
+    func requestReceived(path: String? = nil) async throws {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // L'annulation se lit sous le verrou : arrivée avant
+                // l'inscription, son gestionnaire n'a rien trouvé à reprendre.
+                let resumeNow = lock.withLock {
+                    guard !Task.isCancelled, !requests.contains(where: { Self.matches($0, path) }) else { return true }
+                    waiters.append((id, path, continuation))
+                    return false
+                }
+                if resumeNow { continuation.resume() }
             }
-            if alreadyServed { continuation.resume() }
+        } onCancel: {
+            let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                guard let index = waiters.firstIndex(where: { $0.id == id }) else { return nil }
+                return waiters.remove(at: index).continuation
+            }
+            waiter?.resume()
         }
+        // Une requête arrivée en même temps que l'annulation ne change rien :
+        // le test est arrêté.
+        try Task.checkCancellation()
     }
 
     private static func matches(_ request: ServedRequest, _ path: String?) -> Bool {
