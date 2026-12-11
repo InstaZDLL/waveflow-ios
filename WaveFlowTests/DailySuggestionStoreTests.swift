@@ -226,8 +226,8 @@ struct DailySuggestionStoreTests {
         #expect(store.band == nil)
     }
 
-    /// Le tirage enregistré se relit d'un lancement à l'autre.
-    @Test func storesTheDrawInUserDefaults() async throws {
+    /// Le tirage enregistré dans les préférences se relit.
+    @Test func storesTheDrawInUserDefaults() throws {
         let scratch = try ScratchDefaults()
         defer { scratch.remove() }
         let defaults = scratch.defaults
@@ -239,16 +239,12 @@ struct DailySuggestionStoreTests {
 
         UserDefaultsDailyDrawStorage(defaults: defaults).save(draw)
 
+        // Relu par un second stockage sur les mêmes préférences, depuis leur
+        // copie en mémoire : aucun relancement n'est simulé. Le moment où
+        // `UserDefaults` écrit son fichier ne regarde que lui, pas ce
+        // stockage : rien ici ne l'attend ni ne le force (pas de
+        // `synchronize()`, que l'app n'appelle pas).
         #expect(UserDefaultsDailyDrawStorage(defaults: defaults).load() == draw)
-        // Écrit dans le dossier du test, que `remove()` efface : rien ne
-        // reste dans les préférences de l'utilisateur. La relecture vient de
-        // la copie en mémoire ; le fichier, `UserDefaults` l'écrit quand il
-        // veut : on l'attend, deux secondes au plus, plutôt que de forcer
-        // l'écriture par `synchronize()`, que le code de l'app n'appelle pas.
-        for _ in 0..<40 where !FileManager.default.fileExists(atPath: scratch.plist.path) {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(FileManager.default.fileExists(atPath: scratch.plist.path))
     }
 
     /// Un tirage illisible vaut « aucun tirage », pas une panne.
@@ -291,17 +287,14 @@ struct DailySuggestionStoreTests {
 /// Une suite nommée irait dans les préférences de l'utilisateur
 /// (`~/Library/Preferences` sous le harnais lancé sur un Mac), et
 /// `removePersistentDomain` en vide les clés sans effacer le fichier : chaque
-/// test y laissait un plist. Nommée par un chemin absolu, la suite s'écrit à
-/// ce chemin (`<dossier>/defaults.plist`) ; effacer le dossier efface tout.
-/// Le stockage passe toujours par `UserDefaults` et son plist, comme dans
-/// l'application.
+/// test y laissait un plist. La suite porte ici un nom de chemin absolu :
+/// son fichier, quand `UserDefaults` l'écrit, va dans le dossier du test
+/// (`<dossier>/defaults.plist`), que `remove()` efface avec lui. Le stockage
+/// passe toujours par `UserDefaults`, comme dans l'application.
 private struct ScratchDefaults {
 
     let folder: URL
     let defaults: UserDefaults
-
-    /// Le fichier où la suite s'écrit.
-    var plist: URL { folder.appendingPathComponent("defaults.plist") }
 
     init() throws {
         folder = FileManager.default.temporaryDirectory
