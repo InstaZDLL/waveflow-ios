@@ -11,12 +11,28 @@ import Testing
 /// contrôleur les nourrit, et qu'il n'écoute que la fin de son item.
 ///
 /// En série : la notification est commune à tous les lecteurs, celui de l'app
-/// hôte compris. Les fichiers n'existent pas, et l'item échoue sans jouer :
-/// rien ici n'attend le son, seulement la notification.
+/// hôte compris. Les morceaux pointent dans un dossier que rien ne crée,
+/// unique à chaque test : l'item échoue sans jouer, et rien ici n'attend le
+/// son, seulement la notification. Pas `SongFixture.song`, dont les fichiers
+/// sont dans `/tmp`, que le simulateur partage avec le Mac : un vrai `a.m4a`
+/// posé là jouerait, et la file avancerait toute seule.
 @Suite(.serialized)
 struct PlaybackEndTests {
 
-    private let songs = [SongFixture.song("a.m4a"), SongFixture.song("b.m4a")]
+    /// Un dossier par instance, donc par test, jamais créé.
+    private let nowhere = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PlaybackEndTests-\(UUID().uuidString)", isDirectory: true)
+
+    private var songs: [Song] { [missing("a.m4a"), missing("b.m4a")] }
+
+    /// Un morceau dont le fichier n'existe pas.
+    private func missing(_ id: String) -> Song {
+        Song(
+            id: id, url: nowhere.appendingPathComponent(id), title: id, artist: nil, artistId: "artist:",
+            album: nil, albumId: "album:|", collectionArtist: nil, duration: 1,
+            artworkURL: nil, addedAt: nil,
+        )
+    }
 
     private func makePlayer() -> PlaybackController {
         PlaybackController(history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()))
@@ -66,7 +82,7 @@ struct PlaybackEndTests {
         let player = makePlayer()
         player.play(songs, startIndex: 0)
 
-        try await finish(AVPlayerItem(url: URL(fileURLWithPath: "/tmp/autre.m4a")))
+        try await finish(AVPlayerItem(url: nowhere.appendingPathComponent("autre.m4a")))
 
         #expect(player.currentSong?.id == "a.m4a")
         #expect(!player.reachedEnd)
