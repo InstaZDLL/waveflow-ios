@@ -10,18 +10,19 @@ import Foundation
 ///
 /// Ce qu'il imite :
 ///
-/// - les albums triés par titre et les artistes par nom, sans tenir compte de
-///   la casse, à égalité par identifiant (le `ORDER BY … COLLATE NOCASE, id`
-///   du serveur) ;
+/// - les albums et les morceaux triés par titre, les artistes par nom, à
+///   égalité par identifiant — le `ORDER BY … COLLATE NOCASE, id` du serveur,
+///   listes comme recherche. `NOCASE` ne replie que l'ASCII : « Éz » passe
+///   avant « éa », dont l'octet UTF-8 est plus grand ;
 /// - `offset` négatif, `limit` nul ou au-delà de [CatalogPage.maxSize] :
 ///   `ServerError.validation`, comme le 422 du serveur ;
 /// - un album ou un artiste inconnu : `ServerError.notFound` ;
 /// - la recherche : un offset et une limite pour chaque sorte, et rien pour
 ///   une requête blanche.
 ///
-/// Ce qu'il n'imite pas : la pertinence de l'index plein texte du serveur. La
-/// recherche retient ici ce qui *contient* la requête, sans casse ni accents,
-/// dans l'ordre des listes.
+/// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
+/// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
+/// sans casse ni accents ; l'ordre, lui, est celui du serveur.
 final class InMemoryCatalogSource: CatalogSource {
 
     /// Un appel reçu, pour qu'un test vérifie ce que l'écran a demandé — et
@@ -43,7 +44,7 @@ final class InMemoryCatalogSource: CatalogSource {
 
     private let albumsByTitle: [RemoteAlbum]
     private let artistsByName: [RemoteArtist]
-    private let songs: [RemoteSong]
+    private let songsByTitle: [RemoteSong]
     private let albumDetails: [String: RemoteAlbumDetail]
     private let artistDetails: [String: RemoteArtistDetail]
 
@@ -56,9 +57,9 @@ final class InMemoryCatalogSource: CatalogSource {
     ///   - artists: les détails d'artiste ; la liste des artistes en est
     ///     tirée.
     init(albums: [RemoteAlbumDetail] = [], artists: [RemoteArtistDetail] = []) {
-        albumsByTitle = albums.map(\.album).sorted(by: Self.byFolded(\.title))
-        artistsByName = artists.map(\.artist).sorted(by: Self.byFolded(\.name))
-        songs = albums.flatMap(\.songs)
+        albumsByTitle = albums.map(\.album).sorted(by: Self.byNoCase(\.title))
+        artistsByName = artists.map(\.artist).sorted(by: Self.byNoCase(\.name))
+        songsByTitle = albums.flatMap(\.songs).sorted(by: Self.byNoCase(\.title))
         albumDetails = Dictionary(albums.map { ($0.album.id, $0) }, uniquingKeysWith: { first, _ in first })
         artistDetails = Dictionary(artists.map { ($0.artist.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
@@ -101,7 +102,7 @@ final class InMemoryCatalogSource: CatalogSource {
                 limit: limit,
             ),
             songs: Self.page(
-                songs.filter { Self.matches(needle, $0.title, $0.artist, $0.album) },
+                songsByTitle.filter { Self.matches(needle, $0.title, $0.artist, $0.album) },
                 offset: offset,
                 limit: limit,
             ),
@@ -158,14 +159,21 @@ final class InMemoryCatalogSource: CatalogSource {
         return Array(items[offset..<min(offset + limit, items.count)])
     }
 
-    private static func byFolded<Item: Identifiable>(
+    /// L'ordre de `COLLATE NOCASE, id` : les octets UTF-8, A à Z repliés sur
+    /// a à z et rien d'autre, puis l'identifiant à égalité.
+    private static func byNoCase<Item: Identifiable>(
         _ key: KeyPath<Item, String>,
     ) -> (Item, Item) -> Bool where Item.ID == String {
         { lhs, rhs in
-            let left = lhs[keyPath: key].lowercased()
-            let right = rhs[keyPath: key].lowercased()
-            return left == right ? lhs.id < rhs.id : left < right
+            let left = noCase(lhs[keyPath: key])
+            let right = noCase(rhs[keyPath: key])
+            guard left == right else { return left.lexicographicallyPrecedes(right) }
+            return lhs.id.utf8.lexicographicallyPrecedes(rhs.id.utf8)
         }
+    }
+
+    private static func noCase(_ text: String) -> [UInt8] {
+        text.utf8.map { (0x41...0x5A).contains($0) ? $0 + 0x20 : $0 }
     }
 
     private static func matches(_ needle: String, _ fields: String?...) -> Bool {

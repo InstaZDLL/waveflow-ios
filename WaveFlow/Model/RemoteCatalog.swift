@@ -129,8 +129,9 @@ nonisolated struct RemoteArtistDetail: Hashable, Sendable {
 
 /// Ce qu'une recherche rend, en trois sortes.
 ///
-/// L'ordre de chaque liste est la pertinence de l'index du serveur : rien
-/// n'est reclassé ici.
+/// Le serveur filtre par son index plein texte, mais ne classe pas par
+/// pertinence : chaque liste est triée par titre ou par nom, sans tenir
+/// compte de la casse, puis par identifiant. Rien n'est reclassé ici.
 nonisolated struct RemoteSearchResults: Hashable, Sendable {
 
     let artists: [RemoteArtist]
