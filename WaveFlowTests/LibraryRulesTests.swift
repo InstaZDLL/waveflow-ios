@@ -288,6 +288,17 @@ struct LibraryRulesTests {
         #expect(LibraryGrid.columns(forWidth: 0) == 2)
     }
 
+    /// Aux tailles d'accessibilité, une colonne sur un iPhone, même le plus
+    /// large (393 pt utiles sur un 17 Pro Max) ; deux dès que deux tuiles de
+    /// 300 pt et leur écart tiennent (612 pt), jamais zéro.
+    @Test func laysAlbumsInOneColumnAtAccessibilitySizes() {
+        #expect(LibraryGrid.columns(forWidth: 353, accessibilitySize: true) == 1)
+        #expect(LibraryGrid.columns(forWidth: 393, accessibilitySize: true) == 1)
+        #expect(LibraryGrid.columns(forWidth: 611, accessibilitySize: true) == 1)
+        #expect(LibraryGrid.columns(forWidth: 612, accessibilitySize: true) == 2)
+        #expect(LibraryGrid.columns(forWidth: 0, accessibilitySize: true) == 1)
+    }
+
     // MARK: - Pochettes
 
     /// La vignette d'un titre sans pochette prend la teinte de son album ;
