@@ -1,0 +1,176 @@
+import Foundation
+
+/// Un catalogue distant tenu en mémoire, qui se comporte comme le serveur.
+///
+/// Le double des aperçus, de la galerie Debug et des tests de l'écran
+/// serveur. Il pagine pour de vrai — mêmes tris, mêmes bornes, mêmes refus
+/// que `/api/v2` — parce qu'un faux plus permissif rendrait verts des tests
+/// qui décrivent une application qui n'existe pas : un écran qui oublierait de
+/// demander la page suivante verrait ici tout le catalogue d'un coup.
+///
+/// Ce qu'il imite :
+///
+/// - les albums triés par titre et les artistes par nom, sans tenir compte de
+///   la casse, à égalité par identifiant (le `ORDER BY … COLLATE NOCASE, id`
+///   du serveur) ;
+/// - `offset` négatif, `limit` nul ou au-delà de [CatalogPage.maxSize] :
+///   `ServerError.validation`, comme le 422 du serveur ;
+/// - un album ou un artiste inconnu : `ServerError.notFound` ;
+/// - la recherche : un offset et une limite pour chaque sorte, et rien pour
+///   une requête blanche.
+///
+/// Ce qu'il n'imite pas : la pertinence de l'index plein texte du serveur. La
+/// recherche retient ici ce qui *contient* la requête, sans casse ni accents,
+/// dans l'ordre des listes.
+final class InMemoryCatalogSource: CatalogSource {
+
+    /// Un appel reçu, pour qu'un test vérifie ce que l'écran a demandé — et
+    /// combien de fois.
+    enum Call: Hashable, Sendable {
+        case albums(offset: Int, limit: Int)
+        case artists(offset: Int, limit: Int)
+        case album(id: String)
+        case artist(id: String)
+        case search(query: String, offset: Int, limit: Int)
+    }
+
+    /// Les appels reçus, dans l'ordre, refusés compris.
+    private(set) var calls: [Call] = []
+
+    /// Quand elle est posée, chaque appel la lève au lieu de répondre — après
+    /// avoir été noté. Le moyen de montrer l'état d'erreur d'un écran.
+    var failure: (any Error)?
+
+    private let albumsByTitle: [RemoteAlbum]
+    private let artistsByName: [RemoteArtist]
+    private let songs: [RemoteSong]
+    private let albumDetails: [String: RemoteAlbumDetail]
+    private let artistDetails: [String: RemoteArtistDetail]
+
+    private var isHolding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var callWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// - Parameters:
+    ///   - albums: les détails d'album ; la liste des albums en est tirée.
+    ///   - artists: les détails d'artiste ; la liste des artistes en est
+    ///     tirée.
+    init(albums: [RemoteAlbumDetail] = [], artists: [RemoteArtistDetail] = []) {
+        albumsByTitle = albums.map(\.album).sorted(by: Self.byFolded(\.title))
+        artistsByName = artists.map(\.artist).sorted(by: Self.byFolded(\.name))
+        songs = albums.flatMap(\.songs)
+        albumDetails = Dictionary(albums.map { ($0.album.id, $0) }, uniquingKeysWith: { first, _ in first })
+        artistDetails = Dictionary(artists.map { ($0.artist.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    // MARK: - CatalogSource
+
+    func albums(offset: Int, limit: Int) async throws -> [RemoteAlbum] {
+        try await answer(.albums(offset: offset, limit: limit))
+        return try Self.page(albumsByTitle, offset: offset, limit: limit)
+    }
+
+    func artists(offset: Int, limit: Int) async throws -> [RemoteArtist] {
+        try await answer(.artists(offset: offset, limit: limit))
+        return try Self.page(artistsByName, offset: offset, limit: limit)
+    }
+
+    func album(id: String) async throws -> RemoteAlbumDetail {
+        try await answer(.album(id: id))
+        guard let detail = albumDetails[id] else { throw ServerError.notFound }
+        return detail
+    }
+
+    func artist(id: String) async throws -> RemoteArtistDetail {
+        try await answer(.artist(id: id))
+        guard let detail = artistDetails[id] else { throw ServerError.notFound }
+        return detail
+    }
+
+    func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults {
+        // Comme le client réel : une requête blanche ne part pas, et n'est donc
+        // pas notée.
+        guard let needle = query.nonBlank else { return .empty }
+        try await answer(.search(query: query, offset: offset, limit: limit))
+
+        return try RemoteSearchResults(
+            artists: Self.page(artistsByName.filter { Self.matches(needle, $0.name) }, offset: offset, limit: limit),
+            albums: Self.page(
+                albumsByTitle.filter { Self.matches(needle, $0.title, $0.artist) },
+                offset: offset,
+                limit: limit,
+            ),
+            songs: Self.page(
+                songs.filter { Self.matches(needle, $0.title, $0.artist, $0.album) },
+                offset: offset,
+                limit: limit,
+            ),
+        )
+    }
+
+    // MARK: - Retenue
+
+    /// Retient les réponses jusqu'à [releaseHeld] : ce qu'il faut à un test
+    /// qui veut agir *pendant* un chargement — remettre la liste à zéro, ou
+    /// redemander la page en vol.
+    func hold() { isHolding = true }
+
+    /// Laisse repartir les appels retenus, dans l'ordre où ils sont arrivés.
+    func releaseHeld() {
+        isHolding = false
+        let waiting = held
+        held = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Attend qu'un appel soit arrivé. Rend la main tout de suite s'il y en a
+    /// déjà un.
+    func callReceived() async {
+        guard calls.isEmpty else { return }
+        await withCheckedContinuation { callWaiters.append($0) }
+    }
+
+    // MARK: - Interne
+
+    /// Note l'appel, le retient si besoin, puis lève l'échec posé.
+    ///
+    /// L'échec est lu **après** la retenue : un test peut ainsi poser l'échec
+    /// pendant que l'appel attend, comme un serveur qui tomberait en cours de
+    /// route.
+    private func answer(_ call: Call) async throws {
+        calls.append(call)
+        let waiting = callWaiters
+        callWaiters = []
+        waiting.forEach { $0.resume() }
+
+        if isHolding {
+            await withCheckedContinuation { held.append($0) }
+        }
+        try Task.checkCancellation()
+        if let failure { throw failure }
+    }
+
+    private static func page<Item>(_ items: [Item], offset: Int, limit: Int) throws -> [Item] {
+        guard offset >= 0, limit > 0, limit <= CatalogPage.maxSize else {
+            throw ServerError.validation(message: "The request is invalid")
+        }
+        guard offset < items.count else { return [] }
+        return Array(items[offset..<min(offset + limit, items.count)])
+    }
+
+    private static func byFolded<Item: Identifiable>(
+        _ key: KeyPath<Item, String>,
+    ) -> (Item, Item) -> Bool where Item.ID == String {
+        { lhs, rhs in
+            let left = lhs[keyPath: key].lowercased()
+            let right = rhs[keyPath: key].lowercased()
+            return left == right ? lhs.id < rhs.id : left < right
+        }
+    }
+
+    private static func matches(_ needle: String, _ fields: String?...) -> Bool {
+        fields.contains { field in
+            field?.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+}
