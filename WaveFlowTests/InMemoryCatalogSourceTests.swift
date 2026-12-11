@@ -218,28 +218,25 @@ struct InMemoryCatalogSourceTests {
     /// requête annulée n'attend pas la réponse : sans quoi l'écran quitté
     /// pendant un chargement laisserait le test pendu.
     ///
-    /// L'attente est bornée, puis l'appel relâché quoi qu'il arrive : un
-    /// appel qui ne repartirait pas fait échouer le test au lieu de le figer —
-    /// `.timeLimit` n'y suffit pas, il ne reprend pas une continuation.
+    /// C'est la fin de l'appel qui fait la réussite. Le chien de garde ne
+    /// sert qu'à ne pas figer le test si l'appel ne repartait pas :
+    /// `.timeLimit` n'y suffit pas, il ne reprend pas une continuation. Il
+    /// note alors l'échec et relâche l'appel.
     @Test func letsAHeldCallGoWhenItsTaskIsCancelled() async {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(1))
         source.hold()
-        let finished = Flag()
 
-        let page = Task {
-            defer { finished.isSet = true }
-            return try await source.albums(offset: 0, limit: 50)
-        }
+        let page = Task { try await source.albums(offset: 0, limit: 50) }
         await source.callReceived()
         page.cancel()
-        for _ in 0..<200 where !finished.isSet {
-            try? await Task.sleep(for: .milliseconds(10))
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(30))
+            Issue.record("L'appel annulé est resté retenu.")
+            source.releaseHeld()
         }
-        let wentAlone = finished.isSet
-        source.releaseHeld()
 
-        #expect(wentAlone)
         await #expect(throws: CancellationError.self) { try await page.value }
+        watchdog.cancel()
     }
 
     /// Annulé juste après avoir été relâché : l'appel n'est repris qu'une
@@ -255,9 +252,4 @@ struct InMemoryCatalogSourceTests {
 
         await #expect(throws: CancellationError.self) { try await page.value }
     }
-}
-
-/// Une marque posée par une tâche et lue par le test, sur le main actor.
-private final class Flag {
-    var isSet = false
 }
