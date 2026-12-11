@@ -33,10 +33,13 @@ struct WaveFlowApp: App {
         // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
         _player = State(initialValue: PlaybackController(history: stores.history))
         // Le catalogue lit le serveur avec la session de la connexion : la
-        // même, pour qu'un seul rafraîchissement de jeton soit en vol.
+        // même, pour qu'un seul rafraîchissement de jeton soit en vol. Le
+        // client est sans état et lit la session courante à chaque appel :
+        // c'est le store qui, au changement de compte, écarte les réponses
+        // demandées pour l'ancien.
         let connection = ServerConnection()
         _serverConnection = State(initialValue: connection)
-        _catalogStore = State(initialValue: CatalogStore { _ in Self.makeCatalogSource(connection) })
+        _catalogStore = State(initialValue: CatalogStore { _ in CatalogClient(connection: connection) })
     }
 
     var body: some Scene {
@@ -66,17 +69,6 @@ struct WaveFlowApp: App {
             .environment(dailySuggestionStore)
             .environment(serverConnection)
             .environment(catalogStore)
-    }
-
-    /// La source du catalogue d'un compte : le point de branchement du client
-    /// HTTP du catalogue (`CatalogClient`), qui lira la session de
-    /// [connection] et la rafraîchira au besoin.
-    ///
-    /// POINT DE BRANCHEMENT — tant que `CatalogClient` n'est pas là, une
-    /// source vide : l'écran dit « Ce serveur n'a aucun album ». À remplacer
-    /// par `CatalogClient` à son arrivée, avant toute fusion.
-    private static func makeCatalogSource(_ connection: ServerConnection) -> any CatalogSource {
-        InMemoryCatalogSource()
     }
 
     /// Le stockage local — playlists et historique d'écoute —, ouvert au
