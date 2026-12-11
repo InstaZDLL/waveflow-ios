@@ -28,8 +28,8 @@ final class ServerConnection {
     /// et le retour de la redirection, et jamais au-delà.
     private var pending: (pkce: PKCE, address: ServerAddress)?
 
-    /// Rafraîchissement en vol. Voir [validSession].
-    private var refreshing: Task<ServerSession, Error>?
+    /// Rafraîchissement en vol. Voir [validConnection].
+    private var refreshing: Task<StoredConnection, Error>?
 
     /// Change dès que la connexion cesse d'être celle qu'elle était :
     /// déconnexion, refus définitif, ou connexion à un autre serveur. Un
@@ -165,10 +165,26 @@ final class ServerConnection {
     /// Un seul rafraîchissement en vol : le jeton **tourne**, donc deux appels
     /// concurrents en échangeraient deux et le second invaliderait le premier.
     /// Les appelants qui arrivent pendant celui qui court attendent son
-    /// résultat au lieu d'en lancer un autre.
+    /// résultat au lieu d'en lancer un autre. Voir [validConnection].
     func validSession() async throws -> ServerSession {
+        try await validConnection().session
+    }
+
+    /// Une session utilisable et l'adresse où elle vaut, lues ensemble.
+    ///
+    /// Ce qu'il faut à qui envoie une requête : demander l'adresse à part
+    /// permettrait d'adresser à un serveur le jeton d'un autre, si la
+    /// connexion change entre les deux lectures.
+    ///
+    /// La connexion rafraîchie est installée **par la tâche de
+    /// rafraîchissement elle-même**, avant qu'elle rende la main. Installée
+    /// par l'appelant qui l'a lancée, elle ne l'était qu'à la reprise de
+    /// celui-ci — et celui qui avait rejoint reprend le premier : il trouvait
+    /// une connexion encore périmée à côté de la session neuve. Désormais,
+    /// quiconque voit la tâche finie voit aussi la connexion en place.
+    func validConnection() async throws -> StoredConnection {
         guard let connection else { throw ServerError.unauthorized }
-        guard connection.session.isExpired(at: now()) else { return connection.session }
+        guard connection.session.isExpired(at: now()) else { return connection }
 
         let generation = self.generation
 
@@ -176,13 +192,10 @@ final class ServerConnection {
         // elle, une déconnexion survenue pendant l'attente le laisserait
         // repartir avec des jetons dont plus personne ne veut.
         if let refreshing {
-            let session = try await refreshing.value
-            return try stillCurrent(session, from: generation)
+            return try stillCurrent(await refreshing.value, from: generation)
         }
 
-        let task = Task { [makeClient, connection] in
-            try await makeClient(connection.address).refresh(connection.session)
-        }
+        let task = refresh(connection, from: generation)
         refreshing = task
         // Seulement si c'est encore la nôtre : une déconnexion suivie d'une
         // reconnexion peut en avoir lancé une autre pendant l'attente, et
@@ -190,60 +203,7 @@ final class ServerConnection {
         // — deux rafraîchissements concurrents sur un jeton qui tourne.
         defer { if refreshing == task { refreshing = nil } }
 
-        do {
-            // La connexion a pu changer pendant l'attente — déconnexion, ou
-            // connexion à un autre serveur. Réinstaller la session ici la
-            // ressusciterait dans le premier cas, et dans le second poserait
-            // les jetons d'un serveur sous l'adresse d'un autre.
-            let session = try stillCurrent(await task.value, from: generation)
-
-            let refreshed = StoredConnection(address: connection.address, session: session)
-            self.connection = refreshed
-
-            // L'enregistrement passe après, et son échec ne fait pas échouer
-            // l'appel — contrairement à la connexion initiale. À ce stade
-            // l'ancien jeton de rafraîchissement est déjà consommé : refuser le
-            // nouveau parce que le trousseau n'a pas voulu de lui laisserait
-            // une session morte en mémoire, et le prochain appel se ferait
-            // refuser pour de bon. Au pire la connexion ne survivra pas au
-            // prochain démarrage.
-            try? storage.save(refreshed)
-
-            return session
-        } catch ServerError.unauthorized {
-            // Le jeton de rafraîchissement est mort — révoqué, ou déjà échangé.
-            // Rien ne le ranimera : garder la connexion ferait boucler chaque
-            // appel sur le même refus.
-            //
-            // À condition que le refus porte encore sur la connexion courante :
-            // se déconnecter puis se reconnecter pendant l'attente ferait
-            // autrement effacer la nouvelle session sur un refus adressé à
-            // l'ancienne.
-            if self.generation == generation {
-                self.connection = nil
-                self.generation += 1
-                forgetStoredConnection()
-            }
-            throw ServerError.unauthorized
-        }
-    }
-
-    /// Une session utilisable et l'adresse où elle vaut, lues ensemble.
-    ///
-    /// Ce qu'il faut à qui envoie une requête : demander l'adresse à part
-    /// permettrait d'adresser à un serveur le jeton d'un autre, si la
-    /// connexion change entre les deux lectures. Elles sont donc vérifiées
-    /// l'une contre l'autre, et la différence est une annulation, comme dans
-    /// [validSession] : c'est l'état local qui est passé à autre chose.
-    ///
-    /// Garde non éprouvée : [validSession] rend la main sur le main actor sans
-    /// point d'attente où glisser une reconnexion, et aucun test n'atteint
-    /// donc ce refus. Elle reste pour qu'un futur `await` entre les deux
-    /// lectures ne rouvre pas le défaut sans bruit.
-    func validConnection() async throws -> StoredConnection {
-        let session = try await validSession()
-        guard let connection, connection.session == session else { throw CancellationError() }
-        return connection
+        return try stillCurrent(await task.value, from: generation)
     }
 
     /// Tient pour périmé un jeton d'accès que le serveur vient de refuser.
@@ -275,6 +235,58 @@ final class ServerConnection {
     }
 
     // MARK: - Interne
+
+    /// Échange le jeton de rafraîchissement, puis installe la connexion
+    /// prolongée — ou oublie la connexion si le serveur refuse.
+    ///
+    /// Sur le main actor, comme tout ce type : l'installation se fait dans la
+    /// tâche, avant qu'elle rende sa valeur. Voir [validConnection].
+    private func refresh(
+        _ connection: StoredConnection,
+        from generation: Int,
+    ) -> Task<StoredConnection, Error> {
+        Task { [makeClient] in
+            do {
+                let session = try await makeClient(connection.address).refresh(connection.session)
+
+                // La connexion a pu changer pendant l'attente — déconnexion, ou
+                // connexion à un autre serveur. Réinstaller la session ici la
+                // ressusciterait dans le premier cas, et dans le second poserait
+                // les jetons d'un serveur sous l'adresse d'un autre.
+                guard self.generation == generation else { throw CancellationError() }
+
+                let refreshed = StoredConnection(address: connection.address, session: session)
+                self.connection = refreshed
+
+                // L'enregistrement passe après, et son échec ne fait pas échouer
+                // l'appel — contrairement à la connexion initiale. À ce stade
+                // l'ancien jeton de rafraîchissement est déjà consommé : refuser
+                // le nouveau parce que le trousseau n'a pas voulu de lui
+                // laisserait une session morte en mémoire, et le prochain appel
+                // se ferait refuser pour de bon. Au pire la connexion ne
+                // survivra pas au prochain démarrage.
+                try? self.storage.save(refreshed)
+
+                return refreshed
+            } catch ServerError.unauthorized {
+                // Le jeton de rafraîchissement est mort — révoqué, ou déjà
+                // échangé. Rien ne le ranimera : garder la connexion ferait
+                // boucler chaque appel sur le même refus.
+                //
+                // À condition que le refus porte encore sur la connexion
+                // courante : se déconnecter puis se reconnecter pendant
+                // l'attente ferait autrement effacer la nouvelle session sur un
+                // refus adressé à l'ancienne.
+                if self.generation == generation {
+                    self.connection = nil
+                    self.generation += 1
+                    forgetStoredConnection()
+                }
+                throw ServerError.unauthorized
+            }
+        }
+    }
+
 
     /// Retient une connexion neuve, sur disque puis en mémoire.
     ///
@@ -316,14 +328,14 @@ final class ServerConnection {
         }
     }
 
-    /// Rend la session si la connexion qu'elle prolonge est encore celle de
+    /// Rend la connexion rafraîchie si elle prolonge encore celle de
     /// l'application, et abandonne sinon.
     ///
     /// L'échec est une annulation et non un refus : le serveur n'a rien
     /// refusé, c'est l'état local qui est passé à autre chose.
-    private func stillCurrent(_ session: ServerSession, from generation: Int) throws -> ServerSession {
+    private func stillCurrent(_ connection: StoredConnection, from generation: Int) throws -> StoredConnection {
         guard self.generation == generation else { throw CancellationError() }
-        return session
+        return connection
     }
 
     private static func message(for error: Error) -> String {
