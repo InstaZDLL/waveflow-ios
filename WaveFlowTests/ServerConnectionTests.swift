@@ -393,6 +393,35 @@ struct ServerConnectionTests {
         #expect(try storage.load()?.session.accessToken == "wfa_neuf")
     }
 
+    /// De même pour un rafraîchissement en échec : le 503 de l'ancienne
+    /// connexion n'a pas à s'afficher chez la nouvelle. Sans changement,
+    /// `keepsTheConnectionWhenTheRefreshCannotReachTheServer` garde
+    /// `.unavailable`.
+    @Test func cancelsTheCallersOfARefreshThatFailedAfterTheConnectionChanged() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path == "/api/v2/oauth/token"
+                ? (200, Self.tokens(access: "wfa_neuf", refresh: "wfr_neuf"))
+                : (503, Data())
+        }
+        stub.hold(path: "/api/v2/auth/refresh")
+        let storage = InMemorySessionStorage(stored())
+        let connection = make(storage: storage, stub: stub, now: expiry)
+        connection.restore()
+
+        let refreshing = Task { try await connection.validSession() }
+        await stub.requestReceived()
+
+        let other = try #require(ServerAddress("https://autre.example.com"))
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: other, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+        try #require(connection.connection?.address == other)
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await refreshing.value }
+        #expect(connection.connection?.session.accessToken == "wfa_neuf")
+    }
+
     /// Une déconnexion pendant un rafraîchissement laisse l'application
     /// déconnectée, quels que soient les appelants en attente.
     ///

@@ -240,8 +240,8 @@ final class ServerConnection {
     /// prolongée — ou oublie la connexion si le serveur refuse.
     ///
     /// Si la connexion a changé pendant l'échange, rien n'est installé ni
-    /// oublié, et la tâche lève `CancellationError`, réponse acceptée comme
-    /// refusée.
+    /// oublié, et la tâche lève `CancellationError`, quelle que soit la
+    /// réponse : acceptée, refusée ou en échec.
     ///
     /// Sur le main actor, comme tout ce type : l'installation se fait dans la
     /// tâche, avant qu'elle rende sa valeur. Voir [validConnection].
@@ -290,6 +290,14 @@ final class ServerConnection {
                 self.generation += 1
                 forgetStoredConnection()
                 throw ServerError.unauthorized
+            } catch {
+                // Serveur indisponible, réseau coupé : sans changement de
+                // connexion, l'échec reste tel quel — réessayable, et la
+                // connexion gardée. Après un changement, il porte sur une
+                // connexion quittée, comme le refus ci-dessus, et l'attendre
+                // depuis la nouvelle n'a pas à l'afficher.
+                guard self.generation == generation else { throw CancellationError() }
+                throw error
             }
         }
     }
