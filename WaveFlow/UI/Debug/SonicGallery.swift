@@ -11,8 +11,9 @@ import SwiftUI
 ///
 /// La page (`palette`, `type`, `controls`, `rows`, `tiles`, `images`, `form`) tient sur un
 /// écran d'iPhone, pour qu'une capture la montre entière ; sans page, tout
-/// défile. Les pages du lecteur (`player`, `bare`, `queue`, `mini`, voir
-/// [Page]) prennent l'écran entier et ne s'ouvrent qu'une à une. La page `controls` n'est pas figée pour autant : sa position
+/// défile. Les pages du lecteur (`player`, `bare`, `queue`, `mini`) et de
+/// l'accueil (`home`, `homestart`), voir [Page], prennent l'écran entier et
+/// ne s'ouvrent qu'une à une. La page `controls` n'est pas figée pour autant : sa position
 /// avance comme celle du lecteur, et deux captures n'y montrent pas le même
 /// instant. Apparence, taille de texte et « Réduire les animations » se
 /// règlent sur le simulateur (`simctl ui`), comme un utilisateur le ferait :
@@ -28,9 +29,13 @@ struct SonicGallery: View {
         /// `mini` montre le mini-lecteur dans une vraie barre d'onglets. Ajouter
         /// `paused` après la page met la lecture en pause.
         case player, bare, queue, mini
+        /// L'accueil, seul et en plein écran, sur une bibliothèque fixe :
+        /// `home` avec une reprise, la suggestion du jour et les deux
+        /// carrousels ; `homestart` sans historique, sur *Au hasard*.
+        case home, homestart
 
         /// Les pages qui prennent l'écran entier, hors de la colonne.
-        var isFullScreen: Bool { [.form, .player, .bare, .queue, .mini].contains(self) }
+        var isFullScreen: Bool { [.form, .player, .bare, .queue, .mini, .home, .homestart].contains(self) }
     }
 
     /// La page demandée par l'argument qui suit `-SonicGallery`, ou toutes.
@@ -55,6 +60,8 @@ struct SonicGallery: View {
         if pages == [.form] {
             // Un `Form` défile lui-même : pas dans la colonne des autres pages.
             FormSection().sonicTheme()
+        } else if let page = pages.first, pages.count == 1, page == .home || page == .homestart {
+            HomeGalleryPage(withHistory: page == .home).sonicTheme()
         } else if let page = pages.first, pages.count == 1, page.isFullScreen {
             PlayerPage(page: page, paused: ProcessInfo.processInfo.arguments.contains("paused"))
                 .sonicTheme()
@@ -74,7 +81,7 @@ struct SonicGallery: View {
                     case .rows: RowsSection()
                     case .tiles: TilesSection()
                     case .images: ImagesSection()
-                    case .form, .player, .bare, .queue, .mini: EmptyView()
+                    case .form, .player, .bare, .queue, .mini, .home, .homestart: EmptyView()
                     }
                 }
             }
@@ -503,6 +510,81 @@ private struct PlayerPage: View {
                 addedAt: nil,
             )
         }
+    }
+}
+
+// MARK: - Accueil
+
+/// L'accueil sur une bibliothèque fixe, composé par les vraies règles
+/// (`HomeContent.compose`) : sept albums datés, un historique et la
+/// suggestion du jour qu'en tire `DailySuggestion`. Rien n'est lu ni écrit
+/// sur l'appareil, et aucun geste ne joue : les actions ne font rien.
+private struct HomeGalleryPage: View {
+
+    /// Composée une fois, à la construction : la page n'a rien à attendre.
+    @State private var content: HomeContent
+
+    init(withHistory: Bool) {
+        _content = State(initialValue: Self.content(withHistory: withHistory))
+    }
+
+    var body: some View {
+        NavigationStack {
+            HomePage(content: content, actions: HomeActions())
+        }
+    }
+
+    private static func content(withHistory: Bool) -> HomeContent {
+        let library = library()
+        // La première écoute est la reprise ; les suivantes remplissent
+        // « Écoutés récemment ».
+        let history = withHistory
+            ? ["01", "05", "07", "03"].map { "\($0).m4a" }.enumerated().map { index, id in
+                PlayHistoryEntry(songID: id, lastPlayedAt: Date(timeIntervalSinceNow: -Double(index + 1) * 3600), playCount: 2)
+            }
+            : []
+        let drawn = DailySuggestion.draw(DailyDraw(day: 0), library: library, history: history, now: Date())
+        return HomeContent.compose(
+            library: library,
+            history: history,
+            historyIsLoading: false,
+            nowPlaying: nil,
+            band: drawn.suggestion.map { SuggestionBand($0, day: 0, presses: 0, timeZone: .current) },
+            playlists: .list(count: 3),
+        )
+    }
+
+    private static func library() -> Library {
+        let covers = [0.78, 0.56, 0.05, 0.32, 0.92].map { SampleCover.write(.player(hue: $0)) }
+        let rows: [(String, String, String, URL?)] = [
+            ("Blissful Dreams", "Tom Doolie", "Nocturnes", covers[0]),
+            ("Rent a Van", "Tom Doolie", "Nocturnes", covers[0]),
+            ("Into You", "Mara", "Bleu profond", covers[1]),
+            ("Wonderful Day", "Mara", "Bleu profond", covers[1]),
+            ("Une très longue chanson dont le titre ne tient pas sur deux lignes à l'écran",
+             "Les Voisins du Dessus", "Albums aux titres interminables", covers[2]),
+            ("Sans pochette", "Inconnu au bataillon", "Démos", nil),
+            ("Feu de camp", "Lenny Loops", "Été indien", covers[3]),
+            ("Marée basse", "Lenny Loops", "Été indien", covers[3]),
+            ("Nocturne", "96 Zeus", "Lune rousse", covers[4]),
+        ]
+        let songs = rows.enumerated().map { index, row in
+            Song(
+                id: String(format: "%02d.m4a", index + 1),
+                url: URL.documentsDirectory.appending(path: String(format: "%02d.m4a", index + 1)),
+                title: row.0,
+                artist: row.1,
+                artistId: "artist:\(row.1)",
+                album: row.2,
+                albumId: "album:\(row.2)",
+                collectionArtist: row.1,
+                duration: 200,
+                artworkURL: row.3,
+                // Un album de plus chaque jour, le dernier arrivé hier.
+                addedAt: Date(timeIntervalSinceNow: -Double(rows.count - index) * 86_400),
+            )
+        }
+        return Library(isLoading: false, songs: songs)
     }
 }
 

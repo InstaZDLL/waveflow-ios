@@ -46,8 +46,15 @@ struct RootView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(PlaybackController.self) private var player
     @Environment(PlaylistStore.self) private var playlistStore
+    @Environment(PlayHistoryStore.self) private var playHistoryStore
+    @Environment(DailySuggestionStore.self) private var suggestions
+    @Environment(\.scenePhase) private var scenePhase
 
-    @State private var selectedTab = RootTab.library
+    /// Le thème choisi dans les réglages, posé sur toute la fenêtre.
+    @AppStorage(ThemeChoice.storageKey) private var theme = ThemeChoice.system
+
+    /// L'accueil au lancement, comme sur Android.
+    @State private var selectedTab = RootTab.home
 
     /// La source affichée. Ancrée ici : les deux catalogues ne se mêlent pas,
     /// et changer de source change tout l'écran, pas une liste.
@@ -57,6 +64,7 @@ struct RootView: View {
     // l'accessoire au premier morceau lancé change l'identité du `TabView` et
     // jetterait l'état des vues filles — on se retrouverait ramené à la
     // bibliothèque en appuyant sur « Lire » depuis un album.
+    @State private var homePath = NavigationPath()
     @State private var libraryPath = NavigationPath()
     @State private var searchPath = NavigationPath()
 
@@ -70,10 +78,9 @@ struct RootView: View {
     @State private var importing = false
     @State private var importReport: String?
 
-    /// Les onglets, comme Android : la bibliothèque, à pastilles, et la
-    /// recherche. L'accueil viendra en tête — un cas de plus ici, et son `Tab`
-    /// en premier dans [tabs].
-    private enum RootTab { case library, search }
+    /// Les onglets, comme Android : l'accueil, la bibliothèque, à pastilles,
+    /// et la recherche.
+    private enum RootTab { case home, library, search }
 
     var body: some View {
         Group {
@@ -100,6 +107,11 @@ struct RootView: View {
             }
         }
         .environment(\.musicSource, $source)
+        // Le choix vaut pour la fenêtre entière — le lecteur plein écran et
+        // les sheets compris. Posé dès l'apparition, `initial` : chaque
+        // fenêtre a sa `RootView`, une seconde fenêtre (iPad) le reçoit donc
+        // en naissant.
+        .onChange(of: theme, initial: true) { _, theme in theme.applyToWindows() }
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.requestImport, ImportAction { importing = true })
         .fullScreenCover(isPresented: $showPlayer) {
@@ -150,17 +162,56 @@ struct RootView: View {
         }
         #if DEBUG
         .screenLaunch(
-            tab: { if $0 { selectedTab = .search } },
+            tab: { kind in
+                switch kind {
+                case "search": selectedTab = .search
+                case "settings": homePath.append(HomeRoute.settings)
+                case "player":
+                    // Rien tant que la bibliothèque n'a pas de titre : le
+                    // modificateur rappelle à chaque lecture achevée.
+                    guard player.currentSong == nil, let first = store.library.songs.first else { return }
+                    player.play(first, in: store.library.songs)
+                    showPlayer = true
+                case "import": importing = true
+                default: selectedTab = .library
+                }
+            },
             category: $libraryCategory,
             path: $libraryPath,
         )
         #endif
-        // Les deux observations démarrent ici, une fois : les écrans lisent les
+        // Les observations démarrent ici, une fois : les écrans lisent les
         // stores, ils n'ouvrent jamais leur propre flux.
         .task {
             store.load()
             playlistStore.load()
+            playHistoryStore.load()
         }
+        // Une application laissée en arrière-plan la veille revient sur un
+        // autre jour : le système ne poste pas toujours le changement de jour
+        // à une application suspendue. La relance vit ici et non dans
+        // l'accueil : revenue sur un autre onglet, l'application montrerait
+        // sinon la suggestion de la veille en rouvrant l'accueil.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { suggestions.refresh() }
+        }
+        // Le tirage se refait quand la bibliothèque ou l'historique changent —
+        // une écoute notée peut changer ce qui se suggère (S9). Ici et non dans
+        // l'accueil, hors du basculement de source : en mode serveur, l'accueil
+        // quitte l'écran, et le store garderait sinon la bibliothèque d'avant ;
+        // la relance de minuit ou du premier plan y épinglerait le tirage du
+        // lendemain.
+        .onChange(of: suggestionInputs, initial: true) { _, inputs in
+            suggestions.update(library: store.library, history: inputs.history)
+        }
+    }
+
+    private var suggestionInputs: SuggestionInputs {
+        SuggestionInputs(
+            library: store.library,
+            history: playHistoryStore.entries,
+            historyIsLoading: playHistoryStore.isLoading,
+        )
     }
 
     /// Les onglets, extraits pour être posés à l'identique dans les deux
@@ -169,6 +220,11 @@ struct RootView: View {
     /// réinitialiserait sinon au premier morceau lancé.
     private var tabs: some View {
         TabView(selection: $selectedTab) {
+            Tab("Accueil", systemImage: "house", value: RootTab.home) {
+                HomeScreen(path: $homePath, openCategory: openLibrary) {
+                    showPlayer = true
+                }
+            }
             Tab("Bibliothèque", systemImage: "square.stack", value: RootTab.library) {
                 LibraryScreen(path: $libraryPath, category: $libraryCategory, sortChoices: $librarySorts)
             }
@@ -179,6 +235,15 @@ struct RootView: View {
                 SearchScreen(path: $searchPath)
             }
         }
+    }
+
+    /// Ouvre la bibliothèque sur [category], depuis une étagère de l'accueil ou
+    /// *Tout voir*. La pile revient à sa racine : on vient voir la catégorie,
+    /// pas l'album qu'on y avait laissé ouvert.
+    private func openLibrary(on category: LibraryCategory) {
+        libraryCategory = category
+        libraryPath = NavigationPath()
+        selectedTab = .library
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {

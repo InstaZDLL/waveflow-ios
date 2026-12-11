@@ -20,8 +20,10 @@ Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `Pla
 `InMemoryPlayHistoryRepository`, `PlayHistoryStore`), la suggestion du jour (`DailyDrawStorage`,
 `DailySuggestionStore`), `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`),
 la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), les libellés de la file
-(`UI/Player/QueueText.swift`) et les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
-`UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+(`UI/Player/QueueText.swift`), les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
+`UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête) et celles de l'accueil
+(`UI/Home/HomeRules.swift` : salutation, blocs montrés, étagères ; `UI/Settings/ThemeChoice.swift`),
+se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -44,7 +46,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
   WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
   WaveFlow/UI/Player/QueueText.swift \
-  WaveFlow/UI/Library/LibraryRules.swift WaveFlow/UI/Browse/CollectionRules.swift
+  WaveFlow/UI/Library/LibraryRules.swift WaveFlow/UI/Browse/CollectionRules.swift \
+  WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -192,8 +195,10 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   écrans : poser `tabViewBottomAccessory` au premier morceau lancé change l'identité du `TabView` et
   jetterait l'état des vues filles. Même raison pour la sélection d'onglet ancrée dans `@State`, et
   pour la pastille ouverte de la bibliothèque et ses tris (`LibraryCategory`, `LibrarySortChoices`).
-- *Navigation* — deux onglets, comme Android : Bibliothèque (pastilles Albums · Artistes · Titres ·
-  Playlists) et Recherche (`Tab(role: .search)`) ; l'accueil viendra en tête. Les pages d'album,
+- *Navigation* — trois onglets, comme Android : Accueil, choisi au lancement, Bibliothèque
+  (pastilles Albums · Artistes · Titres · Playlists) et Recherche (`Tab(role: .search)`). Les
+  étagères de l'accueil ouvrent la pastille correspondante de la bibliothèque ; les réglages
+  (thème, serveur, version) sont une page de la pile de l'accueil. Les pages d'album,
   d'artiste et de playlist s'ouvrent par `BrowseRoute` dans une `BrowseStack`, qui pose `openRoute`
   dans l'environnement : un menu de ligne (« Voir l'album ») ouvre une page sans recevoir la pile.
 
@@ -272,7 +277,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-cinq suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-sept suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
@@ -288,7 +293,10 @@ et celles des données de l'accueil : `RecentlyAddedTests`, `ListeningTallyTests
 écoute, et les sauts que le lecteur signale), `ResumeTests` (« Reprendre » et « Écoutés récemment »),
 `InMemoryPlayHistoryRepositoryTests` (le contrat du dépôt d'historique), `PlayHistoryStoreTests`,
 `DailyDrawTests` (les vecteurs du bureau et l'épinglage), `DailySuggestionTests` (les trois
-sortes), `SuggestionLabelsTests` et `DailySuggestionStoreTests`. `SongFixture` est leur fabrique
+sortes), `SuggestionLabelsTests` et `DailySuggestionStoreTests` (dont le passage de minuit),
+puis l'écran lui-même : `HomeRulesTests` (salutation et son prochain changement, blocs montrés
+selon les données, priorité « En écoute » · « Reprendre » · départ, étagères) et
+`ThemeChoiceTests` (les valeurs persistées du thème). `SongFixture` est leur fabrique
 commune de morceaux.
 
 Onze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
