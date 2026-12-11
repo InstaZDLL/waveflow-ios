@@ -457,8 +457,8 @@ mesuré des performances.
 
 ### Par écran
 
-Sauf mention, chaque écran a été vu en clair et en sombre, de
-`extra-small` à `accessibility-extra-extra-extra-large`, sans défaut.
+Sauf mention, chaque écran a été vu en clair et en sombre, aux tailles de
+texte listées sous *Par condition*, sans défaut.
 
 | Écran | Vu | Corrigé | Reste |
 | --- | --- | --- | --- |
@@ -480,8 +480,11 @@ Sauf mention, chaque écran a été vu en clair et en sombre, de
 
 - **Clair et sombre** : tous les écrans ci-dessus.
 - **Dynamic Type** : `extra-small`, `large`, `accessibility-medium`,
-  `accessibility-large` et `accessibility-extra-extra-extra-large`. Les trois
-  défauts corrigés n'apparaissaient qu'aux tailles d'accessibilité.
+  `accessibility-large` et `accessibility-extra-extra-extra-large` ; et
+  `extra-extra-extra-large` pour l'accueil seulement, la taille où la
+  pochette des cartes passe de 96 à 64 pt — « Reprendre » et la suggestion
+  y restent en ligne, sans mot coupé. Les autres tailles n'ont pas été vues.
+  Les défauts corrigés n'apparaissaient qu'aux tailles d'accessibilité.
 - **Texte en gras** : accueil, titres, album, lecteur — DM Sans et Playfair
   prennent la graisse ajoutée (§ 3).
 - **Réduire les animations** : le sillage du lecteur reste droit, et ondule
