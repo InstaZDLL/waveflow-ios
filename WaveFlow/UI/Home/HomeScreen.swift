@@ -399,17 +399,29 @@ private struct CardText: View {
 /// au bout de la file ([HomeListening]) —, et sa progression au pied de la
 /// carte. Toute la carte ouvre le lecteur :
 /// le mini-lecteur, juste en dessous, porte déjà lecture et pause.
+///
+/// Aux tailles d'accessibilité, le texte passe sous la pochette et le chevron
+/// dans le coin, comme sur la carte « Reprendre » : entre la pochette et le
+/// chevron, le surtitre se serait coupé au milieu d'un mot.
 private struct NowPlayingCard: View {
 
     let song: Song
     let open: () -> Void
 
     @Environment(PlaybackController.self) private var player
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
+        let chevron = Image(systemName: "chevron.right")
+            .foregroundStyle(Color.sonicInk3)
+            .accessibilityHidden(true)
         Button(action: open) {
             VStack(spacing: 0) {
-                HStack(spacing: 16) {
+                layout {
                     CardCover(url: song.artworkURL, seed: song.artworkSeed)
                     CardText(
                         kicker: HomeListening.of(
@@ -421,9 +433,10 @@ private struct NowPlayingCard: View {
                         title: song.title,
                         subtitle: [song.displayArtist, song.album?.nonBlank].compactMap { $0 }.joined(separator: " · "),
                     )
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(Color.sonicInk3)
-                        .accessibilityHidden(true)
+                    if !stacked { chevron }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if stacked { chevron }
                 }
                 .padding(12)
                 CompactSillage(progress: player.progress)
