@@ -1,0 +1,415 @@
+import Foundation
+import Testing
+@testable import WaveFlow
+
+/// Le store du catalogue distant : les pages demandées, le changement de
+/// compte, la recherche et les détails, sur le faux qui pagine comme le
+/// serveur.
+@MainActor
+struct CatalogStoreTests {
+
+    private typealias Fixture = RemoteCatalogFixture
+
+    private let first = CatalogAccount(server: URL(string: "https://music.exemple.com")!, username: "nayeon")
+    private let second = CatalogAccount(server: URL(string: "https://autre.exemple.com")!, username: "mara")
+
+    /// Un store dont chaque compte a sa propre source, fabriquée à la
+    /// demande : un test voit ainsi ce que le store demande à chacune.
+    private final class Sources {
+        var byAccount: [CatalogAccount: InMemoryCatalogSource] = [:]
+        var made: [CatalogAccount] = []
+
+        func source(for account: CatalogAccount) -> InMemoryCatalogSource {
+            made.append(account)
+            return byAccount[account] ?? InMemoryCatalogSource()
+        }
+    }
+
+    private func store(_ sources: Sources, searchDelay: Duration = .zero) -> CatalogStore {
+        CatalogStore(searchDelay: searchDelay, makeSource: sources.source(for:))
+    }
+
+    private func settle(_ store: CatalogStore) async {
+        await store.albumsTask?.value
+        await store.artistsTask?.value
+        await store.searchTask?.value
+        for task in store.detailTasks.values { await task.value }
+    }
+
+    // MARK: - Compte
+
+    @Test func asksNothingWithoutAccount() {
+        let sources = Sources()
+        let store = store(sources)
+
+        store.loadMoreAlbums()
+        store.openAlbum("a")
+
+        #expect(sources.made.isEmpty)
+        #expect(store.albumDetails.isEmpty)
+    }
+
+    @Test func readsTheFirstPagesOnceThereIsAnAccount() async {
+        let source = InMemoryCatalogSource(
+            albums: Fixture.numberedAlbums(3),
+            artists: [Fixture.detail(Fixture.artist("mara"))],
+        )
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+
+        store.update(account: first)
+        await settle(store)
+
+        #expect(source.calls == [.albums(offset: 0, limit: 50), .artists(offset: 0, limit: 50)])
+        #expect(store.albums.items.map(\.id) == ["album-000", "album-001", "album-002"])
+        #expect(store.artists.items.map(\.id) == ["mara"])
+    }
+
+    /// Un jeton rafraîchi ne change pas de compte : rien ne se relit.
+    @Test func sameAccountReloadsNothing() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+
+        store.update(account: first)
+        await settle(store)
+        store.update(account: first)
+        await settle(store)
+
+        #expect(sources.made == [first])
+        #expect(source.calls.count == 2)
+    }
+
+    /// Un autre compte vide tout et repart de la première page, chez lui.
+    @Test func anotherAccountStartsOver() async {
+        let sources = Sources()
+        sources.byAccount[first] = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let other = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("ailleurs"))])
+        sources.byAccount[second] = other
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+        store.openAlbum("album-000")
+        await settle(store)
+
+        store.update(account: second)
+        #expect(store.albums.items.isEmpty)
+        #expect(store.albumDetails.isEmpty)
+        await settle(store)
+
+        #expect(other.calls.prefix(2) == [.albums(offset: 0, limit: 50), .artists(offset: 0, limit: 50)])
+        #expect(store.albums.items.map(\.id) == ["ailleurs"])
+    }
+
+    /// La page de l'ancien compte, arrivée après le changement, ne se mêle
+    /// pas à la liste du nouveau.
+    @Test func dropsAPageOfThePreviousAccount() async {
+        let sources = Sources()
+        let old = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        old.hold()
+        sources.byAccount[first] = old
+        sources.byAccount[second] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("ailleurs"))])
+        let store = store(sources)
+        store.update(account: first)
+        let stale = store.albumsTask
+        await old.callReceived()
+
+        store.update(account: second)
+        await settle(store)
+        old.releaseHeld()
+        await stale?.value
+
+        #expect(store.albums.items.map(\.id) == ["ailleurs"])
+    }
+
+    @Test func forgetsEverythingWithoutSession() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("album")
+        await settle(store)
+        store.openAlbum("album-000")
+        await settle(store)
+        let callsBefore = source.calls.count
+
+        store.update(account: nil)
+        await settle(store)
+
+        #expect(store.account == nil)
+        #expect(store.albums.items.isEmpty)
+        #expect(store.albumDetails.isEmpty)
+        #expect(store.search.results.isEmpty)
+        #expect(source.calls.count == callsBefore)
+    }
+
+    // MARK: - Pages
+
+    @Test func readsThePagesInTurnUntilAShortOne() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(120))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+
+        store.loadMoreAlbums()
+        await settle(store)
+        store.loadMoreAlbums()
+        await settle(store)
+        store.loadMoreAlbums()
+        await settle(store)
+
+        let albumCalls = source.calls.filter { if case .albums = $0 { true } else { false } }
+        #expect(albumCalls == [
+            .albums(offset: 0, limit: 50),
+            .albums(offset: 50, limit: 50),
+            .albums(offset: 100, limit: 50),
+        ])
+        #expect(store.albums.items.count == 120)
+        #expect(store.albums.endReached)
+    }
+
+    /// Le défilement redemande sans attendre : une page à la fois.
+    @Test func asksForOnePageAtATime() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(120))
+        source.hold()
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+
+        store.loadMoreAlbums()
+        store.loadMoreAlbums()
+        source.releaseHeld()
+        await settle(store)
+
+        #expect(source.calls.filter { if case .albums = $0 { true } else { false } }.count == 1)
+    }
+
+    /// « Réessayer » redemande la page qui a échoué, au même offset, sans rien
+    /// perdre de ce qui est lu.
+    @Test func retriesTheFailedPage() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(60))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+        source.failure = ServerError.unavailable
+
+        store.loadMoreAlbums()
+        await settle(store)
+        #expect(store.albums.footer == .failed("Le serveur n'a pas pu répondre."))
+        source.failure = nil
+        store.loadMoreAlbums()
+        await settle(store)
+
+        #expect(source.calls.suffix(2) == [.albums(offset: 50, limit: 50), .albums(offset: 50, limit: 50)])
+        #expect(store.albums.items.count == 60)
+        #expect(store.albums.footer == .none)
+    }
+
+    // MARK: - Recherche
+
+    /// Taper vite ne lance qu'une requête : la dernière.
+    @Test func searchesOnlyOnceTheTypingPauses() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources, searchDelay: .milliseconds(20))
+        store.update(account: first)
+        await settle(store)
+
+        store.setSearchQuery("a")
+        store.setSearchQuery("al")
+        store.setSearchQuery("album-001")
+        #expect(store.search.body == .searching)
+        await settle(store)
+
+        #expect(source.calls.filter { if case .search = $0 { true } else { false } }
+            == [.search(query: "album-001", offset: 0, limit: 50)])
+        #expect(store.search.results.albums.map(\.id) == ["album-001"])
+        #expect(store.search.isSearching == false)
+    }
+
+    /// Une espace de plus envoie la même requête : rien ne repart.
+    @Test func ignoresASpaceMore() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("album")
+        await settle(store)
+
+        store.setSearchQuery("album ")
+        await settle(store)
+
+        #expect(source.calls.filter { if case .search = $0 { true } else { false } }.count == 1)
+        #expect(store.search.query == "album ")
+    }
+
+    /// Effacer le champ vide l'écran tout de suite, sans appel.
+    @Test func clearsAtOnceWhenTheFieldEmpties() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("album")
+        await settle(store)
+
+        store.setSearchQuery("")
+
+        #expect(store.search.results.isEmpty)
+        #expect(store.search.isSearching == false)
+        #expect(store.search.isActive == false)
+    }
+
+    @Test func saysASearchFailed() async {
+        let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+        source.failure = ServerError.unauthorized
+
+        store.setSearchQuery("album")
+        await settle(store)
+
+        #expect(store.search.body == .failed("Session expirée. Reconnecte-toi."))
+    }
+
+    /// Une réponse lente à « a » arrivée après la frappe de « ab » n'écrase
+    /// pas ses résultats — même d'une source qui ne s'arrête pas quand on
+    /// l'annule.
+    @Test func dropsTheAnswerToAnOlderQuery() async {
+        let source = StubbornSearchSource()
+        let store = CatalogStore(searchDelay: .zero) { _ in source }
+        store.update(account: first)
+        store.setSearchQuery("a")
+        let older = store.searchTask
+        await source.received("a")
+
+        store.setSearchQuery("ab")
+        await source.received("ab")
+        source.answer("ab")
+        await store.searchTask?.value
+        source.answer("a")
+        await older?.value
+
+        #expect(store.search.results.albums.map(\.title) == ["ab"])
+    }
+
+    /// Sous un autre compte, la requête du champ repart chez lui.
+    @Test func searchesAgainUnderAnotherAccount() async {
+        let sources = Sources()
+        sources.byAccount[first] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho ici"))])
+        let other = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho là-bas"))])
+        sources.byAccount[second] = other
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("écho")
+        await settle(store)
+
+        store.update(account: second)
+        await settle(store)
+
+        #expect(store.search.query == "écho")
+        #expect(other.calls.contains(.search(query: "écho", offset: 0, limit: 50)))
+        #expect(store.search.results.albums.map(\.title) == ["écho là-bas"])
+    }
+
+    // MARK: - Détails
+
+    @Test func readsADetailOnce() async {
+        let detail = Fixture.detail(Fixture.album("a"), songs: 2)
+        let source = InMemoryCatalogSource(albums: [detail])
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+
+        store.openAlbum("a")
+        #expect(store.albumDetails["a"] == .loading)
+        store.openAlbum("a")
+        await settle(store)
+        store.openAlbum("a")
+
+        #expect(store.albumDetails["a"]?.value == detail)
+        #expect(source.calls.filter { $0 == .album(id: "a") }.count == 1)
+    }
+
+    /// Un échec se redemande : c'est « Réessayer ».
+    @Test func readsAFailedDetailAgain() async {
+        let artist = Fixture.detail(Fixture.artist("mara"))
+        let source = InMemoryCatalogSource(artists: [artist])
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+        source.failure = URLError(.timedOut)
+
+        store.openArtist("mara")
+        await settle(store)
+        #expect(store.artistDetails["mara"]?.failure == "Serveur injoignable.")
+        source.failure = nil
+        store.openArtist("mara")
+        await settle(store)
+
+        #expect(store.artistDetails["mara"]?.value == artist)
+    }
+
+    @Test func saysAMissingAlbumIsMissing() async {
+        let sources = Sources()
+        sources.byAccount[first] = InMemoryCatalogSource()
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+
+        store.openAlbum("absent")
+        await settle(store)
+
+        #expect(remotePage(store.albumDetails["absent"], account: store.account, origin: first.server)
+            == .failed("Le serveur n'a pas pu répondre.", canRetry: true))
+    }
+}
+
+/// Une source dont la recherche ne répond que quand le test le dit, et qui
+/// ignore l'annulation — comme une réponse déjà en route quand la frappe
+/// suivante arrive. Le reste du catalogue est vide.
+@MainActor
+private final class StubbornSearchSource: CatalogSource {
+
+    private var pending: [String: CheckedContinuation<Void, Never>] = [:]
+    private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
+
+    func received(_ query: String) async {
+        guard pending[query] == nil else { return }
+        await withCheckedContinuation { waiters[query] = $0 }
+    }
+
+    func answer(_ query: String) {
+        pending.removeValue(forKey: query)?.resume()
+    }
+
+    func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults {
+        await withCheckedContinuation { continuation in
+            pending[query] = continuation
+            waiters.removeValue(forKey: query)?.resume()
+        }
+        return RemoteSearchResults(artists: [], albums: [RemoteCatalogFixture.album(query)], songs: [])
+    }
+
+    func albums(offset: Int, limit: Int) async throws -> [RemoteAlbum] { [] }
+    func artists(offset: Int, limit: Int) async throws -> [RemoteArtist] { [] }
+    func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
+    func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
+}
