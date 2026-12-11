@@ -274,22 +274,27 @@ struct CatalogStoreTests {
     // MARK: - Recherche
 
     /// Taper vite ne lance qu'une requête : la dernière.
+    /// Chaque frappe laisse la recherche d'avant entrer dans son attente :
+    /// tapées dans le même tour, les trois seraient annulées avant même de
+    /// démarrer, et le test passerait sans délai.
     @Test func searchesOnlyOnceTheTypingPauses() async {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
         let sources = Sources()
         sources.byAccount[first] = source
-        let store = store(sources, searchDelay: .milliseconds(20))
+        let store = store(sources, searchDelay: .milliseconds(200))
         store.update(account: first)
         await settle(store)
+        let searches = { source.calls.filter { if case .search = $0 { true } else { false } } }
 
-        store.setSearchQuery("a")
-        store.setSearchQuery("al")
-        store.setSearchQuery("album-001")
+        for query in ["a", "al", "album-001"] {
+            store.setSearchQuery(query)
+            for _ in 0..<5 { await Task.yield() }
+        }
+        #expect(searches().isEmpty)
         #expect(store.search.body == .searching)
         await settle(store)
 
-        #expect(source.calls.filter { if case .search = $0 { true } else { false } }
-            == [.search(query: "album-001", offset: 0, limit: 50)])
+        #expect(searches() == [.search(query: "album-001", offset: 0, limit: 50)])
         #expect(store.search.results.albums.map(\.id) == ["album-001"])
         #expect(store.search.isSearching == false)
     }
@@ -425,7 +430,9 @@ struct CatalogStoreTests {
         #expect(store.artistDetails["mara"]?.value == artist)
     }
 
-    @Test func saysAMissingAlbumIsMissing() async {
+    /// Un album absent du serveur (404) se dit comme tout refus du serveur,
+    /// avec « Réessayer » — comme Android, qui ne distingue pas le 404.
+    @Test func reportsAMissingAlbumAsAnUnansweredRequest() async {
         let sources = Sources()
         sources.byAccount[first] = InMemoryCatalogSource()
         let store = store(sources)
