@@ -137,10 +137,16 @@ struct CatalogClientTests {
         let client = make(stub)
         var paging = CatalogPaging<RemoteAlbum>(pageSize: 2)
 
-        while let request = paging.nextPage() {
+        // Exactement deux pages, pas une boucle : un offset qui resterait
+        // bloqué ferait tourner celle-ci sans fin au lieu d'échouer.
+        for _ in 0..<2 {
+            let next = paging.nextPage()
+            let request = try #require(next)
             paging.receive(try await client.albums(offset: request.offset, limit: request.limit), for: request)
         }
 
+        let after = paging.nextPage()
+        #expect(after == nil)
         #expect(paging.items.count == 3)
         #expect(paging.endReached)
         #expect(stub.served.compactMap { Self.queryItems($0.url)["offset"] } == ["0", "2"])
