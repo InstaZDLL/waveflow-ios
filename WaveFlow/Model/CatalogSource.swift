@@ -11,11 +11,13 @@ import Foundation
 /// par lui ; il ne dit pas combien il en reste. Une page plus courte que
 /// `limit` est le seul signal de fin — c'est la règle de [CatalogPaging].
 ///
-/// Les erreurs sont des `ServerError`, lues selon le contrat : un album ou un
-/// artiste absent **ou** inaccessible lève `.notFound`, une session refusée
-/// pour de bon `.unauthorized`, une page hors bornes (`limit` au-delà de
-/// [CatalogPage.maxSize]) `.validation`. Une tâche annulée lève
-/// `CancellationError`, à ne pas montrer comme un échec.
+/// Les refus du serveur sont des `ServerError`, lus selon le contrat : un
+/// album ou un artiste absent **ou** inaccessible lève `.notFound`, une
+/// session refusée pour de bon `.unauthorized`, une page hors bornes (`limit`
+/// au-delà de [CatalogPage.maxSize]) `.validation`. Le client réel laisse
+/// passer le reste tel quel : une panne de réseau en `URLError`, une réponse
+/// illisible en `DecodingError`. Une tâche annulée lève `CancellationError`,
+/// à ne pas montrer comme un échec.
 ///
 /// Isolé sur le main actor, comme les écrans et les stores qui l'appellent :
 /// le client réel lit la session de `ServerConnection`, qui y vit.
