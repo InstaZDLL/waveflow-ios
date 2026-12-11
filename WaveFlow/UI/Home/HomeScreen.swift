@@ -360,9 +360,8 @@ private extension View {
     /// Un modificateur plutôt qu'un `.background { CardBackground }` : une
     /// préférence ne remonte qu'aux ancêtres, et la vue d'un `.background`
     /// est une sœur du contenu — seule `backgroundPreferenceValue` lit le
-    /// cadre de la pochette. La carte « En écoute » y passera après la
-    /// fusion du lot qui la tient ; d'ici là, sans ancre, sa nappe garde le
-    /// centrage d'une carte en ligne.
+    /// cadre de la pochette. « Reprendre » et « En écoute » le prennent
+    /// toutes deux.
     func cardBackground(artworkURL: URL?) -> some View {
         backgroundPreferenceValue(CardCoverAnchor.self) { cover in
             CardBackground(artworkURL: artworkURL, cover: cover)
@@ -441,7 +440,7 @@ private struct NowPlayingCard: View {
                 .padding(12)
                 CompactSillage(progress: player.progress)
             }
-            .background { CardBackground(artworkURL: song.artworkURL) }
+            .cardBackground(artworkURL: song.artworkURL)
             .clipShape(.rect(cornerRadius: SonicRadius.surface))
             .contentShape(.rect(cornerRadius: SonicRadius.surface))
         }
@@ -567,8 +566,8 @@ private struct NamedPlayButton: View {
 private struct CardBackground: View {
 
     let artworkURL: URL?
-    /// Le cadre de la pochette, posé par `cardBackground` ; `nil` par un
-    /// `.background` simple.
+    /// Le cadre de la pochette, posé par `cardBackground` ; `nil` pour une
+    /// carte sans `CardCover`.
     var cover: Anchor<CGRect>? = nil
 
     @Environment(\.colorScheme) private var colorScheme
