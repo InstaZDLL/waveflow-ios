@@ -253,7 +253,7 @@ struct RootView: View {
 
             importReport = outcome.failed == 0
                 ? "\(trackCountLabel(outcome.imported)) importé\(outcome.imported > 1 ? "s" : "")."
-                : "\(outcome.imported) importé(s), \(outcome.failed) en échec."
+                : "\(formatCount(outcome.imported)) importé(s), \(formatCount(outcome.failed)) en échec."
 
         case .failure(let error):
             importReport = error.localizedDescription
