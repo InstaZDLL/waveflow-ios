@@ -4,7 +4,7 @@
 
 ## État de `main`
 
-- `main` à `be1191e` (11 décembre 2026). Aucune PR GitHub ouverte ; revue Bitbucket n° 9 (lot E2) en cours. Aucune issue ouverte.
+- `main` à `27d990b` (11 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session ; elle ne lit encore rien du serveur.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
@@ -15,8 +15,10 @@
 - **Vague Sonic 3 fusionnée** (11 décembre 2026) :
   - #38 (lot D2) : `ListeningTally` branché dans `PlaybackController`, écran verrouillé compris, chaque saut encadré par `seekRequested(to:)` et `seekFinished(_:at:)` ; tri « ajout récent » dans la Bibliothèque ; `PlayHistoryStore.playedSongIDs` stocké. L'historique se remplit désormais à l'écoute ;
   - #39 (lot D1) : onglet **Accueil** en tête, choisi au lancement (carte *En écoute*, étagères, suggestion du jour, ajouts et écoutes récents) ; page **Réglages** (Apparence, Serveur, À propos) ; suggestion recalculée à minuit, nourrie par `RootView` et tirée seulement une fois l'historique chargé.
-- **Vague Sonic 4, lot E1 fusionné** (#40, 11 décembre 2026) : validation visuelle sur simulateur de tous les écrans (spec iOS § 12). Lignes de titre, « Reprendre » et suggestion empilées aux tailles AX ; grille d'albums à une colonne en AX ; milliers groupés par U+00A0 (`formatCount`, `UI/Labels.swift`) ; titre dans la page en DM Sans pour Réglages et Serveur (`FormScreenTitle`) ; nappe des cartes centrée sur la pochette (`.cardBackground(artworkURL:)`).
-- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 355 tests ; 454 sous Xcode.
+- **Vague Sonic 4 fusionnée** (11 décembre 2026) :
+  - #40 (lot E1) : validation visuelle sur simulateur de tous les écrans (spec iOS § 12). Lignes de titre, « Reprendre » et suggestion empilées aux tailles AX ; grille d'albums à une colonne en AX ; milliers groupés par U+00A0 (`formatCount`, `UI/Labels.swift`) ; titre dans la page en DM Sans pour Réglages et Serveur (`FormScreenTitle`) ; nappe des cartes centrée sur la pochette (`.cardBackground(artworkURL:)`) ;
+  - #41 (lot E2) : les onglets gardent leur identité au premier morceau (`tabViewBottomAccessory(isEnabled:)`) ; déconnexion fiable quand le trousseau refuse (`SignOutMarker`) ; « Écoute terminée » sur la carte de l'accueil (`Model/QueueEnd.swift`, `HomeListening`), fin de morceau suivie pour l'item courant seulement ; carte « En écoute » empilée et tuiles des carrousels élargies aux tailles AX ; milliers de la suggestion par U+00A0 (règle en deux copies, `SuggestionLabels` et `formatCount`, tenues égales par `countsLikeTheInterface`) ; plus aucun plist laissé par les tests.
+- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 372 tests ; 482 sous Xcode.
 
 ### Avertissements de référence (build propre de `main`)
 
@@ -28,8 +30,8 @@
 2. **Sonic Editorial**, la direction artistique d'Android V3 adaptée en SwiftUI, en quatre phases :
    - ~~fondations du design system~~ — fait : #34 ;
    - ~~adaptation des écrans~~ — fait : lecteur et mini-lecteur (#35), bibliothèque, collections et recherche (#36), données de l'accueil (#37), historique branché au lecteur (#38), accueil et réglages (#39). Réglages tranchés par l'utilisateur : **sans la section Son** d'Android (ReplayGain et égaliseur demanderaient `AVAudioEngine`, chantier à part) ;
-   - validation visuelle sur simulateur : faite pour l'essentiel (#40) ; le lot E2 (défauts notés, tailles AX de la carte « En écoute » et des carrousels) reste à fusionner. iPad hors vague ; « Augmenter le contraste » à définir d'abord côté Android ;
-   - seulement ensuite, le catalogue distant (point 3).
+   - ~~validation visuelle sur simulateur~~ — faite : #40, #41 (spec iOS § 12). iPad hors vague ; « Augmenter le contraste » à définir d'abord côté Android ; VoiceOver pas encore éprouvé en conditions réelles ;
+   - **prochaine étape** : le catalogue distant (point 3), sur demande de l'utilisateur ;
 
    Règles tranchées : le verre natif d'iOS 26 sert la navigation (barre d'onglets, barres de navigation, menus, sheets, popovers), jamais le contenu ; le mini-lecteur est Sonic avec un verre natif maîtrisé ; aucun Liquid Glass recréé à la main ; pas de repli avant iOS 26 (cible 26.5) ; Dynamic Type, VoiceOver, « Réduire les animations » et « Réduire la transparence » respectés. La spec iOS ne documente que les adaptations, sans recopier celle d'Android.
 
@@ -51,19 +53,19 @@ Décisions **à faire remonter, pas à deviner** : la pagination (l'API pagine p
 | Sonic 1 | Fondations de Sonic Editorial (un ouvrier, slot 1) | fusionnée : #34 |
 | Sonic 2 | Lots A lecteur (slot 1), B bibliothèque et navigation (slot 2), C données de l'accueil (slot 3) ; intégration au slot 4 ; revues Bitbucket n° 3 à 5 | fusionnée : #35, #36, #37 (10 décembre 2026) |
 | Sonic 3 | Lots D1 accueil et réglages (slot 1), D2 historique branché au lecteur (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 6 et 7 | fusionnée : #38, #39 (11 décembre 2026) |
-| Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 | E1 fusionné : #40 (11 décembre 2026) ; E2 en revue n° 9, à rebaser sur `be1191e` |
+| Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 fusionnée : #40, #41 (11 décembre 2026) |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
-- au premier morceau lancé, l'identité du `TabView` change (pose du `tabViewBottomAccessory`) : la requête de recherche et la position de défilement de la bibliothèque sont effacées ;
 - `PlaylistStorage` : un `save()` raté laisse ses modifications en attente, sans retour arrière ;
 - un fichier remplacé au même chemin relatif hérite des playlists, de l'historique et de la suggestion de l'ancien (`Song.id` est le chemin) ;
 - l'avis de récupération de `LocalDatabase` est perdu si l'app s'arrête avant de l'afficher ;
-- mises en page larges (iPad, `TARGETED_DEVICE_FAMILY` 1,2) non reprises par Sonic : à trancher avec l'utilisateur ;
-- `ServerConnection.signOut()` ignore l'échec de `try? storage.clear()` : `restore()` peut alors rétablir une session quittée (relevé à la revue n° 7, antérieur à Sonic 3) ;
-- l'état « Écoute terminée » d'Android (carte de l'accueil en fin de file) demande une API dans `Playback/*` ;
-- un commentaire de `UI/Sonic/SonicTheme.swift` (vers la ligne 40) signalé périmé à la relecture de Sonic 3 ;
-- `DailySuggestionStoreTests` laisse des fichiers plist derrière lui.
+- mises en page larges (iPad, `TARGETED_DEVICE_FAMILY` 1,2) non reprises par Sonic : hors vague, à trancher avec l'utilisateur ;
+- un aller-retour sur la source serveur efface la requête de recherche et le défilement (les onglets quittent la hiérarchie) ;
+- `SignOutMarker` n'identifie pas la session quittée : une interruption entre l'enregistrement d'une nouvelle session et la levée de la marque la ferait effacer au lancement suivant (issue sûre : déconnecté). Refusé à la revue n° 9, à reprendre si le serveur donne un identifiant de session ;
+- `PlaybackController` enregistre ses commandes sur le `MPRemoteCommandCenter` partagé sans les retirer au `deinit` : sans effet dans l'app (un seul contrôleur), à garder en tête pour les tests qui en créent plusieurs ;
+- variantes « Augmenter le contraste » des jetons : à définir d'abord dans la spec d'Android ;
+- VoiceOver et `performAccessibilityAudit` jamais passés en conditions réelles.
 
 ## Le mode orchestration
 
@@ -132,4 +134,4 @@ Tout en français (commentaires, interface au tutoiement, commits, PR) ; identif
 
 `main` est protégée par le ruleset GitHub « Main » (PR obligatoire, résultats CodeQL attendus). Le push direct de ce document le contourne (« Bypassed rule violations ») : le compte qui pousse en a le droit. Si ce contournement cesse, le signaler à l'utilisateur ; ne jamais fusionner avec `--admin`. `CODEOWNERS` : non vérifié.
 
-Côté Android, à signaler à son agent : deux contrastes faux dans la spec (`ink` sur `canvas` en clair, 15,35:1 ; `ink3` sur `floating` en sombre, 4,6:1), le texte de la licence OFL des polices absent de l'APK, et la règle des chiffres à chasse fixe sur les compteurs, adoptée sur iOS.
+Côté Android, à signaler à son agent : deux contrastes faux dans la spec (`ink` sur `canvas` en clair, 15,35:1 ; `ink3` sur `floating` en sombre, 4,6:1), le texte de la licence OFL des polices absent de l'APK, la règle des chiffres à chasse fixe sur les compteurs, adoptée sur iOS, et les milliers groupés par une espace insécable U+00A0 (« 1 031 titres »), là où Android écrit « 1031 » ; U+202F, l'espace fine, n'a pas de glyphe dans DM Sans.
