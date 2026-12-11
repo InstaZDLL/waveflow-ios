@@ -60,17 +60,16 @@ struct RootView: View {
     /// et changer de source change tout l'écran, pas une liste.
     @State private var source = MusicSource.local
 
-    // Les piles de navigation vivent ici, pas dans les écrans : poser
-    // l'accessoire au premier morceau lancé change l'identité du `TabView` et
-    // jetterait l'état des vues filles — on se retrouverait ramené à la
-    // bibliothèque en appuyant sur « Lire » depuis un album.
+    // Les piles de navigation vivent ici, pas dans les écrans : passer côté
+    // serveur retire les onglets de la hiérarchie, et en revenir ramènerait
+    // sinon chaque onglet à sa racine.
     @State private var homePath = NavigationPath()
     @State private var libraryPath = NavigationPath()
     @State private var searchPath = NavigationPath()
 
     // La pastille ouverte de la bibliothèque et ses tris, ici pour la même
-    // raison : sans quoi le premier morceau lancé depuis « Titres » ramènerait
-    // aux albums, dans l'ordre par défaut.
+    // raison : sans quoi l'aller-retour par le serveur ramènerait aux albums,
+    // dans l'ordre par défaut.
     @State private var libraryCategory = LibraryCategory.albums
     @State private var librarySorts = LibrarySortChoices()
 
@@ -86,16 +85,16 @@ struct RootView: View {
         Group {
             switch source {
             case .local:
-                // Le modificateur est posé — et retiré — plutôt que de laisser
-                // le mini-lecteur se vider : un accessoire au contenu vide
-                // réserve quand même sa capsule au-dessus de la barre
-                // d'onglets.
-                if player.currentSong == nil {
-                    tabs
-                } else {
-                    tabs.tabViewBottomAccessory {
-                        MiniPlayer { showPlayer = true }
-                    }
+                // L'accessoire est éteint, pas retiré, tant que rien n'est
+                // chargé. Un accessoire au contenu vide réserve quand même sa
+                // capsule au-dessus de la barre d'onglets ; mais poser le
+                // modificateur au premier morceau, dans une autre branche,
+                // changeait l'identité du `TabView` : la requête de la
+                // recherche et le défilement de la bibliothèque, tenus par les
+                // écrans, repartaient de zéro (relevé au simulateur). Une seule
+                // construction garde la même identité dans les deux cas.
+                tabs.tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
+                    MiniPlayer { showPlayer = true }
                 }
 
             case .server:
@@ -214,10 +213,8 @@ struct RootView: View {
         )
     }
 
-    /// Les onglets, extraits pour être posés à l'identique dans les deux
-    /// branches ci-dessus. La sélection est ancrée dans l'état : le
-    /// changement d'identité provoqué par l'ajout de l'accessoire la
-    /// réinitialiserait sinon au premier morceau lancé.
+    /// Les onglets. La sélection est ancrée dans l'état : l'aller-retour par
+    /// le serveur la réinitialiserait sinon, comme les piles.
     private var tabs: some View {
         TabView(selection: $selectedTab) {
             Tab("Accueil", systemImage: "house", value: RootTab.home) {

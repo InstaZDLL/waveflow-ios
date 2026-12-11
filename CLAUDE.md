@@ -191,10 +191,13 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   de saut qui contournerait `seek(to:)` rouvrirait ce défaut. La **suggestion du jour** est
   l'algorithme d'Android (lui-même celui du bureau) au bit près : mêmes vecteurs de test, même tirage `splitmix64`, mêmes
   règles S1–S26 de `../waveflow-android/docs/suggestion-du-jour.md`, sans la source serveur.
-- *Identité des vues SwiftUI* — les `NavigationPath` des onglets vivent dans `RootView`, pas dans les
-  écrans : poser `tabViewBottomAccessory` au premier morceau lancé change l'identité du `TabView` et
-  jetterait l'état des vues filles. Même raison pour la sélection d'onglet ancrée dans `@State`, et
-  pour la pastille ouverte de la bibliothèque et ses tris (`LibraryCategory`, `LibrarySortChoices`).
+- *Identité des vues SwiftUI* — le mini-lecteur s'allume par `tabViewBottomAccessory(isEnabled:)`
+  (iOS 26.1), jamais en posant le modificateur dans une autre branche : cela changeait l'identité du
+  `TabView` au premier morceau lancé, et la requête de la recherche comme le défilement de la
+  bibliothèque, tenus par les écrans, repartaient de zéro. Les `NavigationPath` des onglets, la
+  sélection d'onglet et la pastille ouverte de la bibliothèque avec ses tris (`LibraryCategory`,
+  `LibrarySortChoices`) vivent tout de même dans `RootView` : passer côté serveur retire les onglets
+  de la hiérarchie, et le retour les ramènerait sinon à leur racine.
 - *Navigation* — trois onglets, comme Android : Accueil, choisi au lancement, Bibliothèque
   (pastilles Albums · Artistes · Titres · Playlists) et Recherche (`Tab(role: .search)`). Les
   étagères de l'accueil ouvrent la pastille correspondante de la bibliothèque ; les réglages
