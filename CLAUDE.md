@@ -304,7 +304,7 @@ de lecture : « En écoute », « En pause » ou « Écoute terminée ») et
 `ThemeChoiceTests` (les valeurs persistées du thème). `SongFixture` est leur fabrique
 commune de morceaux.
 
-Onze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Douze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -312,6 +312,8 @@ Onze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarne
 `SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
 `ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
+`PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
+item comprise),
 `AuthClientTests` et `ServerConnectionTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 

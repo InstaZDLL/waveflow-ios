@@ -62,6 +62,11 @@ final class PlaybackController {
 
     private let player = AVPlayer()
 
+    /// L'item que joue le lecteur. Lu par les tests de la fin de morceau
+    /// (`PlaybackEndTests`), qui ont à signaler la fin de l'item courant
+    /// comme `AVPlayer` le fait ; l'interface n'en a pas besoin.
+    var currentItem: AVPlayerItem? { player.currentItem }
+
     /// Où vont les écoutes : le lecteur est le seul à savoir qu'un morceau a
     /// été écouté, et non seulement lancé.
     ///
@@ -335,15 +340,26 @@ final class PlaybackController {
             player.observe(\.currentItem?.status, options: [.new]) { _, _ in refresh() },
         ]
 
+        // `object: nil` : l'item change à chaque morceau, et l'observateur est
+        // posé une fois. La notification vient donc de **tout** item qui
+        // finit, d'où le filtre sur l'item courant : une fin livrée en retard,
+        // après le chargement d'un autre morceau, ferait sinon avancer la file
+        // depuis le nouveau, et pourrait poser « Écoute terminée » à tort.
+        // La comparaison se fait sur le main actor, où l'item est remplacé.
         endObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification,
             object: nil,
             queue: .main,
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            // Ni l'item ni la notification ne sont `Sendable` : seule leur
+            // identité passe au main actor.
+            let finished = (notification.object as AnyObject?).map(ObjectIdentifier.init)
             // Fin naturelle du morceau : `userInitiated: false` laisse le mode
             // « répéter le morceau » s'appliquer, contrairement au bouton.
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, let current = self.player.currentItem,
+                      finished == ObjectIdentifier(current)
+                else { return }
                 self.apply(self.playbackQueue.next(userInitiated: false), from: .naturalEnd)
             }
         }
