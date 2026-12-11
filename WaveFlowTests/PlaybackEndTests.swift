@@ -39,8 +39,9 @@ struct PlaybackEndTests {
     }
 
     /// Signale la fin de [item]. L'observateur la traite sur la file
-    /// principale, plus tard : un test attend l'effet par `waitUntil`, jamais
-    /// un délai fixe, qu'une file chargée (la CI) dépasserait.
+    /// principale, plus tard, et dans l'ordre des envois : un test attend
+    /// l'effet par `waitUntil`, jamais un délai fixe, qu'une file chargée (la
+    /// CI) dépasserait.
     private func finish(_ item: AVPlayerItem?) {
         NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
     }
@@ -86,16 +87,23 @@ struct PlaybackEndTests {
     }
 
     /// Une fin livrée en retard, celle d'un item déjà remplacé, ne fait pas
-    /// avancer la file depuis le nouveau. Seul test qui attend que rien ne
-    /// change : un délai borné, faute d'effet à guetter.
+    /// avancer la file depuis le nouveau.
+    ///
+    /// Rien à guetter pour une fin ignorée : la fin de l'item courant, envoyée
+    /// juste après, sert de barrière. Les deux passent par la même file
+    /// principale, dans l'ordre ; quand « b » paraît, la fin étrangère a donc
+    /// été traitée. Écoutée à tort, elle aurait déjà porté la file sur « b »,
+    /// et la seconde fin l'aurait menée au bout.
     @Test func ignoresTheEndOfAnotherItem() async throws {
         let player = makePlayer()
         player.play(songs, startIndex: 0)
+        let first = player.currentItem
 
         finish(AVPlayerItem(url: nowhere.appendingPathComponent("autre.m4a")))
-        try await Task.sleep(for: .milliseconds(500))
+        finish(first)
+        try await waitUntil { player.currentSong?.id == "b.m4a" }
 
-        #expect(player.currentSong?.id == "a.m4a")
+        #expect(player.currentSong?.id == "b.m4a")
         #expect(!player.reachedEnd)
     }
 
