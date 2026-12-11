@@ -422,6 +422,97 @@ struct ServerConnectionTests {
         #expect(connection.connection?.session.accessToken == "wfa_neuf")
     }
 
+    /// La nouvelle connexion ne rejoint pas le rafraîchissement de
+    /// l'ancienne : il échange le jeton d'un autre titulaire, et finit en
+    /// annulation. Elle lance le sien.
+    @Test func doesNotJoinTheRefreshOfAReplacedConnection() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path == "/api/v2/oauth/token"
+                // Une session à échéance dès son arrivée : la marge de
+                // `isExpired` est de 30 s.
+                ? (200, Self.tokens(access: "wfa_neuf", refresh: "wfr_neuf", expiresIn: 10))
+                : (200, Self.tokens(access: "wfa_rafraichi", refresh: "wfr_rafraichi"))
+        }
+        stub.hold(path: "/api/v2/auth/refresh")
+        let connection = make(storage: InMemorySessionStorage(stored()), stub: stub, now: expiry)
+        connection.restore()
+
+        let old = Task { try await connection.validSession() }
+        await stub.requestReceived()
+
+        let other = try #require(ServerAddress("https://autre.example.com"))
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: other, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+        try #require(connection.connection?.session.accessToken == "wfa_neuf")
+
+        let current = Task { try await connection.validSession() }
+        // Le laisser démarrer — rejoindre, ou lancer le sien — avant de
+        // relâcher : le test vérifie lequel des deux il a fait.
+        await Task.yield()
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await old.value }
+        #expect(try await current.value.accessToken == "wfa_rafraichi")
+        let refreshes = stub.served.filter { $0.url?.path == "/api/v2/auth/refresh" }
+        #expect(refreshes.map { $0.url?.host() } == ["music.example.com", "autre.example.com"])
+    }
+
+    /// Une déconnexion qui s'intercale entre la fin d'un rafraîchissement en
+    /// échec et la reprise de celui qui l'attendait : son 503 porte sur une
+    /// connexion quittée, et devient une annulation.
+    ///
+    /// L'ordre repose sur celui des reprises : le second appelant, qui a
+    /// rejoint, reprend avant celui qui a lancé — ce que
+    /// `handsTheRefreshedConnectionToEveryConcurrentCaller` constate aussi.
+    /// Il se déconnecte dès sa reprise, avant de rendre la main.
+    @Test func cancelsACallerWhoseConnectionChangedAfterTheRefreshFailed() async throws {
+        let stub = StubServer()
+        stub.respond(status: 503)
+        stub.hold(path: "/api/v2/auth/refresh")
+        let storage = InMemorySessionStorage(stored())
+        let connection = make(storage: storage, stub: stub, now: expiry)
+        connection.restore()
+
+        let launcher = Task { try await connection.validSession() }
+        await stub.requestReceived()
+        let joiner = Task { () -> (any Error)? in
+            var failure: (any Error)?
+            do { _ = try await connection.validSession() } catch { failure = error }
+            await connection.signOut()
+            return failure
+        }
+        await Task.yield()
+        stub.releaseHeld()
+
+        // Celui qui reprend avant la déconnexion voit l'échec tel quel.
+        let seenByJoiner = await joiner.value
+        #expect(seenByJoiner as? ServerError == .unavailable)
+        await #expect(throws: CancellationError.self) { try await launcher.value }
+        #expect(connection.isConnected == false)
+        #expect(try storage.load() == nil)
+    }
+
+    /// Un vrai refus, sans rien d'autre : chacun de ceux qui attendaient
+    /// l'entend, bien que le refus ait lui-même changé la connexion.
+    @Test func tellsEveryCallerOfARejectedRefresh() async throws {
+        let stub = StubServer()
+        stub.respond(status: 401)
+        stub.hold(path: "/api/v2/auth/refresh")
+        let connection = make(storage: InMemorySessionStorage(stored()), stub: stub, now: expiry)
+        connection.restore()
+
+        let launcher = Task { try await connection.validSession() }
+        await stub.requestReceived()
+        let joiner = Task { try await connection.validSession() }
+        await Task.yield()
+        stub.releaseHeld()
+
+        await #expect(throws: ServerError.unauthorized) { try await joiner.value }
+        await #expect(throws: ServerError.unauthorized) { try await launcher.value }
+        #expect(stub.served.filter { $0.url?.path == "/api/v2/auth/refresh" }.count == 1)
+    }
+
     /// Une déconnexion pendant un rafraîchissement laisse l'application
     /// déconnectée, quels que soient les appelants en attente.
     ///
@@ -577,13 +668,13 @@ struct ServerConnectionTests {
 
     // `nonisolated` : appelée depuis les réponses du serveur simulé, qui sont
     // des closures `@Sendable` hors du main actor.
-    private nonisolated static func tokens(access: String, refresh: String) -> Data {
+    private nonisolated static func tokens(access: String, refresh: String, expiresIn: Int = 900) -> Data {
         Data("""
             {
               "access_token": "\(access)",
               "refresh_token": "\(refresh)",
               "token_type": "Bearer",
-              "expires_in": 900,
+              "expires_in": \(expiresIn),
               "user": {
                 "id": "6BA7B810-9DAD-11D1-80B4-00C04FD430C8",
                 "username": "listener",

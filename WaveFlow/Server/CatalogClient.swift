@@ -72,6 +72,19 @@ final class CatalogClient: CatalogSource {
     /// pour de bon. `ServerConnection` oublie alors la connexion — elle a donc
     /// changé —, mais c'est elle qui est refusée, et `.unauthorized` remonte.
     private func get<Payload: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Payload {
+        do {
+            return try await read(path, query: query)
+        } catch {
+            // L'attente d'un rafraîchissement partagé ne s'interrompt pas — il
+            // sert aussi les autres requêtes, et le délai du réseau la borne.
+            // Mais une tâche annulée pendant cette attente — l'écran est parti
+            // — n'a pas à rapporter son échec comme le sien.
+            if Task.isCancelled { throw CancellationError() }
+            throw error
+        }
+    }
+
+    private func read<Payload: Decodable>(_ path: String, query: [URLQueryItem]) async throws -> Payload {
         let first = try await connection.validConnection()
         let payload: Payload
         do {
