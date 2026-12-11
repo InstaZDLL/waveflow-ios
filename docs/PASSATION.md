@@ -4,7 +4,7 @@
 
 ## État de `main`
 
-- `main` à `b4e8829` (11 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
+- `main` à `be1191e` (11 décembre 2026). Aucune PR GitHub ouverte ; revue Bitbucket n° 9 (lot E2) en cours. Aucune issue ouverte.
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session ; elle ne lit encore rien du serveur.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
@@ -15,7 +15,8 @@
 - **Vague Sonic 3 fusionnée** (11 décembre 2026) :
   - #38 (lot D2) : `ListeningTally` branché dans `PlaybackController`, écran verrouillé compris, chaque saut encadré par `seekRequested(to:)` et `seekFinished(_:at:)` ; tri « ajout récent » dans la Bibliothèque ; `PlayHistoryStore.playedSongIDs` stocké. L'historique se remplit désormais à l'écoute ;
   - #39 (lot D1) : onglet **Accueil** en tête, choisi au lancement (carte *En écoute*, étagères, suggestion du jour, ajouts et écoutes récents) ; page **Réglages** (Apparence, Serveur, À propos) ; suggestion recalculée à minuit, nourrie par `RootView` et tirée seulement une fois l'historique chargé.
-- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 351 tests ; 450 sous Xcode.
+- **Vague Sonic 4, lot E1 fusionné** (#40, 11 décembre 2026) : validation visuelle sur simulateur de tous les écrans (spec iOS § 12). Lignes de titre, « Reprendre » et suggestion empilées aux tailles AX ; grille d'albums à une colonne en AX ; milliers groupés par U+00A0 (`formatCount`, `UI/Labels.swift`) ; titre dans la page en DM Sans pour Réglages et Serveur (`FormScreenTitle`) ; nappe des cartes centrée sur la pochette (`.cardBackground(artworkURL:)`).
+- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 355 tests ; 454 sous Xcode.
 
 ### Avertissements de référence (build propre de `main`)
 
@@ -27,7 +28,7 @@
 2. **Sonic Editorial**, la direction artistique d'Android V3 adaptée en SwiftUI, en quatre phases :
    - ~~fondations du design system~~ — fait : #34 ;
    - ~~adaptation des écrans~~ — fait : lecteur et mini-lecteur (#35), bibliothèque, collections et recherche (#36), données de l'accueil (#37), historique branché au lecteur (#38), accueil et réglages (#39). Réglages tranchés par l'utilisateur : **sans la section Son** d'Android (ReplayGain et égaliseur demanderaient `AVAudioEngine`, chantier à part) ;
-   - **prochaine étape** : validation visuelle sur simulateur, clair et sombre, accessibilité, comparaison avec Android V3 ;
+   - validation visuelle sur simulateur : faite pour l'essentiel (#40) ; le lot E2 (défauts notés, tailles AX de la carte « En écoute » et des carrousels) reste à fusionner. iPad hors vague ; « Augmenter le contraste » à définir d'abord côté Android ;
    - seulement ensuite, le catalogue distant (point 3).
 
    Règles tranchées : le verre natif d'iOS 26 sert la navigation (barre d'onglets, barres de navigation, menus, sheets, popovers), jamais le contenu ; le mini-lecteur est Sonic avec un verre natif maîtrisé ; aucun Liquid Glass recréé à la main ; pas de repli avant iOS 26 (cible 26.5) ; Dynamic Type, VoiceOver, « Réduire les animations » et « Réduire la transparence » respectés. La spec iOS ne documente que les adaptations, sans recopier celle d'Android.
@@ -50,7 +51,7 @@ Décisions **à faire remonter, pas à deviner** : la pagination (l'API pagine p
 | Sonic 1 | Fondations de Sonic Editorial (un ouvrier, slot 1) | fusionnée : #34 |
 | Sonic 2 | Lots A lecteur (slot 1), B bibliothèque et navigation (slot 2), C données de l'accueil (slot 3) ; intégration au slot 4 ; revues Bitbucket n° 3 à 5 | fusionnée : #35, #36, #37 (10 décembre 2026) |
 | Sonic 3 | Lots D1 accueil et réglages (slot 1), D2 historique branché au lecteur (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 6 et 7 | fusionnée : #38, #39 (11 décembre 2026) |
-| Sonic 4 | Validation visuelle (voir la feuille de route) | à lancer sur demande |
+| Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 | E1 fusionné : #40 (11 décembre 2026) ; E2 en revue n° 9, à rebaser sur `be1191e` |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
