@@ -6,7 +6,10 @@ import SwiftUI
 /// 56 pt au moins, la vignette à 44 : assez pour une cible et une pochette
 /// lisible, serré pour qu'une grande collection se parcoure. Le texte tient
 /// sur une ligne ; aux tailles d'accessibilité de Dynamic Type, il passe à la
-/// ligne et la ligne grandit plutôt que de le couper.
+/// ligne et la ligne grandit plutôt que de le couper. La durée (ou l'onde)
+/// descend alors sous le texte : restée à droite, elle prenait au titre le
+/// quart de sa largeur, et un mot comme « Doughnut » se coupait en deux
+/// (vu au simulateur, en `accessibility-extra-extra-extra-large`).
 ///
 /// Le morceau courant — qu'il joue ou soit en pause — prend l'accent et
 /// l'onde à la place de sa durée ; VoiceOver l'annonce « Morceau courant ».
@@ -31,6 +34,8 @@ struct TrackRow<MenuItems: View>: View {
     /// Le geste principal de la ligne ; `nil` pour une ligne inerte.
     var action: (() -> Void)?
     @ViewBuilder var menu: () -> MenuItems
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: 4) {
@@ -85,20 +90,32 @@ struct TrackRow<MenuItems: View>: View {
                         .foregroundStyle(Color.sonicInk2)
                         .sonicLineLimit()
                 }
+                if dynamicTypeSize.isAccessibilitySize {
+                    trailing
+                        .padding(.top, 2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
 
-            if isCurrent {
-                WaveMark(width: 24)
-            } else if duration > 0 {
-                // À chasse fixe : les durées d'une liste s'alignent à droite
-                // chiffre sous chiffre.
-                // « 4:05 » se lit comme une heure : VoiceOver dit la durée
-                // en toutes lettres.
-                SonicCounter(formatDuration(duration), spoken: spokenDuration(duration))
-                    .foregroundStyle(Color.sonicInk3)
+            if !dynamicTypeSize.isAccessibilitySize {
+                trailing
             }
+        }
+    }
+
+    /// La durée, ou l'onde du morceau courant.
+    @ViewBuilder
+    private var trailing: some View {
+        if isCurrent {
+            WaveMark(width: 24)
+        } else if duration > 0 {
+            // À chasse fixe : les durées d'une liste s'alignent à droite
+            // chiffre sous chiffre.
+            // « 4:05 » se lit comme une heure : VoiceOver dit la durée
+            // en toutes lettres.
+            SonicCounter(formatDuration(duration), spoken: spokenDuration(duration))
+                .foregroundStyle(Color.sonicInk3)
         }
     }
 }
