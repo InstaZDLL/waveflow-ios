@@ -280,10 +280,11 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-sept suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Vingt-huit suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
-`PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `InMemoryPlaylistRepositoryTests`
+`PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueEndTests` (quand la
+file est allée au bout d'elle-même, ce qui la pose et ce qui l'efface), `InMemoryPlaylistRepositoryTests`
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
 `ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec),
 `SonicSeedTests` (la teinte des pochettes de secours, identique à Android), `AtmosphereTests`
