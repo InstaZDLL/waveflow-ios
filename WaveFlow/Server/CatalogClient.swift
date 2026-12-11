@@ -32,16 +32,22 @@ final class CatalogClient: CatalogSource {
     }
 
     func album(id: String) async throws -> RemoteAlbumDetail {
+        try Task.checkCancellation()
         let detail: AlbumDetailPayload = try await get("albums/\(try Self.segment(id))")
         return detail.detail
     }
 
     func artist(id: String) async throws -> RemoteArtistDetail {
+        try Task.checkCancellation()
         let detail: ArtistDetailPayload = try await get("artists/\(try Self.segment(id))")
         return detail.detail
     }
 
     func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults {
+        // Avant le retour anticipé : une tâche annulée lève `CancellationError`
+        // même quand il n'y a rien à demander — comme `album` et `artist`
+        // devant un identifiant qui ne désigne rien.
+        try Task.checkCancellation()
         // Le serveur rend trois listes vides pour un `q` blanc : l'appel ne
         // servirait à rien, et effacer le champ de recherche ne doit rien
         // coûter.
@@ -73,7 +79,16 @@ final class CatalogClient: CatalogSource {
     /// changé —, mais c'est elle qui est refusée, et `.unauthorized` remonte.
     private func get<Payload: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Payload {
         do {
-            return try await read(path, query: query)
+            let payload: Payload = try await read(path, query: query)
+            // Une tâche annulée lève `CancellationError`, même si la réponse
+            // est arrivée : l'écran qui l'attendait est parti, et le contrat
+            // de `CatalogSource` ne lui laisse pas de données. Garde non
+            // éprouvée : avant la réponse, `URLSession` change déjà
+            // l'annulation en `URLError.cancelled` ; seul reste l'instant
+            // entre la réponse et ce retour, sans suspension qu'un test
+            // puisse viser.
+            try Task.checkCancellation()
+            return payload
         } catch {
             // L'attente d'un rafraîchissement partagé ne s'interrompt pas — il
             // sert aussi les autres requêtes, et le délai du réseau la borne.
