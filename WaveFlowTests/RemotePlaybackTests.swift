@@ -435,18 +435,37 @@ struct RemotePlaybackTests {
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }
 
-    /// Revenue au compte de la file, une file orpheline dont le ticket ne vaut
-    /// plus ne le renouvelle pas à la reprise : elle se vide.
-    @Test func clearsAnOrphanedQueueWhoseTicketWentStaleOnResume() async {
+    /// Une file orpheline dont le ticket est entré dans sa marge ne le
+    /// renouvelle pas — ni revenue au compte de la file, ni sans lui — : la
+    /// reprise rejoue l'item qu'elle a, et le morceau va au bout.
+    @Test(arguments: [true, false])
+    func resumesAnOrphanedTrackWithItsItemOnceItsTicketIsDue(accountComesBack: Bool) async {
         let source = makeSource()
         let player = await pausedOnFirstTrack(source)
+        let item = player.currentItem
         player.serverAccountChanged(to: nil)
-        player.serverAccountChanged(to: Self.account)
+        if accountComesBack { player.serverAccountChanged(to: Self.account) }
 
         clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
         player.togglePlayPause()
 
-        #expect(player.currentTrack == nil)
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
+        #expect(player.currentItem === item)
+        #expect(player.resolving == nil)
+        #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+
+    /// De même, un saut dans une file orpheline se fait dans son item.
+    @Test func seeksWithinTheItemOfAnOrphanedTrackOnceItsTicketIsDue() async {
+        let source = makeSource()
+        let player = await pausedOnFirstTrack(source)
+        let item = player.currentItem
+        player.serverAccountChanged(to: nil)
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.seek(to: 42)
+
+        #expect(player.currentItem === item)
         #expect(player.resolving == nil)
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }

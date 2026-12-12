@@ -326,7 +326,13 @@ final class PlaybackController {
         // ou trop près de son échéance pour qu'on lui confie la plage visée —
         // le serveur répondrait 404 et l'item échouerait. Le saut devient
         // l'endroit où reprendre, avec un ticket neuf.
-        if let remote = currentTrack?.remoteTrack, resolving != nil || streams.needsTicket(for: remote) {
+        //
+        // Sauf dans une file orpheline, qui ne redemande aucun ticket : le
+        // saut se fait dans l'item qu'elle a, que son ticket vaille encore ou
+        // non ; s'il ne vaut plus, l'item échoue et la file se vide
+        // ([retryFailedRemoteItem]).
+        if let remote = currentTrack?.remoteTrack, !isOrphaned,
+           resolving != nil || streams.needsTicket(for: remote) {
             position = clamped
             if resolving != nil {
                 resolvedStart = clamped
@@ -443,9 +449,9 @@ final class PlaybackController {
     /// est alors annulée — est jetée.
     private func resolve(_ track: RemoteTrack, at start: TimeInterval, autoplay: Bool) {
         // Une file orpheline ne demande plus de ticket, même revenue au compte
-        // de la file : son morceau finit sur celui qu'il a, et celui-ci ne
-        // vaut plus — reprise ou saut sur un ticket périmé —, elle se vide.
-        // Sans retour du compte, la source refuserait de toute façon.
+        // de la file : son morceau finit sur l'item qu'il a — la reprise et le
+        // saut le gardent. Filet si un chemin de plus arrivait ici : sans
+        // morceau qui puisse aller au bout, la file se vide.
         guard !isOrphaned else { return clearQueue() }
         cancelResolving()
         // Le morceau d'avant se tait pendant que le ticket arrive — sans quoi
@@ -516,13 +522,18 @@ final class PlaybackController {
 
     /// Jouer, quelle que soit la source : le ticket en route jouera à son
     /// arrivée, un morceau du serveur sans URL valable en redemande une.
+    ///
+    /// Une file orpheline reprend l'item qu'elle a, sans redemander de
+    /// ticket : son ticket, entré dans la marge de renouvellement, peut
+    /// encore valoir, et le morceau en cours va au bout. S'il ne vaut plus,
+    /// l'item échoue et la file se vide ([retryFailedRemoteItem]).
     private func startPlayback() {
         if resolving != nil {
             playsWhenResolved = true
             refreshPlayingState()
             return
         }
-        if let remote = currentTrack?.remoteTrack, needsFreshStream(remote) {
+        if let remote = currentTrack?.remoteTrack, !isOrphaned, needsFreshStream(remote) {
             // Un item en échec a pu l'être par un ticket révoqué avant son
             // échéance : celui qu'on retient n'ouvrirait rien.
             if player.currentItem?.status == .failed { streams.forget() }
