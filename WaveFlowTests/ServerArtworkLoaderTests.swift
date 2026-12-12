@@ -202,7 +202,9 @@ struct ServerArtworkLoaderTests {
             stub.releaseHeld()
 
             #expect(await outcome(artwork) == .some(nil))
-            #expect(loader.cachedFile(for: hash) == nil)
+            // Écrite quand même, sous le dossier de son serveur — mais pas
+            // rendue.
+            #expect(cache.existingFile(hash: hash, server: address.origin) != nil)
         }
     }
 
@@ -257,7 +259,9 @@ struct ServerArtworkLoaderTests {
         }
     }
 
-    /// La dernière ligne partie, le téléchargement est abandonné.
+    /// La dernière ligne partie, le téléchargement est abandonné — jusqu'à
+    /// la requête, qu'`URLSession` arrête : la réponse est retenue, seule
+    /// l'annulation du téléchargement peut l'arrêter.
     @Test func abandonsTheDownloadWhenEveryRowLeaves() async throws {
         try await withCache { cache in
             let stub = StubServer()
@@ -271,6 +275,7 @@ struct ServerArtworkLoaderTests {
 
             #expect(await outcome(row) == .some(nil))
             #expect(loader.downloadsInFlight == 0)
+            try await stub.requestStopped()
             stub.releaseHeld()
         }
     }
