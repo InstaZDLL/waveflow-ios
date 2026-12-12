@@ -32,7 +32,9 @@ import SwiftUI
 /// D'autres mots ouvrent un état sans toucher l'écran : `artists` (la
 /// pastille Artistes), `search:<requête>`, `album:<id>` et `artist:<id>` (les
 /// identifiants du catalogue d'essai : `album-0`…`album-129`,
-/// `artist-0`…`artist-69`, `guest-Zéphyr`), `account` (la page du compte), `end` (la grille suivie jusqu'à sa fin).
+/// `artist-0`…`artist-69`, `guest-Zéphyr`), `account` (la page du compte), `end` (la grille suivie jusqu'à sa fin),
+/// `remote:<id>` (l'album lancé comme par son bouton « Lire » : une file du
+/// serveur, son ticket demandé au chargement).
 ///
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server album:album-4 playing
 struct ServerGalleryPage: View {
@@ -69,6 +71,7 @@ struct ServerGalleryPage: View {
             player.serverAccountChanged(to: GalleryCatalog.account)
             if playing { player.play(GallerySamples.songs(), startIndex: 0) }
             openRequested()
+            await playRequestedAlbum()
         }
     }
 }
@@ -100,6 +103,14 @@ extension ServerGalleryPage {
             default: break
             }
         }
+    }
+
+    /// `remote:<id>` : lit l'album comme son bouton « Lire », sous le compte
+    /// de la galerie.
+    private func playRequestedAlbum() async {
+        guard let id = ProcessInfo.processInfo.arguments.lazy.map(Self.split).first(where: { $0.0 == "remote" })?.1,
+              let detail = try? await GalleryCatalog.source(.full).album(id: id) else { return }
+        player.play(detail.songs, startIndex: 0, account: GalleryCatalog.account)
     }
 
     private static func split(_ word: String) -> (String, String) {
