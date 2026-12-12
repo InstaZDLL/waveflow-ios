@@ -314,7 +314,9 @@ comptée. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la fil
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
 quitté finit son morceau — son ticket est scellé —, puis se vide, même si ce compte revient
-entre-temps (seul un nouveau lancement efface la marque) ; « suivant », « précédent »,
+entre-temps (seul un nouveau lancement efface la marque). Elle ne redemande aucun ticket :
+reprise et saut se font dans l'item qu'elle a, même près de l'échéance, et à l'écran
+verrouillé le morceau perd sa pochette ; « suivant », « précédent »,
 un ticket annulé ou un échec du morceau la vident aussitôt. À l'écran verrouillé, la pochette d'un
 morceau du serveur est celle du chargeur des écrans : posée aussitôt si elle est déjà sur disque,
 sinon à son arrivée — et seulement si le morceau joue encore, un « suivant » annulant le

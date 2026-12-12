@@ -663,7 +663,9 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
 - **Le compte quitté** : à une déconnexion ou un changement de compte ou
   de serveur, le morceau du serveur en cours va au bout, puis la lecture
   s'arrête et la file se vide, même si l'on revient au même compte
-  entre-temps ; « suivant » ou « précédent » la vident aussitôt (décidé). Aucun ticket ne part sous un autre compte que celui
+  entre-temps ; « suivant » ou « précédent » la vident aussitôt (décidé).
+  Ce dernier morceau se reprend et se parcourt sans nouveau ticket, et
+  finit sans sa pochette, dans l'app comme à l'écran verrouillé. Aucun ticket ne part sous un autre compte que celui
   de la file.
 - **Le mini-lecteur reste** côté serveur : ce qui joue peut venir de
   l'appareil, et le cacher obligerait à revenir aux onglets locaux pour
