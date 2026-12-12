@@ -260,7 +260,7 @@ et ses pistes la partagent. Sans empreinte utilisable — absente, ou qui sortir
 (`ArtworkDiskCache.validHash` : lettres, chiffres, `-`, `_`) —, aucune requête. Le chargeur rend
 une **URL de fichier** dans `Caches/ServerArtwork/<origine>/<empreinte>` (`ArtworkDiskCache`, un
 dossier par serveur, que le système peut vider), lue telle quelle par `Artwork`, `ArtworkAccent`
-et l'écran verrouillé : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
+et, plus tard, l'écran verrouillé : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
 qui est déjà sur disque sans attendre. Ses règles sont celles de `CatalogClient` — jeton et
 adresse d'une lecture, un 401 renouvelé et rejoué une fois, une réponse arrivée sous un autre
 titulaire (`ArtworkScope` : serveur et compte) ou après une déconnexion jamais rendue, un refus
