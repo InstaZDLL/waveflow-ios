@@ -54,6 +54,38 @@ protocol CatalogSource: AnyObject {
     /// rend des résultats vides sans appel : le serveur n'en rendrait pas
     /// davantage.
     func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults
+
+    /// `POST /api/v2/tracks/{id}/stream-ticket` : de quoi lire le morceau
+    /// `trackID` sans en-tête, plages comprises — `AVPlayer` n'en pose pas.
+    ///
+    /// L'URL rendue est **absolue**, résolue contre l'origine du serveur qui
+    /// l'a émise ; elle ne vit que jusqu'à [StreamTicket.expiresAt], une heure
+    /// par défaut. Aucun `format` n'est demandé : le serveur rend l'original,
+    /// sans transcodage. Un morceau absent ou devenu inaccessible lève
+    /// `.notFound`.
+    ///
+    /// `account` est le compte sous lequel la file a été lancée : **aucune
+    /// demande ne part sous un autre**. Si la connexion n'est plus la sienne
+    /// — autre serveur, autre compte, déconnexion —, avant l'envoi comme
+    /// pendant, l'appel lève `CancellationError` : rien n'a été refusé, la
+    /// file appartient à un compte qui n'est plus là. Un ticket demandé pour
+    /// le compte A et livré au compte B ouvrirait au second un morceau que
+    /// rien ne lui garantit de voir.
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket
+}
+
+/// Ce qui distingue un compte d'un autre : le serveur et l'utilisateur. Le
+/// jeton n'en est pas : renouvelé, il ne change pas de compte, et le
+/// catalogue ne doit pas se recharger à chaque rafraîchissement.
+///
+/// Dans `Model/` plutôt qu'avec les règles de l'écran : la file de lecture
+/// le retient pour chaque morceau du serveur, et le ticket de flux ne se
+/// demande que sous lui.
+nonisolated struct CatalogAccount: Hashable, Sendable {
+
+    /// L'origine du serveur, celle que `ServerAddress` enregistre.
+    let server: URL
+    let username: String
 }
 
 /// Les tailles de page du catalogue.

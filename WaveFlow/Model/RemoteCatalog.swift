@@ -142,3 +142,29 @@ nonisolated struct RemoteSearchResults: Hashable, Sendable {
 
     var isEmpty: Bool { artists.isEmpty && albums.isEmpty && songs.isEmpty }
 }
+
+/// Une URL de lecture d'un morceau du serveur, et son échéance.
+///
+/// Le serveur la scelle pour un compte et un morceau : elle se lit sans
+/// en-tête, d'où son usage — `AVPlayer` ne sait pas poser de `Bearer` sur ses
+/// requêtes de plages. Elle se demande **juste avant de charger** le morceau,
+/// jamais à la construction de la file : celle-ci peut durer plus d'une heure,
+/// et les derniers tickets seraient périmés avant d'être atteints.
+nonisolated struct StreamTicket: Hashable, Sendable {
+
+    /// Absolue, sur l'origine du serveur qui l'a émise.
+    let url: URL
+
+    /// Au-delà, le serveur répond 404 à chaque plage demandée.
+    let expiresAt: Date
+
+    /// La marge prise avant l'échéance : une reprise ou un saut demandés à
+    /// une minute de la fin ont le temps de lire quelques plages avant qu'elle
+    /// tombe — et l'horloge de l'appareil n'est pas celle du serveur.
+    static let margin: TimeInterval = 60
+
+    /// Trop près de l'échéance pour qu'on lui confie une nouvelle requête.
+    func isStale(at now: Date) -> Bool {
+        now.addingTimeInterval(Self.margin) >= expiresAt
+    }
+}

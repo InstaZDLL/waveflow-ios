@@ -19,7 +19,12 @@ import Foundation
 /// - un album ou un artiste inconnu : `ServerError.notFound` ;
 /// - la recherche : un offset et une limite pour chaque sorte, rien pour une
 ///   requête blanche, et des artistes sans nombre d'albums — le serveur y rend
-///   des `ArtistItem` nus, sans le `album_count` de la liste.
+///   des `ArtistItem` nus, sans le `album_count` de la liste ;
+/// - le ticket de flux : un chemin relatif résolu contre l'origine du compte,
+///   valable [ticketLifetime] selon son horloge, `.notFound` pour un morceau
+///   inconnu, et `CancellationError` pour un compte qui n'est pas son
+///   [holder] — sans noter d'appel, puisque le client réel n'envoie rien —,
+///   ou qui cesse de l'être pendant que l'appel attend.
 ///
 /// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
 /// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
@@ -34,6 +39,7 @@ final class InMemoryCatalogSource: CatalogSource {
         case album(id: String)
         case artist(id: String)
         case search(query: String, offset: Int, limit: Int)
+        case streamTicket(trackID: String)
     }
 
     /// Les appels reçus, dans l'ordre, refusés compris.
@@ -43,11 +49,24 @@ final class InMemoryCatalogSource: CatalogSource {
     /// avoir été noté. Le moyen de montrer l'état d'erreur d'un écran.
     var failure: (any Error)?
 
+    /// Le compte de la connexion, que le client réel lit dans
+    /// `ServerConnection` : `nil` pour une déconnexion. Seul compte pour
+    /// lequel un ticket de flux est rendu ; le changer pendant qu'un appel
+    /// attend, c'est changer de compte pendant la requête.
+    var holder: CatalogAccount?
+
+    /// La durée de vie d'un ticket, celle du serveur par défaut.
+    var ticketLifetime: TimeInterval = 3600
+
+    private let now: () -> Date
+    private var ticketsIssued = 0
+
     private let albumsByTitle: [RemoteAlbum]
     private let artistsByName: [RemoteArtist]
     private let songsByTitle: [RemoteSong]
     private let albumDetails: [String: RemoteAlbumDetail]
     private let artistDetails: [String: RemoteArtistDetail]
+    private let songIDs: Set<String>
 
     private var isHolding = false
     private var held: [(id: Int, continuation: CheckedContinuation<Void, Never>)] = []
@@ -58,7 +77,17 @@ final class InMemoryCatalogSource: CatalogSource {
     ///   - albums: les détails d'album ; la liste des albums en est tirée.
     ///   - artists: les détails d'artiste ; la liste des artistes en est
     ///     tirée.
-    init(albums: [RemoteAlbumDetail] = [], artists: [RemoteArtistDetail] = []) {
+    ///   - holder: le compte connecté, voir [holder].
+    ///   - now: l'horloge des échéances de ticket.
+    init(
+        albums: [RemoteAlbumDetail] = [],
+        artists: [RemoteArtistDetail] = [],
+        holder: CatalogAccount? = nil,
+        now: @escaping () -> Date = Date.init,
+    ) {
+        self.holder = holder
+        self.now = now
+        songIDs = Set(albums.flatMap(\.songs).map(\.id))
         albumsByTitle = albums.map(\.album).sorted(by: Self.byNoCase(\.title))
         artistsByName = artists.map(\.artist).sorted(by: Self.byNoCase(\.name))
         songsByTitle = albums.flatMap(\.songs).sorted(by: Self.byNoCase(\.title))
@@ -113,6 +142,29 @@ final class InMemoryCatalogSource: CatalogSource {
                 limit: limit,
             ),
         )
+    }
+
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        try Task.checkCancellation()
+        guard holder == account else { throw CancellationError() }
+        do {
+            try await answer(.streamTicket(trackID: trackID))
+        } catch {
+            // Comme le client réel : sous un autre titulaire, l'issue — refus
+            // compris — n'appartient plus à personne.
+            guard holder == account else { throw CancellationError() }
+            throw error
+        }
+        guard holder == account else { throw CancellationError() }
+        guard songIDs.contains(trackID) else { throw ServerError.notFound }
+
+        ticketsIssued += 1
+        let expiresAt = now().addingTimeInterval(ticketLifetime)
+        // Par la lecture du client réel : la même résolution, les mêmes refus.
+        return try StreamTicketPayload(
+            url: "/api/v2/stream/ticket-\(ticketsIssued)",
+            expiresAt: Int64((expiresAt.timeIntervalSince1970 * 1000).rounded()),
+        ).ticket(origin: account.server)
     }
 
     // MARK: - Retenue

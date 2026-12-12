@@ -332,6 +332,11 @@ private final class SlowSource: CatalogSource {
         return try await base.search(query, offset: offset, limit: limit)
     }
 
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        try await wait()
+        return try await base.streamTicket(trackID: trackID, for: account)
+    }
+
     private func wait() async throws {
         try await Task.sleep(for: .milliseconds(600))
     }
