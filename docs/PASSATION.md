@@ -4,7 +4,7 @@
 
 ## État de `main`
 
-- `main` à `bab5950` (12 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
+- `main` à `77472e5` (12 décembre 2026). Aucune PR ouverte, aucune issue ouverte. Vague « pochettes et lecture » à moitié fusionnée : G1 (#44), G2 en cours.
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
@@ -21,7 +21,10 @@
 - **Vague catalogue distant fusionnée** (12 décembre 2026), en lecture seule, sans audio ni pochettes :
   - #42 (lot F1, données) : modèles `Remote*`, pagination `CatalogPaging` (pages de 50 à la demande, doublons écartés), `CatalogSource` et son faux `InMemoryCatalogSource`, client HTTP `CatalogClient` (albums, artistes, détail d'album et d'artiste, recherche). Contrat : une requête dont le titulaire change (serveur ou compte) ou qui finit après une déconnexion lève `CancellationError`, et seul un vrai refus de la session de la requête donne `.unauthorized`. Un 401 périme le jeton, renouvelle une fois et rejoue, comme Android. Le rafraîchissement de `ServerConnection` est réservé à sa génération ;
   - #43 (lot F2, écrans) : l'écran Serveur montre le catalogue (pastilles Albums · Artistes, recherche à 50 résultats par sorte après 300 ms sans frappe, pages d'album et d'artiste par `RemoteRoute`, page Compte) ; `CatalogStore` construit une fois par `WaveFlowApp`, qui suit le compte de la session ; mini-lecteur visible côté serveur ; durées bornées (`wholeSeconds`, `UI/DurationFormat.swift`) ; spec iOS § 13 « Catalogue distant ». Les pistes s'affichent mais ne se jouent pas encore.
-- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 465 tests ; 609 sous Xcode.
+- **Vague pochettes et lecture, première moitié fusionnée** (12 décembre 2026) :
+  - #44 (lot G1, pochettes) : `ServerArtworkLoader` demande `GET /api/v2/artwork/{hash}` par empreinte seulement (rien sans empreinte valide), avec les règles de `CatalogClient` (un 401 renouvelé une fois, rien rendu sous un autre titulaire, après une déconnexion ou à une tâche annulée). Cache disque `Caches/ServerArtwork/<origine échappée>/<empreinte>` (`ArtworkDiskCache`, écriture atomique, nom haché au-delà de 255 octets), téléchargements partagés et annulés avec la dernière ligne (`SharedLoads`). Le chargeur rend une URL de fichier : `Artwork` et `ArtworkAccent` la lisent sans changement, posé par `WaveFlowApp` dans `\.serverArtwork` (`ServerArtworkSource`). Grille, lignes, recherche et pages d'album et d'artiste montrent les vraies pochettes, la nappe des pages s'en teinte. Jamais essayé contre un vrai serveur ;
+  - lot G2, lecture : en cours (`feat/lecture-serveur`).
+- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 485 tests ; 644 sous Xcode.
 
 ### Avertissements de référence (build propre de `main`)
 
@@ -41,12 +44,14 @@
    Tranché en phase 2 : trois onglets comme Android (Accueil, Bibliothèque à pastilles, Recherche) ; chiffres à chasse fixe sur les compteurs (durées, temps) en gardant DM Sans, qui n'a pas de `tnum`. Ce qui reste à signaler à Android est en fin de document.
 3. **Catalogue distant** (serveur WaveFlow v2.5 stable), en deux temps :
    - ~~lecture seule sans audio~~ — faite : #42, #43 (albums, artistes, détails, recherche ; `/libraries` et `/tracks` non branchés). « Apparaît sur » écarté pour l'instant ;
-   - **prochaine étape**, sur demande de l'utilisateur : pochettes (`/artwork/{hash}`) et lecture (`stream?format=raw` avec en-tête `Bearer` — les tickets scellés sont réservés aux navigateurs).
+   - pochettes et lecture : pochettes faites (#44) ; lecture en cours, par **ticket de flux** comme Android (`POST /tracks/{id}/stream-ticket`, demandé juste avant chaque morceau : AVPlayer ne pose pas d'en-tête `Authorization`), qualité d'origine seulement, sans cache disque de l'audio.
 4. **Synchronisation des données utilisateur** : `/sync/snapshot` → curseur → `/sync/changes` → ack. Le WebSocket n'est qu'un réveil, jamais une livraison d'état.
 
 Décisions déjà prises : Authorization Code + PKCE par le navigateur système (aucun formulaire de mot de passe) ; sélecteur de source en tête d'écran, ni onglet en plus ni listes mêlées (RFC-003 interdit la fusion des catalogues tant que le rapprochement par empreinte n'existe pas).
 
 Tranché par l'utilisateur pour le catalogue (11 décembre 2026) : pages de 50 à la demande ; écran comme Android ; mini-lecteur visible côté serveur ; échecs dits comme Android (pas de « Réessayer » sur une recherche en échec, un 404 traité comme une panne du serveur) ; recherche à 50 résultats par sorte ; pochette de secours teintée par le titre ; « Recherche sur le serveur… » affiché pendant la frappe.
+
+Tranché par l'utilisateur pour la lecture (12 décembre 2026) : flux par ticket, comme Android ; une seule source à la fois dans la file ; aucune écoute distante comptée pour l'instant ; deux lots en parallèle (G1 pochettes, G2 lecture). À la déconnexion ou au changement de compte ou de serveur, le morceau en cours va au bout puis la file se vide, et « suivant » ou « précédent » la vide tout de suite ; aucun ticket ne part sous un autre compte. Pas de Lire ni d'Aléatoire sur la page d'artiste du serveur, qui ne rend que des albums.
 
 ## Vagues
 
@@ -58,6 +63,7 @@ Tranché par l'utilisateur pour le catalogue (11 décembre 2026) : pages de 50 �
 | Sonic 3 | Lots D1 accueil et réglages (slot 1), D2 historique branché au lecteur (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 6 et 7 | fusionnée : #38, #39 (11 décembre 2026) |
 | Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 | fusionnée : #40, #41 (11 décembre 2026) |
 | Catalogue distant | Lots empilés F1 données puis F2 écrans ; intégration au slot 3, essayée par l'utilisateur sur un vrai serveur ; revues Bitbucket n° 10 et 11 | fusionnée : #42, #43 (12 décembre 2026) |
+| Pochettes et lecture | Lots parallèles G1 pochettes (slot 1) et G2 lecture (slot 2) ; revue Bitbucket n° 12 (G1) ; G2 ajoute l'écran verrouillé après G1 | G1 fusionné : #44 (12 décembre 2026) ; G2 en cours |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
@@ -72,7 +78,10 @@ Issues hors vague : aucune. Défauts notés, sans carte :
 - VoiceOver et `performAccessibilityAudit` jamais passés en conditions réelles ;
 - `InMemoryCatalogSource.callReceived()` n'écoute pas l'annulation : un test qui attend un appel jamais passé pend au lieu d'échouer ;
 - le champ de recherche du catalogue vidé à la déconnexion et au changement de serveur : garanti par le code et les tests, jamais vu à l'écran ;
-- un second 401 juste après un renouvellement réussi remonte « Session expirée. Reconnecte-toi. » sans fermer la session, comme sur Android : l'utilisateur passe par « Se déconnecter » de la page Compte. Refusé à la revue n° 11 ; à reprendre avec Android si le contrat change.
+- un second 401 juste après un renouvellement réussi remonte « Session expirée. Reconnecte-toi. » sans fermer la session, comme sur Android : l'utilisateur passe par « Se déconnecter » de la page Compte. Refusé à la revue n° 11 ; à reprendre avec Android si le contrat change ;
+- aucune réponse du serveur n'est plafonnée en taille (`CatalogClient` comme `ServerArtworkLoader` lisent le corps en entier) : refusé sur une seule route aux revues n° 12 et #44, à décider pour tous les appels à la fois ;
+- une pochette coupée en route n'est pas détectée (ImageIO décode encore un JPEG amputé) ; le serveur annonce toujours la longueur, une connexion fermée avant devrait lever une erreur d'`URLSession` — non éprouvé ;
+- une purge du cache des pochettes pendant que l'app tourne n'a jamais été vue à l'écran (relue du disque à chaque apparition, garanti par le code seulement).
 
 ## Le mode orchestration
 
