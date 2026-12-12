@@ -308,6 +308,26 @@ struct RemotePlaybackTests {
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }
 
+    /// Un morceau qui échoue après le départ du compte ne finira pas : la file
+    /// se vide, sans relance sous le compte quitté.
+    @Test func clearsWhenTheOrphanedTrackFails() async throws {
+        let unreachable = CatalogAccount(
+            server: URL(fileURLWithPath: "/RemotePlaybackTests-\(UUID().uuidString)"),
+            username: "ana",
+        )
+        let source = makeSource(holder: unreachable)
+        let player = makePlayer(source, account: unreachable)
+        player.play(album.songs, startIndex: 0, account: unreachable)
+        await settle(player)
+
+        // L'item vient d'être posé : il charge encore, la file attend sa fin.
+        player.serverAccountChanged(to: Self.other)
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
+
+        try await waitUntil(seconds: 5) { player.currentTrack == nil }
+        #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+
     /// « Suivant » ou « précédent » sur une file orpheline la vident aussitôt.
     @Test(arguments: [true, false])
     func clearsAnOrphanedQueueOnASkip(forward: Bool) async {

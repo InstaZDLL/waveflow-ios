@@ -721,12 +721,17 @@ final class PlaybackController {
     /// lecture d'un morceau plus long que le ticket — un mix de deux heures —,
     /// ni un ticket révoqué : le serveur répond alors 404 à la plage suivante.
     /// Un second échec reste affiché, comme un fichier local illisible.
+    ///
+    /// Orpheline, la file ne réessaie pas — ce serait un ticket sous un compte
+    /// quitté — et ne garde pas non plus un morceau qui ne finira jamais : elle
+    /// se vide, comme à la fin du morceau.
     private func retryFailedRemoteItem() {
-        guard resolving == nil, !retriedFailure,
+        guard resolving == nil,
               player.currentItem?.status == .failed,
-              let remote = currentTrack?.remoteTrack,
-              !isOrphaned
+              let remote = currentTrack?.remoteTrack
         else { return }
+        if isOrphaned { return clearQueue() }
+        guard !retriedFailure else { return }
         retriedFailure = true
         streams.forget()
         resolve(remote, at: position, autoplay: player.rate > 0)
