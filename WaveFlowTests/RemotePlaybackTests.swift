@@ -40,12 +40,13 @@ struct RemotePlaybackTests {
         _ source: InMemoryCatalogSource,
         account: CatalogAccount = Self.account,
         artwork: (any ServerArtworkSource)? = nil,
+        items: @escaping (URL) -> AVPlayerItem = Self.makeItem,
     ) -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             artwork: artwork,
-            makeItem: Self.makeItem,
+            makeItem: items,
         )
         player.serverAccountChanged(to: account)
         return player
@@ -175,6 +176,45 @@ struct RemotePlaybackTests {
         #expect(source.calls.count == 1)
         #expect(player.currentItem == nil)
         #expect(player.position == 42)
+    }
+
+    /// Un saut direct encore en vol, puis un saut différé en pause : la
+    /// reprise part de la seconde cible. L'achèvement du premier — abandonné
+    /// quand l'item est retiré — ne repose pas la sienne.
+    ///
+    /// Un vrai son, servi pour chaque ticket : sur un item qui charge encore
+    /// ([NeverLoading]), le saut s'achève aussitôt, sans rester en vol
+    /// (mesuré), et le défaut ne se montrerait pas.
+    @Test func resumesFromTheDeferredSeekAfterADirectOneInFlight() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RemotePlaybackTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let silence = folder.appendingPathComponent("silence.m4a")
+        try Self.writeSilence(to: silence, seconds: 60)
+
+        let source = makeSource()
+        let player = makePlayer(source, items: { _ in AVPlayerItem(url: silence) })
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+        player.togglePlayPause()
+        try await waitUntil(seconds: 5) { player.currentItem?.status == .readyToPlay }
+
+        player.seek(to: 10)
+        // En vol : sa cible n'est pas encore posée.
+        #expect(player.position != 10)
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.seek(to: 42)
+        // L'achèvement du premier saut arrive par la file principale, sans
+        // barrière qui le signale : ce délai le laisse passer. Le retrait de
+        // la garde fait tomber ce test.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(player.position == 42)
+
+        player.togglePlayPause()
+        await settle(player)
+        try await waitUntil(seconds: 5) { (player.currentItem?.currentTime().seconds ?? 0) >= 42 }
+        player.togglePlayPause()
     }
 
     /// En lecture, le même saut redemande aussitôt, et recharge.
@@ -614,6 +654,21 @@ private final class HeldArtwork: ServerArtworkSource {
 }
 
 extension RemotePlaybackTests {
+
+    /// Du silence encodé en AAC, comme `LibraryScannerTests` le fabrique : un
+    /// fichier que le lecteur joue vraiment.
+    fileprivate static func writeSilence(to url: URL, seconds: Double) throws {
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44_100.0,
+            AVNumberOfChannelsKey: 1,
+        ])
+        let format = file.processingFormat
+        let frames = AVAudioFrameCount(seconds * format.sampleRate)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        try file.write(from: buffer)
+    }
 
     /// Une petite image sur disque, comme celles qu'écrit le chargeur.
     fileprivate static func imageFile() throws -> URL {

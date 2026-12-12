@@ -349,6 +349,11 @@ final class PlaybackController {
         if let remote = currentTrack?.remoteTrack, !isOrphaned,
            resolving != nil || streams.needsTicket(for: remote) {
             position = clamped
+            // Un saut direct encore en vol ne dit plus où est le lecteur : son
+            // achèvement — abandonné quand l'item est retiré, sans position
+            // lisible — reposerait sa cible sur celle-ci, et la reprise
+            // repartirait de là.
+            listening.abandonPendingSeek()
             if resolving != nil {
                 resolvedStart = clamped
             } else if showsPlayingNow {
