@@ -378,8 +378,30 @@ struct CatalogStoreTests {
         #expect(store.search.results.albums.map(\.title) == ["ab"])
     }
 
-    /// Sous un autre compte, la requête du champ repart chez lui.
+    /// Sous un autre compte du même serveur, la requête du champ repart chez
+    /// lui : c'est à ce serveur que l'utilisateur l'a tapée.
     @Test func searchesAgainUnderAnotherAccount() async {
+        let sameServer = CatalogAccount(server: first.server, username: "mara")
+        let sources = Sources()
+        sources.byAccount[first] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho ici"))])
+        let other = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho là-bas"))])
+        sources.byAccount[sameServer] = other
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("écho")
+        await settle(store)
+
+        store.update(account: sameServer)
+        await settle(store)
+
+        #expect(store.search.query == "écho")
+        #expect(other.calls.contains(.search(query: "écho", offset: 0, limit: 50)))
+        #expect(store.search.results.albums.map(\.title) == ["écho là-bas"])
+    }
+
+    /// Un autre serveur ne reçoit pas la requête tapée pour le précédent :
+    /// le champ se vide, et rien ne part chez lui.
+    @Test func forgetsTheQueryOnAnotherServer() async {
         let sources = Sources()
         sources.byAccount[first] = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho ici"))])
         let other = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho là-bas"))])
@@ -392,9 +414,29 @@ struct CatalogStoreTests {
         store.update(account: second)
         await settle(store)
 
-        #expect(store.search.query == "écho")
-        #expect(other.calls.contains(.search(query: "écho", offset: 0, limit: 50)))
-        #expect(store.search.results.albums.map(\.title) == ["écho là-bas"])
+        #expect(store.search.query.isEmpty)
+        #expect(store.search.isActive == false)
+        #expect(!other.calls.contains { if case .search = $0 { true } else { false } })
+    }
+
+    /// Se déconnecter efface la requête : reconnecté, même au même serveur,
+    /// le champ repart vide et rien ne se cherche tout seul.
+    @Test func forgetsTheQueryWhenSigningOut() async {
+        let source = InMemoryCatalogSource(albums: [Fixture.detail(Fixture.album("écho ici"))])
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        store.setSearchQuery("écho")
+        await settle(store)
+
+        store.update(account: nil)
+        #expect(store.search.query.isEmpty)
+        store.update(account: first)
+        await settle(store)
+
+        #expect(store.search.query.isEmpty)
+        #expect(source.calls.filter { if case .search = $0 { true } else { false } }.count == 1)
     }
 
     // MARK: - Détails

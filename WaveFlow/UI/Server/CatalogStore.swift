@@ -77,25 +77,32 @@ final class CatalogStore {
     /// première page des deux listes. Le même compte ne fait rien : c'est ce
     /// qu'est un jeton rafraîchi.
     ///
+    /// La requête du champ ne survit qu'à un changement d'utilisateur sur le
+    /// même serveur. Une déconnexion ou un autre serveur l'efface : relancée
+    /// là-bas, elle enverrait à un serveur un texte que l'utilisateur ne lui
+    /// a jamais adressé.
+    ///
     /// Une page encore ouverte n'a rien à faire ici : elle redemande son
     /// détail quand le compte change, si elle vient de son serveur
     /// (`remotePage`). Les pages d'un autre serveur, elles, se ferment : un
     /// identifiant ne vaut que pour celui qui l'a donné.
     func update(account next: CatalogAccount?) {
         guard next != account else { return }
+        let leavesServer = account != nil && next?.server != account?.server
         account = next
-        dropEverything()
+        dropEverything(forgettingQuery: leavesServer)
         source = next.map(makeSource)
-        // La requête reste dans le champ — c'est ce que l'utilisateur a
-        // tapé —, mais ses résultats venaient de l'autre compte : elle
-        // repart, sous celui-ci.
+        // Sur le même serveur, la requête reste dans le champ — c'est ce que
+        // l'utilisateur a tapé pour lui —, mais ses résultats venaient de
+        // l'autre compte : elle repart, sous celui-ci.
         runSearch()
         loadMoreAlbums()
         loadMoreArtists()
     }
 
-    /// Arrête tout chargement en vol et oublie tout ce qui a été lu.
-    private func dropEverything() {
+    /// Arrête tout chargement en vol et oublie tout ce qui a été lu, et la
+    /// requête du champ avec si [forgettingQuery].
+    private func dropEverything(forgettingQuery: Bool) {
         albumsTask?.cancel()
         artistsTask?.cancel()
         searchTask?.cancel()
@@ -108,7 +115,7 @@ final class CatalogStore {
         artists.reset()
         albumDetails = [:]
         artistDetails = [:]
-        search = RemoteSearchState(query: search.query)
+        search = RemoteSearchState(query: forgettingQuery ? "" : search.query)
     }
 
     // MARK: - Listes

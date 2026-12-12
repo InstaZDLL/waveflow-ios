@@ -603,6 +603,10 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   gardé et à reporter sur Android : « Recherche sur le serveur… »
   s'affiche dès la frappe, délai compris ; Android montre « Aucun
   résultat » pendant ce délai, ce qui ment une fraction de seconde.
+  La requête survit à un changement d'utilisateur sur le même serveur,
+  où elle repart ; une déconnexion ou un autre serveur l'efface, champ
+  compris, pour qu'un serveur ne reçoive jamais un texte tapé pour un
+  autre.
 - **Le compte est une page de la pile**, ouverte par le bouton de barre
   (`person.crop.circle`, l'icône de compte d'Android) : serveur,
   utilisateur, « Se déconnecter ». La ligne « Compte » des réglages
