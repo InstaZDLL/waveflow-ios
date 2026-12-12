@@ -43,15 +43,22 @@ struct RemoteArtwork<Content: View>: View {
         }
         content(file)
             .task(id: Loaded.Key(hash: hash, scope: scope)) {
-                guard let source, file == nil, let url = await source.file(for: hash) else { return }
+                // Sans garde sur le `file` du dernier `body` : SwiftUI ne le
+                // recalcule pas forcément quand la vue réapparaît, et la tâche
+                // relancée lirait un fichier que le système a pu effacer
+                // depuis. `file(for:)` regarde le disque d'abord : une pochette
+                // déjà là ne coûte qu'un `fileExists`, sans requête.
+                guard let source, let url = await source.file(for: hash) else { return }
                 // La tâche annulée — la ligne est partie, ou l'empreinte a
                 // changé — n'écrit rien : la suivante écrira la sienne.
                 guard !Task.isCancelled else { return }
-                loaded = Loaded(hash: hash, scope: scope, file: url)
+                let fresh = Loaded(hash: hash, scope: scope, file: url)
+                // Le même fichier à chaque réapparition : rien à redessiner.
+                if loaded != fresh { loaded = fresh }
             }
     }
 
-    private struct Loaded {
+    private struct Loaded: Equatable {
         struct Key: Hashable {
             let hash: String?
             let scope: ArtworkScope?
