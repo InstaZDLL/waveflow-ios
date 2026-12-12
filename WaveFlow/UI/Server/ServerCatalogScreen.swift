@@ -72,6 +72,7 @@ private struct CatalogHome: View {
     @Binding var view: CatalogView
 
     @Environment(CatalogStore.self) private var catalog
+    @Environment(PlaybackController.self) private var player
     @Environment(\.openRemoteRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -281,9 +282,9 @@ private struct CatalogHome: View {
 
     /// Les trois sections dans une seule liste, comme la recherche de
     /// l'appareil. Le serveur les a classées par pertinence : rien n'est
-    /// retrié ici. Les titres s'affichent sans se jouer : la lecture du
-    /// serveur viendra avec la tranche suivante, et une ligne qui répond
-    /// sans rien jouer mentirait.
+    /// retrié ici. Un titre touché se joue **seul**, comme sur Android : la
+    /// recherche n'est pas une file, et enchaîner sur le résultat suivant
+    /// jouerait un morceau que rien ne lie au premier.
     @ViewBuilder
     private func searchResults(_ results: RemoteSearchResults) -> some View {
         if !results.songs.isEmpty {
@@ -294,7 +295,11 @@ private struct CatalogHome: View {
                         title: song.title,
                         subtitle: song.artist.orUnknownArtist,
                         duration: song.duration,
+                        isCurrent: player.currentTrack?.isRemote(song.id, under: catalog.account) == true,
                         artwork: (url: artwork, seed: song.album?.nonBlank ?? song.title),
+                        action: catalog.account.map { account in
+                            { player.play([song], startIndex: 0, account: account) }
+                        },
                     )
                 }
                 .sonicListRow(gutter: gutter)

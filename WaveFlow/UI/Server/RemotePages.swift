@@ -3,9 +3,10 @@ import SwiftUI
 /// La page d'un album du serveur : la page de collection de Sonic
 /// (`CollectionPage`) sur un détail chargé par le réseau.
 ///
-/// Sans Lire ni Aléatoire, et des pistes qui ne répondent pas au toucher :
-/// rien du serveur ne se joue encore. La lecture arrive avec la tranche
-/// suivante ; d'ici là, un bouton qui ne lirait rien mentirait.
+/// Lire, Aléatoire et le toucher d'une piste lancent l'album comme file du
+/// serveur — à partir de cette piste pour un toucher —, sous le compte qui a
+/// lu la page. Une page d'un autre serveur ne montre pas son détail : elle n'a
+/// rien à lancer.
 ///
 /// La page demande son détail à son ouverture, puis chaque fois que le compte
 /// change : un autre compte vide le store, et la page, encore dans la pile,
@@ -18,6 +19,7 @@ struct RemoteAlbumScreen: View {
     let origin: URL
 
     @Environment(CatalogStore.self) private var catalog
+    @Environment(PlaybackController.self) private var player
 
     var body: some View {
         Group {
@@ -43,24 +45,38 @@ struct RemoteAlbumScreen: View {
 
     private func page(_ detail: RemoteAlbumDetail, artwork: URL?) -> some View {
         let album = detail.album
+        // `remotePage` ne rend `.ready` que sous un compte du serveur
+        // d'origine : il est là, mais rien ne l'oblige au compilateur.
+        let account = catalog.account
+        let songs = detail.songs
         return CollectionPage(
             kind: .album,
             title: album.title,
             subtitle: album.artist.orUnknownArtist,
             artworkURL: artwork,
             seed: album.title,
-            meta: remoteAlbumMetaLine(detail.songs),
+            meta: remoteAlbumMetaLine(songs),
+            play: songs.isEmpty ? nil : account.map { account in
+                (
+                    play: { player.play(songs, startIndex: 0, account: account) },
+                    shuffle: { player.playShuffled(songs, account: account) },
+                )
+            },
         ) { gutter in
             if detail.songs.isEmpty {
                 EmptyState(title: "Rien à écouter ici.", detail: "Le serveur ne connaît aucune piste de cet album.")
                     .padding(.horizontal, gutter)
                     .sonicListBlock()
             } else {
-                ForEach(detail.songs) { song in
+                ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                     TrackRow(
                         title: song.title,
                         subtitle: remoteTrackSubtitle(song, on: album),
                         duration: song.duration,
+                        isCurrent: player.currentTrack?.isRemote(song.id, under: account) == true,
+                        action: account.map { account in
+                            { player.play(songs, startIndex: index, account: account) }
+                        },
                     )
                     .sonicListRow(gutter: gutter)
                 }

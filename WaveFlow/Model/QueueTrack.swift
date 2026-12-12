@@ -1,0 +1,110 @@
+import Foundation
+
+/// Un morceau du serveur dans la file, avec le compte sous lequel il a été
+/// lancé.
+///
+/// Le compte voyage avec le morceau parce que le ticket de flux se demande au
+/// chargement, parfois une heure après la construction de la file : il ne
+/// doit partir que sous ce compte-là, jamais sous celui qui serait connecté
+/// entre-temps.
+nonisolated struct RemoteTrack: Hashable, Sendable {
+    let song: RemoteSong
+    let account: CatalogAccount
+}
+
+/// Ce que porte la file de lecture : un fichier de l'appareil **ou** un
+/// morceau du serveur.
+///
+/// Une file n'en mêle jamais deux sortes : lancer l'une remplace l'autre
+/// (RFC-003 sépare les deux sources, et Android fait de même). Le type le
+/// permettrait ; c'est `PlaybackController`, qui seul construit des files, qui
+/// l'exclut.
+///
+/// Tout ce qui retient des morceaux par leur identifiant — l'historique
+/// d'écoute, les playlists, « Reprendre », la suggestion du jour — lit
+/// [localSong], jamais cette valeur : un morceau du serveur n'y entre pas, et
+/// son identifiant ([ID.remote]) ne peut pas se confondre avec le chemin
+/// relatif d'un `Song`.
+nonisolated enum QueueTrack: Identifiable, Hashable, Sendable {
+
+    case local(Song)
+    case remote(RemoteTrack)
+
+    /// Deux espaces d'identifiants disjoints par construction : un UUID du
+    /// serveur ne vaudra jamais le chemin d'un fichier, même s'ils s'écrivent
+    /// pareil. Le compte en fait partie : le même morceau lancé sous deux
+    /// comptes n'est pas le même élément de file.
+    enum ID: Hashable, Sendable {
+        case local(String)
+        case remote(account: CatalogAccount, trackID: String)
+    }
+
+    var id: ID {
+        switch self {
+        case .local(let song): .local(song.id)
+        case .remote(let track): .remote(account: track.account, trackID: track.song.id)
+        }
+    }
+
+    /// Le fichier de l'appareil, `nil` pour un morceau du serveur.
+    var localSong: Song? {
+        if case .local(let song) = self { song } else { nil }
+    }
+
+    /// Ce que le compte d'écoute rapporte à l'historique : le chemin du
+    /// fichier, jamais rien pour un morceau du serveur — une écoute distante
+    /// n'est comptée ni ici ni sur le serveur.
+    var listeningID: String? { localSong?.id }
+
+    /// Le morceau du serveur, `nil` pour un fichier de l'appareil.
+    var remoteTrack: RemoteTrack? {
+        if case .remote(let track) = self { track } else { nil }
+    }
+
+    var title: String {
+        switch self {
+        case .local(let song): song.title
+        case .remote(let track): track.song.title
+        }
+    }
+
+    /// Les mêmes replis qu'un `Song` : un tag absent se dit, il ne laisse pas
+    /// de vide.
+    var displayArtist: String {
+        switch self {
+        case .local(let song): song.displayArtist
+        case .remote(let track): track.song.artist.orUnknownArtist
+        }
+    }
+
+    var album: String? {
+        switch self {
+        case .local(let song): song.album
+        case .remote(let track): track.song.album
+        }
+    }
+
+    var displayAlbum: String { album?.nonBlank ?? "Album inconnu" }
+
+    /// La durée annoncée, en secondes, avant que l'item ne connaisse la
+    /// sienne.
+    var duration: TimeInterval {
+        switch self {
+        case .local(let song): song.duration
+        case .remote(let track): track.song.duration
+        }
+    }
+
+    /// Ce morceau est-il le morceau `songID` du serveur, lancé sous
+    /// `account` ? Ce qui allume une ligne du catalogue : le même identifiant
+    /// sous un autre compte ne désigne pas forcément le même morceau.
+    func isRemote(_ songID: String, under account: CatalogAccount?) -> Bool {
+        guard let track = remoteTrack, let account else { return false }
+        return track.song.id == songID && track.account == account
+    }
+
+    /// La pochette sur disque. Toujours `nil` pour un morceau du serveur : sa
+    /// pochette se télécharge par empreinte, ce que le lecteur ne fait pas
+    /// encore.
+    var artworkURL: URL? { localSong?.artworkURL }
+}

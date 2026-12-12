@@ -24,6 +24,11 @@ import SwiftUI
 /// la page lance la file d'essai du lecteur (celle de la page `mini`) : le
 /// mini-lecteur paraît en bas de l'écran serveur, et ouvre le lecteur.
 ///
+/// « Lire », « Aléatoire » et les morceaux d'un album ou de la recherche
+/// lancent bien une file du serveur : le lecteur demande ses tickets à ce
+/// même catalogue ([streamSource]). Leurs URL ne mènent à aucun serveur — le
+/// lecteur montre le morceau, puis l'arrêt d'un morceau illisible.
+///
 /// D'autres mots ouvrent un état sans toucher l'écran : `artists` (la
 /// pastille Artistes), `search:<requête>`, `album:<id>` et `artist:<id>` (les
 /// identifiants du catalogue d'essai : `album-0`…`album-129`,
@@ -55,12 +60,13 @@ struct ServerGalleryPage: View {
             view: $view,
             account: ServerAccount(server: GalleryCatalog.account.server.host() ?? "", username: "nayeon") {},
         )
-        .floatingMiniPlayer(isEnabled: player.currentSong != nil) { showsPlayer = true }
+        .floatingMiniPlayer(isEnabled: player.currentTrack != nil) { showsPlayer = true }
         .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
         .environment(catalog)
         .environment(\.serverArtwork, GalleryArtwork.shared)
         .task {
             catalog.update(account: GalleryCatalog.account)
+            player.serverAccountChanged(to: GalleryCatalog.account)
             if playing { player.play(GallerySamples.songs(), startIndex: 0) }
             openRequested()
         }
@@ -68,6 +74,10 @@ struct ServerGalleryPage: View {
 }
 
 extension ServerGalleryPage {
+
+    /// Les tickets de flux du lecteur de l'app quand la galerie est ouverte :
+    /// le catalogue d'essai, servi au compte de la galerie.
+    static var streamSource: any CatalogSource { GalleryCatalog.source(.full) }
 
     /// `end` : la grille descend à sa dernière rangée à chaque page reçue
     /// (`CatalogHome`), qui demande alors la suivante — le défilement jusqu'au
@@ -109,7 +119,7 @@ private enum GalleryCatalog {
         case .full: SlowSource(base: full(), failingAlbumOffsets: [])
         case .failFirst: SlowSource(base: full(), failingAlbumOffsets: [0])
         case .failMore: SlowSource(base: full(), failingAlbumOffsets: [CatalogPage.size])
-        case .empty: SlowSource(base: InMemoryCatalogSource(), failingAlbumOffsets: [])
+        case .empty: SlowSource(base: InMemoryCatalogSource(holder: account), failingAlbumOffsets: [])
         }
     }
 
@@ -157,7 +167,7 @@ private enum GalleryCatalog {
                 appearsOn: [],
             ))
         }
-        return InMemoryCatalogSource(albums: albums, artists: artists)
+        return InMemoryCatalogSource(albums: albums, artists: artists, holder: account)
     }
 
     private static func album(_ index: Int, artistIndex: Int) -> RemoteAlbumDetail {

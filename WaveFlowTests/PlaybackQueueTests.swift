@@ -11,7 +11,7 @@ struct PlaybackQueueTests {
     // MARK: - Chargement
 
     @Test func loadsAndStartsAtTheRequestedIndex() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 1)
 
         #expect(queue.current?.id == "2")
@@ -21,7 +21,7 @@ struct PlaybackQueueTests {
     /// La file est laissée intacte plutôt que vidée : un appel douteux ne doit
     /// pas interrompre ce qui joue.
     @Test func anOutOfBoundsIndexLeavesTheQueueUntouched() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(2), startingAt: 0)
 
         #expect(queue.load(songs(5), startingAt: 9) == false)
@@ -31,14 +31,14 @@ struct PlaybackQueueTests {
 
     @Test func loadsStartingAtASongFoundByIdentifier() {
         let list = songs(3)
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(list, startingAt: list[2])
 
         #expect(queue.current?.id == "3")
     }
 
     @Test func loadingOnASongAbsentFromTheListIsRejected() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
 
         #expect(queue.load(songs(3), startingAt: song("absent")) == false)
         #expect(queue.isEmpty)
@@ -47,7 +47,7 @@ struct PlaybackQueueTests {
     // MARK: - Suivant
 
     @Test func nextMovesForward() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
 
         #expect(queue.next(userInitiated: true) == .play)
@@ -55,7 +55,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func nextAtTheEndWithoutRepeatStops() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(2), startingAt: 1)
 
         #expect(queue.next(userInitiated: true) == .stop)
@@ -64,7 +64,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func nextAtTheEndWithRepeatAllWrapsToTheFirst() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 2)
         queue.repeatMode = .all
 
@@ -75,7 +75,7 @@ struct PlaybackQueueTests {
     /// La fin naturelle d'un morceau respecte « répéter le morceau » : elle le
     /// rejoue sans changer de piste.
     @Test func aTrackEndingUnderRepeatOneRestartsTheSameSong() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
         queue.repeatMode = .one
 
@@ -85,7 +85,7 @@ struct PlaybackQueueTests {
 
     /// Le bouton « suivant », lui, l'ignore — sinon il ne ferait rien.
     @Test func theNextButtonOverridesRepeatOne() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
         queue.repeatMode = .one
 
@@ -96,7 +96,7 @@ struct PlaybackQueueTests {
     // MARK: - Précédent
 
     @Test func previousMovesBackWithinTheThreshold() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 2)
 
         #expect(queue.previous(elapsed: 1) == .play)
@@ -106,24 +106,24 @@ struct PlaybackQueueTests {
     /// Convention iOS : passé le seuil, « précédent » rembobine le morceau
     /// courant au lieu de revenir en arrière.
     @Test func previousBeyondTheThresholdRewindsInPlace() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 2)
 
-        #expect(queue.previous(elapsed: PlaybackQueue.restartThreshold + 0.1) == .rewind)
+        #expect(queue.previous(elapsed: PlaybackQueue<Song>.restartThreshold + 0.1) == .rewind)
         #expect(queue.current?.id == "3")
     }
 
     /// La borne elle-même recule encore — c'est « au-delà » qui rembobine.
     @Test func previousExactlyAtTheThresholdStillMovesBack() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 2)
 
-        #expect(queue.previous(elapsed: PlaybackQueue.restartThreshold) == .play)
+        #expect(queue.previous(elapsed: PlaybackQueue<Song>.restartThreshold) == .play)
         #expect(queue.current?.id == "2")
     }
 
     @Test func previousBeforeTheFirstSongRewindsRatherThanLeavingTheQueue() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
 
         #expect(queue.previous(elapsed: 0) == .rewind)
@@ -131,7 +131,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func previousBeforeTheFirstSongWithRepeatAllWrapsToTheLast() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
         queue.repeatMode = .all
 
@@ -142,7 +142,7 @@ struct PlaybackQueueTests {
     // MARK: - Aléatoire
 
     @Test func loadShuffledEnablesShuffleAndStartsAtTheGivenIndex() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.loadShuffled(songs(4), startingAt: 2)
 
         #expect(queue.shuffleEnabled)
@@ -152,7 +152,7 @@ struct PlaybackQueueTests {
     /// L'invariant qui compte : l'ordre aléatoire est une permutation, pas un
     /// tirage avec remise — chaque morceau passe une fois et une seule.
     @Test func shuffleTraversesEverySongExactlyOnce() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.loadShuffled(songs(5), startingAt: 0)
 
         var visited = [queue.current?.id]
@@ -168,7 +168,7 @@ struct PlaybackQueueTests {
 
     /// Basculer l'aléatoire ne doit jamais interrompre ce qui joue.
     @Test func togglingShuffleKeepsTheCurrentSong() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(5), startingAt: 3)
 
         queue.toggleShuffle()
@@ -178,7 +178,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func turningShuffleOffRestoresTheNaturalOrder() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.loadShuffled(songs(4), startingAt: 1)
 
         queue.toggleShuffle()
@@ -193,7 +193,7 @@ struct PlaybackQueueTests {
     // MARK: - Ce qui vient
 
     @Test func nextUpIsTheFollowingSongInNaturalOrder() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
 
         #expect(queue.nextUp?.id == "2")
@@ -201,14 +201,14 @@ struct PlaybackQueueTests {
 
     /// Fin de file sans répétition : rien à nommer, le dock dit « File ».
     @Test func nextUpAtTheEndWithoutRepeatIsNil() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 2)
 
         #expect(queue.nextUp == nil)
     }
 
     @Test func nextUpAtTheEndWithRepeatAllIsTheFirstSong() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 2)
         queue.repeatMode = .all
 
@@ -216,7 +216,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func nextUpOfASingleSongUnderRepeatAllIsItself() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(1), startingAt: 0)
         queue.repeatMode = .all
 
@@ -226,7 +226,7 @@ struct PlaybackQueueTests {
     /// En répétition d'un titre, c'est lui qui rejoue : la file n'a pas de
     /// suivant à nommer, même en son milieu.
     @Test func nextUpUnderRepeatOneIsNil() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 0)
         queue.repeatMode = .one
 
@@ -240,7 +240,7 @@ struct PlaybackQueueTests {
     /// premier pas de l'ordre tiré qui n'est pas celui de la liste.
     @Test(arguments: [RepeatMode.off, .all])
     func nextUpUnderShuffleIsWhatPlaysNext(repeatMode: RepeatMode) {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.loadShuffled(songs(8), startingAt: 3)
         queue.repeatMode = repeatMode
 
@@ -265,7 +265,7 @@ struct PlaybackQueueTests {
     /// Avant, courant et après recomposent la file : chaque morceau une fois,
     /// dans l'ordre où la traversée les visite.
     @Test func previousAndUpcomingSplitTheShuffledOrderAroundTheCurrentSong() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.loadShuffled(songs(6), startingAt: 4)
 
         var visited = [queue.current?.id]
@@ -283,7 +283,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func upcomingIsInNaturalOrderWithoutShuffle() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(4), startingAt: 1)
 
         #expect(queue.previousInOrder.map(\.id) == ["1"])
@@ -293,7 +293,7 @@ struct PlaybackQueueTests {
     /// « Piste n sur N » compte dans l'ordre de traversée : une file mélangée
     /// démarre à la piste 1, quel que soit le rang du morceau dans la liste.
     @Test func currentPositionCountsInTheTraversalOrder() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(5), startingAt: 2)
         #expect(queue.currentPosition == 3)
 
@@ -304,7 +304,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func jumpingToAPositionPlaysTheSongThere() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(5), startingAt: 0)
 
         #expect(queue.jump(toPosition: 4) == .play)
@@ -315,7 +315,7 @@ struct PlaybackQueueTests {
     /// En aléatoire, sauter ne retire pas l'ordre : ce qui suivait le
     /// morceau choisi le suit toujours.
     @Test func jumpingUnderShuffleKeepsTheDrawnOrder() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.loadShuffled(songs(6), startingAt: 0)
         let after = queue.upcoming.map(\.id)
 
@@ -325,7 +325,7 @@ struct PlaybackQueueTests {
     }
 
     @Test func jumpingOutOfTheQueueIsRejected() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 1)
 
         #expect(queue.jump(toPosition: 0) == nil)
@@ -336,7 +336,7 @@ struct PlaybackQueueTests {
     /// Une position nulle ou négative est refusée avant tout calcul :
     /// `Int.min - 1` déborderait et arrêterait l'app.
     @Test func jumpingToANonPositivePositionIsRejected() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         queue.load(songs(3), startingAt: 1)
 
         #expect(queue.jump(toPosition: -1) == nil)
@@ -346,7 +346,7 @@ struct PlaybackQueueTests {
 
     /// Le compte de la suite est celui de [upcoming], sans la recopier.
     @Test func upcomingCountMatchesTheUpcomingSongs() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
         #expect(queue.upcomingCount == 0)
 
         queue.load(songs(5), startingAt: 1)
@@ -363,7 +363,7 @@ struct PlaybackQueueTests {
     // MARK: - File vide
 
     @Test func anEmptyQueueHasNothingToPlay() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
 
         #expect(queue.current == nil)
         #expect(queue.isEmpty)
@@ -371,7 +371,7 @@ struct PlaybackQueueTests {
         #expect(queue.previous(elapsed: 0) == nil)
         // Au-delà du seuil aussi : sans rien qui joue, il n'y a pas plus à
         // rembobiner qu'à reculer.
-        #expect(queue.previous(elapsed: PlaybackQueue.restartThreshold + 1) == nil)
+        #expect(queue.previous(elapsed: PlaybackQueue<Song>.restartThreshold + 1) == nil)
         #expect(queue.nextUp == nil)
         #expect(queue.currentPosition == nil)
         #expect(queue.upcoming.isEmpty)
@@ -382,7 +382,7 @@ struct PlaybackQueueTests {
     // MARK: - Modes
 
     @Test func repeatModeCyclesOffAllOne() {
-        var queue = PlaybackQueue()
+        var queue = PlaybackQueue<Song>()
 
         #expect(queue.repeatMode == .off)
         queue.cycleRepeatMode()
@@ -391,6 +391,24 @@ struct PlaybackQueueTests {
         #expect(queue.repeatMode == .one)
         queue.cycleRepeatMode()
         #expect(queue.repeatMode == .off)
+    }
+
+    /// Vider la file — celle du serveur dont le compte est parti — ne remet
+    /// pas les réglages du lecteur à zéro : la file suivante les retrouve.
+    @Test func clearingEmptiesTheQueueButKeepsTheModes() {
+        var queue = PlaybackQueue<Song>()
+        queue.loadShuffled(songs(3), startingAt: 1)
+        queue.cycleRepeatMode()
+
+        queue.clear()
+
+        #expect(queue.isEmpty)
+        #expect(queue.current == nil)
+        #expect(queue.currentPosition == nil)
+        #expect(queue.upcoming.isEmpty)
+        #expect(queue.next(userInitiated: true) == nil)
+        #expect(queue.shuffleEnabled)
+        #expect(queue.repeatMode == .all)
     }
 
     // MARK: - Fixtures

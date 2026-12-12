@@ -26,9 +26,12 @@ struct CollectionPage<Rows: View>: View {
     /// « Album · 9 titres · 42 min ».
     let meta: String?
     /// Les pistes, dans l'ordre affiché : la file que lancent Lire et
-    /// Aléatoire. Vide pour une page du serveur, que rien ne joue encore :
-    /// ni Lire ni Aléatoire n'y paraissent.
+    /// Aléatoire. Vide pour une page du serveur, qui donne ses actions
+    /// ([remotePlay]).
     let queue: [Song]
+    /// Lire et Aléatoire d'une page du serveur, dont les pistes ne sont pas
+    /// des `Song`. `nil` : ni l'un ni l'autre ne paraît.
+    let remotePlay: (play: () -> Void, shuffle: () -> Void)?
     /// Les lignes sous l'en-tête, avec la gouttière de la page.
     @ViewBuilder var rows: (_ gutter: CGFloat) -> Rows
 
@@ -64,10 +67,11 @@ struct CollectionPage<Rows: View>: View {
         )
     }
 
-    /// Une page dont les pistes ne se jouent pas d'ici — celle d'un album ou
-    /// d'un artiste du serveur (RFC-003 : ce ne sont pas des `Song`) : sa
-    /// ligne lui est donnée, et ni Lire ni Aléatoire ne paraissent plutôt que
-    /// de mentir.
+    /// Une page du serveur — album ou artiste (RFC-003 : ses pistes ne sont
+    /// pas des `Song`) : sa ligne lui est donnée, et Lire et Aléatoire
+    /// lancent ce qu'elle dit. Sans eux — la page d'un artiste, dont le
+    /// serveur rend les albums et non les pistes —, ni l'un ni l'autre ne
+    /// paraît plutôt que de mentir.
     init(
         kind: CollectionKind,
         title: String,
@@ -75,9 +79,20 @@ struct CollectionPage<Rows: View>: View {
         artworkURL: URL?,
         seed: String,
         meta: String?,
+        play: (play: () -> Void, shuffle: () -> Void)? = nil,
         @ViewBuilder rows: @escaping (_ gutter: CGFloat) -> Rows,
     ) {
-        self.init(kind: kind, title: title, subtitle: subtitle, artworkURL: artworkURL, seed: seed, meta: meta, queue: [], rows: rows)
+        self.init(
+            kind: kind,
+            title: title,
+            subtitle: subtitle,
+            artworkURL: artworkURL,
+            seed: seed,
+            meta: meta,
+            queue: [],
+            remotePlay: play,
+            rows: rows,
+        )
     }
 
     private init(
@@ -88,6 +103,7 @@ struct CollectionPage<Rows: View>: View {
         seed: String,
         meta: String?,
         queue: [Song],
+        remotePlay: (play: () -> Void, shuffle: () -> Void)? = nil,
         rows: @escaping (_ gutter: CGFloat) -> Rows,
     ) {
         self.kind = kind
@@ -97,6 +113,7 @@ struct CollectionPage<Rows: View>: View {
         self.seed = seed
         self.meta = meta
         self.queue = queue
+        self.remotePlay = remotePlay
         self.rows = rows
     }
 
@@ -114,8 +131,8 @@ struct CollectionPage<Rows: View>: View {
                 seed: seed,
                 side: side,
                 scroll: scroll,
-                onPlay: queue.isEmpty ? nil : { player.playFirst(queue) },
-                onShuffle: queue.isEmpty ? nil : { player.playShuffled(queue) },
+                onPlay: remotePlay?.play ?? (queue.isEmpty ? nil : { player.playFirst(queue) }),
+                onShuffle: remotePlay?.shuffle ?? (queue.isEmpty ? nil : { player.playShuffled(queue) }),
             )
             .padding(.horizontal, gutter)
             .sonicListBlock()

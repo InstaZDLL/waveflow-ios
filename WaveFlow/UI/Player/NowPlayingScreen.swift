@@ -31,7 +31,7 @@ struct NowPlayingScreen: View {
 
     /// La file peut se vider pendant que l'écran redescend : on garde le
     /// dernier morceau connu plutôt que de le faire disparaître d'un coup.
-    @State private var lastSong: Song?
+    @State private var lastSong: QueueTrack?
 
     @State private var showsQueue = false
 
@@ -39,20 +39,20 @@ struct NowPlayingScreen: View {
         // Le cache d'abord : une pochette déjà lue donne sa nappe dès la
         // première image, sans fondu à chaque ouverture du lecteur. Le fondu
         // reste pour un vrai changement de morceau.
-        let accent = ArtworkAccent.cached(for: player.currentSong?.artworkURL) ?? dominant
+        let accent = ArtworkAccent.cached(for: player.currentTrack?.artworkURL) ?? dominant
         let pool = Atmosphere.pool(dominant: accent, dark: colorScheme == .dark)
         ZStack {
             AtmosphereBackground(pool: pool)
 
-            if let song = player.currentSong ?? lastSong {
+            if let song = player.currentTrack ?? lastSong {
                 content(for: song, pool: pool)
             } else {
                 ContentUnavailableView("Rien en lecture", systemImage: "music.note")
             }
         }
         .sonicPage()
-        .task(id: player.currentSong?.artworkURL) {
-            let color = await ArtworkAccent.dominant(for: player.currentSong?.artworkURL)
+        .task(id: player.currentTrack?.artworkURL) {
+            let color = await ArtworkAccent.dominant(for: player.currentTrack?.artworkURL)
             // La tâche d'un morceau quitté est annulée, mais l'extraction
             // détachée va au bout : sans cette garde, une pochette lente à
             // lire repeindrait la nappe du morceau suivant. Course non
@@ -60,7 +60,7 @@ struct NowPlayingScreen: View {
             guard !Task.isCancelled else { return }
             dominant = color
         }
-        .onChange(of: player.currentSong, initial: true) { _, song in
+        .onChange(of: player.currentTrack, initial: true) { _, song in
             if let song { lastSong = song }
         }
         .sheet(isPresented: $showsQueue) {
@@ -71,7 +71,7 @@ struct NowPlayingScreen: View {
         .accessibilityAction(.escape) { dismiss() }
     }
 
-    private func content(for song: Song, pool: SonicRGB) -> some View {
+    private func content(for song: QueueTrack, pool: SonicRGB) -> some View {
         VStack(spacing: 0) {
             NowPlayingTopBar(song: song) { dismiss() }
 
@@ -187,7 +187,7 @@ private struct NowPlayingTopBar: View {
 
     @Environment(PlaybackController.self) private var player
 
-    let song: Song
+    let song: QueueTrack
     let onCollapse: () -> Void
 
     var body: some View {
@@ -246,7 +246,9 @@ private struct NowPlayingTopBar: View {
         if let position = player.currentPosition, player.queue.count > 1 {
             return "Piste \(formatCount(position)) sur \(formatCount(player.queue.count))"
         }
-        return song.album?.nonBlank ?? "Bibliothèque locale"
+        // La source se nomme comme l'écran qui l'a lancée : « Serveur » pour
+        // un morceau distant, que « Bibliothèque locale » donnerait à tort.
+        return song.album?.nonBlank ?? (song.localSong == nil ? "Serveur" : "Bibliothèque locale")
     }
 }
 
@@ -259,7 +261,7 @@ private struct NowPlayingTopBar: View {
 /// de couper les commandes. Tant que tout tient, rien ne défile.
 private struct NowPlayingBody: View {
 
-    let song: Song
+    let song: QueueTrack
     let pool: SonicRGB
     let height: CGFloat
     let gutter: CGFloat
@@ -416,7 +418,7 @@ private struct CoverStage: View {
     @Environment(PlaybackController.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let song: Song
+    let song: QueueTrack
     let pool: SonicRGB
     let onCollapse: () -> Void
 
@@ -477,7 +479,7 @@ private struct CoverStage: View {
 /// ligne en seconde encre. Aligné à gauche, collé au pont.
 private struct TitleBlock: View {
 
-    let song: Song
+    let song: QueueTrack
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

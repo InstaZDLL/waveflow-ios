@@ -31,8 +31,6 @@ struct WaveFlowApp: App {
         let stores = Self.makeLocalStores()
         _playlistStore = State(initialValue: stores.playlists)
         _playHistoryStore = State(initialValue: stores.history)
-        // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
-        _player = State(initialValue: PlaybackController(history: stores.history))
         // Le catalogue lit le serveur avec la session de la connexion : la
         // même, pour qu'un seul rafraîchissement de jeton soit en vol. Le
         // client est sans état et lit la session courante à chaque appel :
@@ -45,6 +43,12 @@ struct WaveFlowApp: App {
         // deux écrans — ou le lecteur — qui demandent la même empreinte ne la
         // téléchargent qu'une fois.
         _serverArtwork = State(initialValue: ServerArtworkLoader(connection: connection))
+        // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
+        // Ses tickets de flux passent par la même connexion que le catalogue.
+        _player = State(initialValue: PlaybackController(
+            history: stores.history,
+            streams: StreamResolver(source: Self.streamSource(connection)),
+        ))
     }
 
     var body: some Scene {
@@ -75,6 +79,16 @@ struct WaveFlowApp: App {
             .environment(serverConnection)
             .environment(catalogStore)
             .environment(\.serverArtwork, serverArtwork)
+    }
+
+    /// Où le lecteur demande ses tickets de flux : le serveur connecté, ou le
+    /// catalogue d'essai quand la galerie Debug est ouverte — elle partage le
+    /// lecteur de l'app, et ses morceaux n'existent sur aucun serveur.
+    private static func streamSource(_ connection: ServerConnection) -> any CatalogSource {
+        #if DEBUG
+        if SonicGallery.isRequested { return ServerGalleryPage.streamSource }
+        #endif
+        return CatalogClient(connection: connection)
     }
 
     /// Le stockage local — playlists et historique d'écoute —, ouvert au

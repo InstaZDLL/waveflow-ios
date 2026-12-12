@@ -31,7 +31,7 @@ struct MiniPlayer: View {
     let onExpand: () -> Void
 
     var body: some View {
-        if let song = player.currentSong {
+        if let song = player.currentTrack {
             HStack(spacing: 10) {
                 summary(for: song)
 
@@ -69,7 +69,7 @@ struct MiniPlayer: View {
 
     /// La vignette, le titre, l'artiste et le sillage : la part qui ouvre le
     /// lecteur, un seul élément pour VoiceOver.
-    private func summary(for song: Song) -> some View {
+    private func summary(for song: QueueTrack) -> some View {
         Button(action: onExpand) {
             HStack(spacing: 10) {
                 Artwork(url: song.artworkURL, seed: song.album?.nonBlank ?? song.title)
