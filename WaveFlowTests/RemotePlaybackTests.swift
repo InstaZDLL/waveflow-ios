@@ -309,6 +309,23 @@ struct RemotePlaybackTests {
         #expect(player.nowPlayingArtwork == second)
     }
 
+    /// Le compte de la file quitté, son morceau finit sans pochette à l'écran
+    /// verrouillé, comme dans l'app.
+    @Test func dropsTheArtworkWhenTheAccountOfTheQueueIsLeft() async throws {
+        let artwork = HeldArtwork()
+        let file = try Self.imageFile()
+        artwork.cached["h1"] = file
+        let player = makePlayer(makeSource(), artwork: artwork)
+        player.play([Fixture.song("a-1", artworkHash: "h1")], startIndex: 0, account: Self.account)
+        await settle(player)
+        #expect(player.nowPlayingArtwork == file)
+
+        player.serverAccountChanged(to: nil)
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
+        #expect(player.nowPlayingArtwork == nil)
+    }
+
     /// Le compte change entre la création du chargement et son départ : la
     /// tâche ne demande rien sous le nouveau compte.
     @Test func asksNoArtworkOnceTheAccountChangedBeforeTheLoadStarts() async {

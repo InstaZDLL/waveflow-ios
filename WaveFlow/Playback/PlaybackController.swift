@@ -295,8 +295,23 @@ final class PlaybackController {
         if let track = currentTrack?.remoteTrack, track.account != account { leftAccount = true }
         guard isOrphaned else { return }
         if resolving != nil || player.currentItem == nil || player.currentItem?.status == .failed || end.reached {
-            clearQueue()
+            return clearQueue()
         }
+        dropNowPlayingArtwork()
+    }
+
+    /// Le morceau d'une file orpheline finit sans sa pochette, à l'écran
+    /// verrouillé comme dans l'app (`TrackArtwork`) : la pochette publiée est
+    /// retirée, le reste — titre, durée, position — gardé, et un chargement
+    /// en cours abandonné.
+    private func dropNowPlayingArtwork() {
+        artworkLoad?.cancel()
+        artworkLoad = nil
+        guard nowPlayingArtwork != nil else { return }
+        nowPlayingArtwork = nil
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        info[MPMediaItemPropertyArtwork] = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     /// La file vient du serveur, sous un compte qui n'est plus connecté — ou
