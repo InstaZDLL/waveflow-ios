@@ -226,8 +226,10 @@ final class ServerArtworkLoader: ServerArtworkSource {
     ///
     /// Ce n'est pas une garde contre une image coupée en route : avec des
     /// données en mémoire, ImageIO la dit complète, et un JPEG amputé de
-    /// moitié se décode encore, le manque comblé (mesuré). Une connexion
-    /// fermée avant la longueur annoncée est en principe une erreur
+    /// moitié se décode encore, le manque comblé (mesuré). Le serveur annonce
+    /// toujours la longueur : la route rend le fichier entier d'un bloc, hors
+    /// de la couche de compression (`media/artwork.rs`, `app/router.rs`).
+    /// Une connexion fermée avant cette longueur est en principe une erreur
     /// d'`URLSession`, qui n'arrive pas jusqu'ici — non éprouvé. Ni une garde
     /// contre une image corrompue au-dedans : le serveur la rendrait à
     /// l'identique à chaque demande — le contenu derrière une empreinte ne
