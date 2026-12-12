@@ -15,7 +15,7 @@ import Foundation
 /// d'un autre en annonçant la même empreinte.
 ///
 /// Rien que Foundation : l'image n'est pas décodée ici. Ce qu'on rend est une
-/// **URL de fichier**, que `Artwork`, `ArtworkAccent` et, plus tard,
+/// **URL de fichier**, que `Artwork`, `ArtworkAccent` et
 /// l'écran verrouillé lisent comme les pochettes extraites de la bibliothèque locale.
 nonisolated struct ArtworkDiskCache: Sendable {
 
@@ -61,7 +61,7 @@ nonisolated struct ArtworkDiskCache: Sendable {
     /// Écrit la pochette et rend son fichier.
     ///
     /// L'écriture est atomique : une lecture concurrente — une autre ligne,
-    /// plus tard l'écran verrouillé — voit l'ancien état ou le fichier complet, jamais
+    /// l'écran verrouillé — voit l'ancien état ou le fichier complet, jamais
     /// une image tronquée qu'elle prendrait pour illisible.
     @discardableResult
     func store(_ data: Data, hash: String, server: URL) throws -> URL {

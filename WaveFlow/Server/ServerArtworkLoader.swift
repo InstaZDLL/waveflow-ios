@@ -12,10 +12,10 @@ nonisolated struct ArtworkScope: Hashable, Sendable {
     let userId: UUID
 }
 
-/// Ce que les écrans du serveur — et, plus tard, le lecteur — demandent pour
-/// une pochette : un **fichier local**, lu comme les pochettes de la
-/// bibliothèque (`Artwork`, `ArtworkAccent`, et, plus tard,
-/// `MPMediaItemArtwork` pour l'écran verrouillé).
+/// Ce que les écrans du serveur — et le lecteur — demandent pour une
+/// pochette : un **fichier local**, lu comme les pochettes de la
+/// bibliothèque (`Artwork`, `ArtworkAccent`, et `MPMediaItemArtwork` pour
+/// l'écran verrouillé).
 ///
 /// Le vrai est [ServerArtworkLoader] ; la galerie Debug en a un faux, sans
 /// réseau.

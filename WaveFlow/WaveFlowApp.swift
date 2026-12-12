@@ -42,12 +42,14 @@ struct WaveFlowApp: App {
         // Les pochettes aussi : même session, et un seul chargeur pour que
         // deux écrans — ou le lecteur — qui demandent la même empreinte ne la
         // téléchargent qu'une fois.
-        _serverArtwork = State(initialValue: ServerArtworkLoader(connection: connection))
+        let artworkLoader = ServerArtworkLoader(connection: connection)
+        _serverArtwork = State(initialValue: artworkLoader)
         // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
         // Ses tickets de flux passent par la même connexion que le catalogue.
         _player = State(initialValue: PlaybackController(
             history: stores.history,
             streams: StreamResolver(source: Self.streamSource(connection)),
+            artwork: Self.artworkSource(artworkLoader),
         ))
     }
 
@@ -89,6 +91,16 @@ struct WaveFlowApp: App {
         if SonicGallery.isRequested { return ServerGalleryPage.streamSource }
         #endif
         return CatalogClient(connection: connection)
+    }
+
+    /// D'où le lecteur tire les pochettes du serveur pour l'écran verrouillé :
+    /// le chargeur des écrans, ou le faux de la galerie, dont les empreintes
+    /// n'existent sur aucun serveur.
+    private static func artworkSource(_ loader: ServerArtworkLoader) -> any ServerArtworkSource {
+        #if DEBUG
+        if SonicGallery.isRequested { return ServerGalleryPage.artworkSource }
+        #endif
+        return loader
     }
 
     /// Le stockage local — playlists et historique d'écoute —, ouvert au

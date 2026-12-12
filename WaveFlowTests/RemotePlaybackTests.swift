@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Testing
+import UIKit
 @testable import WaveFlow
 
 /// Ce que `PlaybackController` fait d'une file du serveur : un ticket par
@@ -40,10 +41,15 @@ struct RemotePlaybackTests {
 
     /// Un lecteur dont le compte connecté est `account`, comme `RootView` le
     /// lui dit.
-    private func makePlayer(_ source: InMemoryCatalogSource, account: CatalogAccount = Self.account) -> PlaybackController {
+    private func makePlayer(
+        _ source: InMemoryCatalogSource,
+        account: CatalogAccount = Self.account,
+        artwork: (any ServerArtworkSource)? = nil,
+    ) -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
+            artwork: artwork,
         )
         player.serverAccountChanged(to: account)
         return player
@@ -236,6 +242,45 @@ struct RemotePlaybackTests {
         #expect(source.calls.count == 2)
     }
 
+    // MARK: - Pochette de l'écran verrouillé
+
+    /// Une pochette déjà sur disque est posée avec le reste, sans attendre.
+    @Test func showsACachedArtworkOfARemoteTrackAtOnce() async throws {
+        let artwork = HeldArtwork()
+        let file = try Self.imageFile()
+        artwork.cached["h1"] = file
+        let player = makePlayer(makeSource(), artwork: artwork)
+
+        player.play([Fixture.song("a-1", artworkHash: "h1")], startIndex: 0, account: Self.account)
+
+        #expect(player.nowPlayingArtwork == file)
+        #expect(artwork.asked.isEmpty)
+    }
+
+    /// Une pochette arrivée après un « suivant » ne couvre pas le morceau
+    /// d'après : seule la sienne s'y pose.
+    @Test func dropsTheArtworkOfATrackLeftBehind() async throws {
+        let artwork = HeldArtwork()
+        let first = try Self.imageFile()
+        let second = try Self.imageFile()
+        let player = makePlayer(makeSource(), artwork: artwork)
+        let songs = [Fixture.song("a-1", artworkHash: "h1"), Fixture.song("a-2", artworkHash: "h2")]
+
+        player.play(songs, startIndex: 0, account: Self.account)
+        player.skipNext()
+        try await waitUntil { artwork.asked.count == 2 }
+        #expect(Set(artwork.asked) == ["h1", "h2"])
+        #expect(player.nowPlayingArtwork == nil)
+
+        artwork.release("h2", with: second)
+        try await waitUntil { player.nowPlayingArtwork == second }
+        // Le chargeur d'ici ignore l'annulation : la garde testée est celle
+        // du morceau courant, pas le contrat du vrai.
+        artwork.release("h1", with: first)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(player.nowPlayingArtwork == second)
+    }
+
     // MARK: - Une source à la fois
 
     /// Lancer l'appareil remplace la file du serveur, ticket en route compris.
@@ -368,5 +413,44 @@ struct RemotePlaybackTests {
 
         #expect(player.currentTrack == nil)
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+}
+
+/// Un chargeur de pochettes qui garde chaque demande jusqu'à ce que le test
+/// la libère, et rend un fichier même à une tâche annulée — plus permissif
+/// que le vrai, exprès : ce que le lecteur garde, il le garde de lui-même.
+private final class HeldArtwork: ServerArtworkSource {
+
+    var cached: [String: URL] = [:]
+    private(set) var asked: [String] = []
+    private var waiting: [String: CheckedContinuation<URL?, Never>] = [:]
+
+    var scope: ArtworkScope? { nil }
+
+    func cachedFile(for hash: String?) -> URL? { hash.flatMap { cached[$0] } }
+
+    func file(for hash: String?) async -> URL? {
+        guard let hash else { return nil }
+        asked.append(hash)
+        return await withCheckedContinuation { waiting[hash] = $0 }
+    }
+
+    func release(_ hash: String, with file: URL?) {
+        waiting.removeValue(forKey: hash)?.resume(returning: file)
+    }
+}
+
+extension RemotePlaybackTests {
+
+    /// Une petite image sur disque, comme celles qu'écrit le chargeur.
+    fileprivate static func imageFile() throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "RemotePlaybackTests-\(UUID().uuidString).png")
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).pngData { context in
+            UIColor.gray.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        try data.write(to: url)
+        return url
     }
 }

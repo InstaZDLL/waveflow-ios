@@ -82,6 +82,10 @@ extension ServerGalleryPage {
     /// le catalogue d'essai, servi au compte de la galerie.
     static var streamSource: any CatalogSource { GalleryCatalog.source(.full) }
 
+    /// Les pochettes de l'écran verrouillé quand la galerie est ouverte : le
+    /// faux chargeur de ses écrans.
+    static var artworkSource: any ServerArtworkSource { GalleryArtwork.shared }
+
     /// `end` : la grille descend à sa dernière rangée à chaque page reçue
     /// (`CatalogHome`), qui demande alors la suivante — le défilement jusqu'au
     /// bout du catalogue, sans toucher l'écran.

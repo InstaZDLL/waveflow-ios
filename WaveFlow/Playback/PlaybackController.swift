@@ -125,6 +125,21 @@ final class PlaybackController {
     /// encore, et sans borne on redemanderait sans fin.
     @ObservationIgnored private var retriedFailure = false
 
+    /// D'où viennent les pochettes des morceaux du serveur à l'écran
+    /// verrouillé : le chargeur des écrans du serveur, pour qu'une même
+    /// empreinte ne se télécharge qu'une fois.
+    @ObservationIgnored private let artwork: (any ServerArtworkSource)?
+
+    /// Le chargement en cours de la pochette d'un morceau du serveur, annulé
+    /// au morceau suivant.
+    @ObservationIgnored private var artworkLoad: Task<Void, Never>?
+
+    /// Le fichier de la pochette posée à l'écran verrouillé, `nil` sans
+    /// pochette. Exposé pour les tests : `MPNowPlayingInfoCenter` est commun
+    /// à tous les lecteurs du processus, et des suites qui tournent ensemble
+    /// s'y écraseraient.
+    @ObservationIgnored private(set) var nowPlayingArtwork: URL?
+
     // Plomberie, pas de l'état d'affichage : `@ObservationIgnored` leur évite
     // d'invalider les vues, et les laisse stockées — `@Observable` transforme
     // sinon toute propriété mutable en propriété calculée, à laquelle
@@ -137,9 +152,10 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
 
-    init(history: PlayHistoryStore, streams: StreamResolver) {
+    init(history: PlayHistoryStore, streams: StreamResolver, artwork: (any ServerArtworkSource)? = nil) {
         self.history = history
         self.streams = streams
+        self.artwork = artwork
         configureAudioSession()
         observePlayer()
         configureRemoteCommands()
@@ -515,6 +531,9 @@ final class PlaybackController {
         position = 0
         duration = 0
         listening.start(songID: nil)
+        artworkLoad?.cancel()
+        artworkLoad = nil
+        nowPlayingArtwork = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         refreshPlayingState()
     }
@@ -761,13 +780,48 @@ final class PlaybackController {
             MPNowPlayingInfoPropertyPlaybackRate: nowPlayingRate,
         ]
 
-        if let artworkURL = track.artworkURL,
-           let data = try? Data(contentsOf: artworkURL),
-           let image = UIImage(data: data) {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        artworkLoad?.cancel()
+        artworkLoad = nil
+        nowPlayingArtwork = nil
+        if let file = track.artworkURL {
+            setArtwork(file, in: &info)
+        } else if let hash = track.remoteTrack?.song.artworkHash, let artwork {
+            // Déjà sur disque : posée avec le reste, sans clignoter. Sinon la
+            // pochette de secours — aucune à l'écran verrouillé, comme un
+            // morceau local sans pochette — jusqu'à l'arrivée du fichier.
+            if let file = artwork.cachedFile(for: hash) {
+                setArtwork(file, in: &info)
+            } else {
+                loadArtwork(hash, from: artwork, for: track.id)
+            }
         }
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Télécharge la pochette `hash` du morceau `trackID`, puis la pose à
+    /// l'écran verrouillé — s'il joue encore. Un « suivant » annule ce
+    /// chargement, et le chargeur rend alors `nil` (contrat de
+    /// `ServerArtworkSource`) ; la garde sur le morceau courant ne s'en remet
+    /// pas à ce contrat : une pochette arrivée en retard ne doit pas couvrir
+    /// le morceau d'après. Sans fichier, rien n'est posé.
+    private func loadArtwork(_ hash: String, from artwork: any ServerArtworkSource, for trackID: QueueTrack.ID) {
+        artworkLoad = Task { [weak self] in
+            let file = await artwork.file(for: hash)
+            guard let self, let file, self.currentTrack?.id == trackID else { return }
+            let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo
+            var info = shown ?? [:]
+            self.setArtwork(file, in: &info)
+            // Rien à compléter si l'écran verrouillé a été vidé entre-temps.
+            if shown != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+        }
+    }
+
+    /// Pose dans `info` la pochette lue dans `file`, si c'est une image.
+    private func setArtwork(_ file: URL, in info: inout [String: Any]) {
+        guard let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return }
+        info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        nowPlayingArtwork = file
     }
 
     /// Met à jour la position et le taux sans reconstruire la pochette — c'est
