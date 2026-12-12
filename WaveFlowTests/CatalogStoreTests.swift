@@ -351,10 +351,13 @@ struct CatalogStoreTests {
     ///
     /// L'attente est retenue par le test, pas par une horloge : rien ne part
     /// tant qu'il ne l'a pas libérée, quel que soit le rythme de l'exécuteur.
-    /// Chaque frappe laisse la recherche d'avant entrer dans l'attente :
+    /// Chaque frappe attend que sa recherche soit entrée dans l'attente :
     /// tapées dans le même tour, les trois seraient annulées avant même de
-    /// démarrer, et le test passerait sans attente.
-    @Test func searchesOnlyOnceTheTypingPauses() async {
+    /// démarrer, et le test passerait sans attente. Sans attente du tout, le
+    /// rendez-vous ne viendrait jamais : la limite de temps le relâche, et
+    /// le test tombe au lieu de rester pendu.
+    @Test(.timeLimit(.minutes(1)))
+    func searchesOnlyOnceTheTypingPauses() async {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
         let sources = Sources()
         sources.byAccount[first] = source
@@ -364,9 +367,9 @@ struct CatalogStoreTests {
         await settle(store)
         let searches = { source.calls.filter { if case .search = $0 { true } else { false } } }
 
-        for query in ["a", "al", "album-001"] {
+        for (index, query) in ["a", "al", "album-001"].enumerated() {
             store.setSearchQuery(query)
-            for _ in 0..<5 { await Task.yield() }
+            await pause.reached(index + 1)
         }
         #expect(pause.entered == 3)
         #expect(searches().isEmpty)
@@ -608,14 +611,41 @@ private final class StubbornSearchSource: CatalogSource {
 private final class HeldPause {
 
     private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var arrivals: [(id: Int, count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var nextArrivalID = 0
 
     /// Les recherches entrées dans l'attente, annulées comprises.
     private(set) var entered = 0
 
     func wait() async throws {
         entered += 1
+        let arrived = arrivals.filter { $0.count <= entered }
+        arrivals.removeAll { $0.count <= entered }
+        arrived.forEach { $0.continuation.resume() }
         await withCheckedContinuation { waiting.append($0) }
         try Task.checkCancellation()
+    }
+
+    /// Rend la main quand [count] recherches sont entrées dans l'attente.
+    ///
+    /// Relâché aussi quand la tâche du test est annulée — par sa limite de
+    /// temps, qui ne reprend pas une continuation d'elle-même.
+    func reached(_ count: Int) async {
+        guard entered < count else { return }
+        let id = nextArrivalID
+        nextArrivalID += 1
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { arrivals.append((id, count, $0)) }
+        } onCancel: {
+            // Hors du main actor, parfois avant que la continuation soit
+            // posée : le saut vers lui passe après elle.
+            Task { @MainActor in self.giveUp(id) }
+        }
+    }
+
+    private func giveUp(_ id: Int) {
+        guard let index = arrivals.firstIndex(where: { $0.id == id }) else { return }
+        arrivals.remove(at: index).continuation.resume()
     }
 
     func release() {
