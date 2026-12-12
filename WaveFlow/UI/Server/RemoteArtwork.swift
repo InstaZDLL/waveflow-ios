@@ -33,8 +33,14 @@ struct RemoteArtwork<Content: View>: View {
 
     var body: some View {
         let scope = source?.scope
-        let file = source?.cachedFile(for: hash)
-            ?? loaded.flatMap { $0.hash == hash && $0.scope == scope ? $0.file : nil }
+        let file = source?.cachedFile(for: hash) ?? loaded.flatMap { loaded in
+            // Le système peut vider `Caches` pendant que la vue garde son
+            // état : un chemin disparu laisse la tâche recharger à la
+            // prochaine apparition, au lieu de rester sur une image absente.
+            // Non éprouvé par un test, comme toute cette vue.
+            loaded.hash == hash && loaded.scope == scope
+                && FileManager.default.fileExists(atPath: loaded.file.path) ? loaded.file : nil
+        }
         content(file)
             .task(id: Loaded.Key(hash: hash, scope: scope)) {
                 guard let source, file == nil, let url = await source.file(for: hash) else { return }
