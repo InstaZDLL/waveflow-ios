@@ -48,6 +48,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/PlayHistoryRepository.swift WaveFlow/Data/InMemoryPlayHistoryRepository.swift \
   WaveFlow/Data/InMemoryCatalogSource.swift \
   WaveFlow/Server/ServerError.swift WaveFlow/Server/CatalogPayload.swift \
+  WaveFlow/Server/ArtworkDiskCache.swift WaveFlow/Server/SharedLoads.swift \
   WaveFlow/UI/DurationFormat.swift WaveFlow/UI/Labels.swift \
   WaveFlow/UI/Sonic/SonicPalette.swift WaveFlow/UI/Player/Atmosphere.swift \
   WaveFlow/UI/Player/QueueText.swift \
