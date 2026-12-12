@@ -44,7 +44,7 @@ final class CatalogStore {
     private(set) var account: CatalogAccount?
 
     @ObservationIgnored private let makeSource: (CatalogAccount) -> any CatalogSource
-    @ObservationIgnored private let searchDelay: Duration
+    @ObservationIgnored private let typingPause: () async throws -> Void
     @ObservationIgnored private var source: (any CatalogSource)?
 
     // Les chargements en vol, à annuler quand le compte change. Lus par les
@@ -55,14 +55,17 @@ final class CatalogStore {
     @ObservationIgnored private(set) var detailTasks: [DetailKey: Task<Void, Never>] = [:]
 
     /// - Parameters:
-    ///   - searchDelay: de quoi laisser finir un mot avant d'interroger le
-    ///     serveur, 300 ms comme Android.
+    ///   - typingPause: de quoi laisser finir un mot avant d'interroger le
+    ///     serveur, 300 ms comme Android. Une attente et non une durée : les
+    ///     tests la retiennent et la libèrent eux-mêmes, plutôt que de parier
+    ///     sur ce que l'exécuteur fera pendant un vrai délai. Elle doit lever
+    ///     `CancellationError` quand sa tâche est annulée, comme `Task.sleep`.
     ///   - makeSource: la source d'un compte, appelée à chaque compte reçu.
     init(
-        searchDelay: Duration = .milliseconds(300),
+        typingPause: @escaping () async throws -> Void = { try await Task.sleep(for: .milliseconds(300)) },
         makeSource: @escaping (CatalogAccount) -> any CatalogSource,
     ) {
-        self.searchDelay = searchDelay
+        self.typingPause = typingPause
         self.makeSource = makeSource
     }
 
@@ -186,11 +189,11 @@ final class CatalogStore {
 
         search.isSearching = true
         search.failure = nil
-        searchTask = Task { [weak self, searchDelay] in
+        searchTask = Task { [weak self, typingPause] in
             let results: RemoteSearchResults
             let failure: String?
             do {
-                try await Task.sleep(for: searchDelay)
+                try await typingPause()
                 results = try await source.search(query, offset: 0, limit: CatalogPage.size)
                 failure = nil
             } catch is CancellationError where Task.isCancelled {

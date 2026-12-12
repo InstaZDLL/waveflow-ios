@@ -25,8 +25,10 @@ struct CatalogStoreTests {
         }
     }
 
-    private func store(_ sources: Sources, searchDelay: Duration = .zero) -> CatalogStore {
-        CatalogStore(searchDelay: searchDelay, makeSource: sources.source(for:))
+    /// Sans attente de frappe par défaut : aucun test du store ne dépend
+    /// d'une horloge. Celui du délai passe une attente qu'il libère lui-même.
+    private func store(_ sources: Sources, typingPause: @escaping () async throws -> Void = {}) -> CatalogStore {
+        CatalogStore(typingPause: typingPause, makeSource: sources.source(for:))
     }
 
     private func settle(_ store: CatalogStore) async {
@@ -273,15 +275,20 @@ struct CatalogStoreTests {
 
     // MARK: - Recherche
 
-    /// Taper vite ne lance qu'une requête : la dernière.
-    /// Chaque frappe laisse la recherche d'avant entrer dans son attente :
+    /// Taper vite ne lance qu'une requête : la dernière, une fois l'attente
+    /// de frappe passée.
+    ///
+    /// L'attente est retenue par le test, pas par une horloge : rien ne part
+    /// tant qu'il ne l'a pas libérée, quel que soit le rythme de l'exécuteur.
+    /// Chaque frappe laisse la recherche d'avant entrer dans l'attente :
     /// tapées dans le même tour, les trois seraient annulées avant même de
-    /// démarrer, et le test passerait sans délai.
+    /// démarrer, et le test passerait sans attente.
     @Test func searchesOnlyOnceTheTypingPauses() async {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(3))
         let sources = Sources()
         sources.byAccount[first] = source
-        let store = store(sources, searchDelay: .milliseconds(200))
+        let pause = HeldPause()
+        let store = store(sources, typingPause: { try await pause.wait() })
         store.update(account: first)
         await settle(store)
         let searches = { source.calls.filter { if case .search = $0 { true } else { false } } }
@@ -290,8 +297,10 @@ struct CatalogStoreTests {
             store.setSearchQuery(query)
             for _ in 0..<5 { await Task.yield() }
         }
+        #expect(pause.entered == 3)
         #expect(searches().isEmpty)
         #expect(store.search.body == .searching)
+        pause.release()
         await settle(store)
 
         #expect(searches() == [.search(query: "album-001", offset: 0, limit: 50)])
@@ -353,7 +362,7 @@ struct CatalogStoreTests {
     /// l'annule.
     @Test func dropsTheAnswerToAnOlderQuery() async {
         let source = StubbornSearchSource()
-        let store = CatalogStore(searchDelay: .zero) { _ in source }
+        let store = CatalogStore(typingPause: {}) { _ in source }
         store.update(account: first)
         store.setSearchQuery("a")
         let older = store.searchTask
@@ -477,4 +486,28 @@ private final class StubbornSearchSource: CatalogSource {
     func artists(offset: Int, limit: Int) async throws -> [RemoteArtist] { [] }
     func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
     func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
+}
+
+/// Une attente de frappe que le test libère lui-même : aucune horloge.
+/// Comme `Task.sleep`, elle lève `CancellationError` quand sa tâche a été
+/// annulée — à sa libération, la seule fin qu'elle connaisse ici.
+@MainActor
+private final class HeldPause {
+
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// Les recherches entrées dans l'attente, annulées comprises.
+    private(set) var entered = 0
+
+    func wait() async throws {
+        entered += 1
+        await withCheckedContinuation { waiting.append($0) }
+        try Task.checkCancellation()
+    }
+
+    func release() {
+        let released = waiting
+        waiting = []
+        released.forEach { $0.resume() }
+    }
 }
