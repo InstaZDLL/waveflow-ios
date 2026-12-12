@@ -54,6 +54,21 @@ struct StreamResolverTests {
         #expect(source.calls.count == 2)
     }
 
+    /// Un ticket périmé dès son arrivée (horloge de l'appareil en avance,
+    /// tickets courts) sert encore la minute qui suit : le saut qui rétablit
+    /// la position d'une reprise ne redemande pas sans fin.
+    @Test func servesATicketStaleOnArrivalForAMinute() async throws {
+        source.ticketLifetime = 30
+        let first = try await resolver.url(for: track(1))
+
+        #expect(!resolver.needsTicket(for: track(1)))
+        #expect(try await resolver.url(for: track(1)) == first)
+        #expect(source.calls.count == 1)
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + StreamTicket.margin))
+        #expect(resolver.needsTicket(for: track(1)))
+    }
+
     /// Un seul ticket retenu : celui du morceau d'avant n'ouvre pas le
     /// suivant.
     @Test func asksAgainForAnotherTrack() async throws {

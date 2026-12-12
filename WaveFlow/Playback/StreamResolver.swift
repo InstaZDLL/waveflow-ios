@@ -23,8 +23,9 @@ final class StreamResolver {
     private let source: any CatalogSource
     private let now: () -> Date
 
-    /// Le dernier ticket obtenu, avec le morceau qu'il ouvre.
-    private var held: (id: QueueTrack.ID, ticket: StreamTicket)?
+    /// Le dernier ticket obtenu, avec le morceau qu'il ouvre et l'heure de
+    /// l'appareil à sa réception.
+    private var held: (id: QueueTrack.ID, ticket: StreamTicket, receivedAt: Date)?
 
     init(source: any CatalogSource, now: @escaping () -> Date = Date.init) {
         self.source = source
@@ -39,10 +40,10 @@ final class StreamResolver {
     /// compte du morceau — aucune demande ne part alors.
     func url(for track: RemoteTrack) async throws -> URL {
         let id = QueueTrack.remote(track).id
-        if let held, held.id == id, !held.ticket.isStale(at: now()) { return held.ticket.url }
+        if let held, held.id == id, !Self.isStale(held, at: now()) { return held.ticket.url }
 
         let ticket = try await source.streamTicket(trackID: track.song.id, for: track.account)
-        held = (id, ticket)
+        held = (id, ticket, now())
         return ticket.url
     }
 
@@ -50,7 +51,21 @@ final class StreamResolver {
     /// ticket retenu pour lui, ou quand le sien approche de son échéance.
     func needsTicket(for track: RemoteTrack) -> Bool {
         guard let held, held.id == QueueTrack.remote(track).id else { return true }
-        return held.ticket.isStale(at: now())
+        return Self.isStale(held, at: now())
+    }
+
+    /// Un ticket près de son échéance — mais jamais dans la minute qui suit
+    /// sa réception. L'échéance est l'heure du serveur : une horloge de
+    /// l'appareil en avance d'une heure, ou un serveur aux tickets courts,
+    /// rendrait chaque ticket périmé dès son arrivée, et le saut qui rétablit
+    /// la position d'une reprise en redemanderait un, puis un autre, sans fin.
+    /// Le serveur, lui, refuse un vrai ticket expiré par un 404, et l'item en
+    /// échec est réessayé une fois.
+    private static func isStale(
+        _ held: (id: QueueTrack.ID, ticket: StreamTicket, receivedAt: Date),
+        at now: Date,
+    ) -> Bool {
+        held.ticket.isStale(at: now) && now >= held.receivedAt.addingTimeInterval(StreamTicket.margin)
     }
 
     /// Oublie le ticket retenu : la file est passée à l'appareil, ou le

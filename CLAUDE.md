@@ -305,7 +305,8 @@ albums, pas ses pistes). `AVPlayer` ne pose pas d'en-tête : chaque morceau se l
 **relative** d'un ticket (`POST /tracks/{id}/stream-ticket`, résolue contre l'origine,
 refusée si absolue ou `//hôte`), demandé par `StreamResolver` **au chargement du morceau, jamais à
 la construction de la file** — il ne vit qu'une heure. Il resert jusqu'à une minute de son
-échéance ; au-delà, une reprise ou un saut en redemande un et recharge à la position (un saut
+échéance, et toujours la minute qui suit sa réception (une horloge en avance ferait sinon
+redemander sans fin) ; au-delà, une reprise ou un saut en redemande un et recharge à la position (un saut
 en pause attend la reprise), et un item en échec est réessayé **une** fois avec un ticket neuf.
 Aucun `format` : l'original, sans transcodage ; un original illisible (Opus dans Ogg) s'arrête
 comme un fichier local manquant. Rien n'est écrit sur disque, et aucune écoute distante n'est
