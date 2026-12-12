@@ -341,9 +341,10 @@ fin sur une page courte, la réponse périmée ignorée, l'échec qui ne perd ri
 comme le serveur) et `CatalogPayloadTests` (les corps du serveur, champ pour champ, lus en
 types du domaine), avec `RemoteCatalogFixture` pour fabrique ; puis l'écran :
 `CatalogRulesTests` (corps et pied d'une liste, chargement anticipé, page fermée sans session
-ou sous un autre serveur, lignes de méta, message d'un échec) et `CatalogStoreTests` (délai de
-frappe, réponse d'une requête dépassée écartée, détail lu une fois, tout vidé au changement de
-compte, abandon de la source noté en échec réessayable).
+ou sous un autre serveur, lignes de méta, message d'un échec) et `CatalogStoreTests` (attente de
+frappe retenue par le test, sans horloge, réponse d'une requête dépassée écartée, détail lu
+une fois, tout vidé au changement de compte, requête oubliée hors de son serveur, page de
+doublons enchaînée et bornée, abandon de la source noté en échec réessayable).
 
 Treize exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
