@@ -79,15 +79,17 @@ struct QueueSheet: View {
     }
 
     private func row(for song: QueueTrack, position: Int, isCurrent: Bool = false) -> some View {
-        TrackRow(
-            title: song.title,
-            subtitle: song.displayArtist,
-            duration: song.duration,
-            isCurrent: isCurrent,
-            artwork: (song.artworkURL, song.album?.nonBlank ?? song.title),
-            // Le morceau en cours ne se relance pas d'un appui.
-            action: isCurrent ? nil : { player.jump(toPosition: position) },
-        )
+        TrackArtwork(track: song) { url in
+            TrackRow(
+                title: song.title,
+                subtitle: song.displayArtist,
+                duration: song.duration,
+                isCurrent: isCurrent,
+                artwork: (url, song.album?.nonBlank ?? song.title),
+                // Le morceau en cours ne se relance pas d'un appui.
+                action: isCurrent ? nil : { player.jump(toPosition: position) },
+            )
+        }
         .sonicRow()
     }
 

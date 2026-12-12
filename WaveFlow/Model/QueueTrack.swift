@@ -103,8 +103,9 @@ nonisolated enum QueueTrack: Identifiable, Hashable, Sendable {
         return track.song.id == songID && track.account == account
     }
 
-    /// La pochette sur disque. Toujours `nil` pour un morceau du serveur : sa
-    /// pochette se télécharge par empreinte, ce que le lecteur ne fait pas
-    /// encore.
+    /// La pochette du fichier de l'appareil. Toujours `nil` pour un morceau
+    /// du serveur, dont la pochette se télécharge par empreinte : les vues du
+    /// lecteur passent par `TrackArtwork`, l'écran verrouillé par le chargeur
+    /// que `PlaybackController` reçoit.
     var artworkURL: URL? { localSong?.artworkURL }
 }

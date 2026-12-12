@@ -72,8 +72,10 @@ struct MiniPlayer: View {
     private func summary(for song: QueueTrack) -> some View {
         Button(action: onExpand) {
             HStack(spacing: 10) {
-                Artwork(url: song.artworkURL, seed: song.album?.nonBlank ?? song.title)
-                    .frame(width: Self.thumbnail, height: Self.thumbnail)
+                TrackArtwork(track: song) { url in
+                    Artwork(url: url, seed: song.album?.nonBlank ?? song.title)
+                }
+                .frame(width: Self.thumbnail, height: Self.thumbnail)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(song.title)
