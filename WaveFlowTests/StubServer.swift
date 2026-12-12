@@ -28,6 +28,8 @@ nonisolated final class StubServer: @unchecked Sendable {
     private var waiters: [(id: UUID, path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
     private var heldDeliveries: [@Sendable () -> Void] = []
+    private var stops = 0
+    private var stopWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Never>)] = []
 
     /// Les requêtes reçues, dans l'ordre.
     var served: [ServedRequest] { lock.withLock { requests } }
@@ -126,6 +128,47 @@ nonisolated final class StubServer: @unchecked Sendable {
         // Une requête arrivée en même temps que l'annulation ne change rien :
         // le test est arrêté.
         try Task.checkCancellation()
+    }
+
+    /// Attend qu'`URLSession` ait arrêté une requête (`stopLoading`).
+    ///
+    /// Ce qu'il faut pour prouver qu'une annulation a atteint le réseau, et
+    /// pas seulement l'appelant : une requête retenue qu'on abandonne ne
+    /// s'arrête que si la tâche qui la porte est annulée. `URLSession`
+    /// arrête aussi une requête après sa réponse, et l'arrêt se compte par
+    /// serveur simulé : à n'attendre que sur une requête dont la livraison
+    /// est retenue, d'un serveur simulé dont aucune autre requête ne s'est
+    /// arrêtée avant. Rend la main tout de suite si un arrêt a déjà eu lieu ;
+    /// même contrat d'annulation que [requestReceived].
+    func requestStopped() async throws {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeNow = lock.withLock {
+                    guard !Task.isCancelled, stops == 0 else { return true }
+                    stopWaiters.append((id, continuation))
+                    return false
+                }
+                if resumeNow { continuation.resume() }
+            }
+        } onCancel: {
+            let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                guard let index = stopWaiters.firstIndex(where: { $0.id == id }) else { return nil }
+                return stopWaiters.remove(at: index).continuation
+            }
+            waiter?.resume()
+        }
+        try Task.checkCancellation()
+    }
+
+    /// Note l'arrêt d'une requête et réveille ceux qui l'attendaient.
+    fileprivate func stopped() {
+        let waiting = lock.withLock {
+            stops += 1
+            defer { stopWaiters = [] }
+            return stopWaiters.map(\.continuation)
+        }
+        waiting.forEach { $0.resume() }
     }
 
     private static func matches(_ request: ServedRequest, _ path: String?) -> Bool {
@@ -237,12 +280,18 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
 
     override func stopLoading() {
         stopLock.withLock { stopped = true }
+        stub?.stopped()
+    }
+
+    /// Le serveur simulé de cette requête, s'il vit encore.
+    private var stub: StubServer? {
+        request.value(forHTTPHeaderField: StubServer.header).flatMap { id in
+            StubServer.registryLock.withLock { StubServer.registry[id]?.stub }
+        }
     }
 
     override func startLoading() {
-        let stub = request.value(forHTTPHeaderField: StubServer.header).flatMap { id in
-            StubServer.registryLock.withLock { StubServer.registry[id]?.stub }
-        }
+        let stub = self.stub
 
         do {
             let url = request.url!
