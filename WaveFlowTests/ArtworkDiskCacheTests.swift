@@ -58,6 +58,34 @@ struct ArtworkDiskCacheTests {
         }
     }
 
+    /// Les noms qui tenaient restent ceux d'avant : aucun cache existant
+    /// n'est perdu par la borne de longueur.
+    @Test func keepsTheEscapedFolderOfAnOrdinaryServer() {
+        let cache = ArtworkDiskCache(directory: URL(fileURLWithPath: "/cache"))
+
+        #expect(folderName(cache, server) == "https%3A%2F%2Fmusic%2Eexample%2Ecom")
+    }
+
+    /// Le nom échappé qui tient tout juste en 255 octets est gardé tel quel ;
+    /// un octet de plus et il passe à la forme fixe.
+    @Test func keepsTheEscapedFolderUpTo255Bytes() {
+        let cache = ArtworkDiskCache(directory: URL(fileURLWithPath: "/cache"))
+        let fitting = folderName(cache, Self.longServer(lastLabel: 43))
+        let overflowing = folderName(cache, Self.longServer(lastLabel: 44))
+
+        #expect(fitting.utf8.count == 255)
+        #expect(fitting.hasPrefix("https%3A%2F%2F"))
+        #expect(overflowing.utf8.count <= 255)
+        #expect(overflowing.hasPrefix("_"))
+    }
+
+    /// Deux origines démesurées gardent chacune leur dossier.
+    @Test func keepsTwoOverlongServersApart() {
+        let cache = ArtworkDiskCache(directory: URL(fileURLWithPath: "/cache"))
+
+        #expect(folderName(cache, Self.longServer(lastLabel: 53)) != folderName(cache, Self.longServer(lastLabel: 52)))
+    }
+
     @Test func namesTheFileAfterTheHash() {
         let cache = ArtworkDiskCache(directory: URL(fileURLWithPath: "/cache"))
 
@@ -88,6 +116,31 @@ struct ArtworkDiskCacheTests {
 
             #expect(cache.existingFile(hash: hash, server: URL(string: "https://autre.example.com")!) == nil)
         }
+    }
+
+    /// Un hôte valide dont l'origine échappée dépasse 255 octets — libellés
+    /// de 63, 63, 63 et 53 signes, 265 octets en https — s'écrit et se relit.
+    @Test func storesTheArtworkOfAServerWithAnOverlongHost() throws {
+        try withTemporaryCache { cache in
+            let longServer = Self.longServer(lastLabel: 53)
+            let written = try cache.store(Data("image".utf8), hash: hash, server: longServer)
+
+            #expect(cache.existingFile(hash: hash, server: longServer) == written)
+            #expect(try Data(contentsOf: written) == Data("image".utf8))
+            #expect(folderName(cache, longServer).utf8.count <= 255)
+        }
+    }
+
+    /// `https://` puis trois libellés de 63 signes et un dernier de
+    /// `lastLabel` : 14 octets d'échappement pour le schéma, 3 par point.
+    private static func longServer(lastLabel: Int) -> URL {
+        let labels = ["a", "b", "c"].map { String(repeating: $0, count: 63) }
+            + [String(repeating: "d", count: lastLabel)]
+        return URL(string: "https://" + labels.joined(separator: "."))!
+    }
+
+    private func folderName(_ cache: ArtworkDiskCache, _ server: URL) -> String {
+        cache.fileURL(hash: hash, server: server).deletingLastPathComponent().lastPathComponent
     }
 
     /// Un cache dans un dossier temporaire à lui, effacé après le test.

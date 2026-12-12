@@ -79,6 +79,16 @@ nonisolated struct ArtworkDiskCache: Sendable {
     /// `%` lui-même est échappé —, donc deux origines ne partagent jamais un
     /// dossier, là où remplacer la ponctuation par `_` confondrait
     /// `a-b.fr` et `a_b.fr`.
+    ///
+    /// Un nom de fichier tient en 255 octets (APFS comme ext4), et chaque
+    /// point d'un hôte en coûte trois une fois échappé : un hôte valide de
+    /// 245 signes donne 265 octets, `createDirectory` lève et chaque
+    /// affichage retéléchargerait sans jamais rien garder. Au-delà, le nom
+    /// devient `_` suivi de l'empreinte FNV-1a 64 bits de l'origine — `_`
+    /// n'apparaît jamais dans l'échappement, donc ce nom ne rencontre aucune
+    /// origine courte, et les noms qui tenaient restent ceux d'avant. Deux
+    /// origines démesurées pourraient se confondre : le risque est
+    /// négligeable, et CryptoKit n'existe pas dans le harnais Linux.
     private static func folder(for server: URL) -> String {
         var folder = ""
         for byte in server.absoluteString.utf8 {
@@ -88,7 +98,22 @@ nonisolated struct ArtworkDiskCache: Sendable {
                 folder += String(format: "%%%02X", byte)
             }
         }
-        return folder
+        guard folder.utf8.count > maxNameLength else { return folder }
+        let digest = fnv1a64(server.absoluteString.utf8)
+        let hex = String(digest, radix: 16)
+        return "_" + String(repeating: "0", count: 16 - hex.count) + hex
+    }
+
+    /// La longueur maximale d'un nom de fichier, en octets.
+    private static let maxNameLength = 255
+
+    private static func fnv1a64(_ bytes: String.UTF8View) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in bytes {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return hash
     }
 
     private static func isAlphanumeric(_ byte: UInt8) -> Bool {

@@ -259,7 +259,8 @@ par identifiant d'entité : servie en `immutable`, elle n'a jamais à être reva
 et ses pistes la partagent. Sans empreinte utilisable — absente, ou qui sortirait de son segment
 (`ArtworkDiskCache.validHash` : lettres, chiffres, `-`, `_`) —, aucune requête. Le chargeur rend
 une **URL de fichier** dans `Caches/ServerArtwork/<origine>/<empreinte>` (`ArtworkDiskCache`, un
-dossier par serveur, que le système peut vider), lue telle quelle par `Artwork`, `ArtworkAccent`
+dossier par serveur, que le système peut vider ; l'origine y est échappée, et passe à `_` suivi de
+son empreinte FNV-1a quand le nom dépasserait les 255 octets d'un nom de fichier), lue telle quelle par `Artwork`, `ArtworkAccent`
 et, plus tard, l'écran verrouillé : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
 qui est déjà sur disque sans attendre. Ses règles sont celles de `CatalogClient` — jeton et
 adresse d'une lecture, un 401 renouvelé et rejoué une fois, une réponse arrivée sous un autre
@@ -372,7 +373,7 @@ frappe retenue par le test, sans horloge, réponse d'une requête dépassée éc
 une fois, tout vidé au changement de compte, requête oubliée hors de son serveur, page de
 doublons enchaînée et bornée, abandon de la source noté en échec réessayable). Celles des
 pochettes du serveur : `ArtworkDiskCacheTests` (empreintes acceptées et refusées, un dossier par
-serveur, fichier relu) et `SharedLoadsTests` (un chargement par clé, chaque attente libre de
+serveur, nom borné à 255 octets sans toucher aux noms courts, fichier relu) et `SharedLoadsTests` (un chargement par clé, chaque attente libre de
 partir, le chargement annulé avec la dernière).
 
 Quatorze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
