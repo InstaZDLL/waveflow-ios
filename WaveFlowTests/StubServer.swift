@@ -135,10 +135,11 @@ nonisolated final class StubServer: @unchecked Sendable {
     /// Ce qu'il faut pour prouver qu'une annulation a atteint le réseau, et
     /// pas seulement l'appelant : une requête retenue qu'on abandonne ne
     /// s'arrête que si la tâche qui la porte est annulée. `URLSession`
-    /// arrête aussi une requête après sa réponse : à n'attendre que sur une
-    /// requête dont la livraison est retenue. Rend la main tout de suite si
-    /// un arrêt a déjà eu lieu ; même contrat d'annulation que
-    /// [requestReceived].
+    /// arrête aussi une requête après sa réponse, et l'arrêt se compte par
+    /// serveur simulé : à n'attendre que sur une requête dont la livraison
+    /// est retenue, d'un serveur simulé dont aucune autre requête ne s'est
+    /// arrêtée avant. Rend la main tout de suite si un arrêt a déjà eu lieu ;
+    /// même contrat d'annulation que [requestReceived].
     func requestStopped() async throws {
         let id = UUID()
         await withTaskCancellationHandler {
