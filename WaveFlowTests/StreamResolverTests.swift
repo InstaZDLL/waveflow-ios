@@ -36,17 +36,19 @@ struct StreamResolverTests {
     }
 
     /// Une reprise ou un saut sur le même morceau ne redemandent rien tant
-    /// que le ticket a de la marge.
+    /// que le ticket a de la marge : une minute avant son échéance, la valeur
+    /// du contrat, écrite ici en dur pour qu'un changement de
+    /// `StreamTicket.margin` se voie.
     @Test func reusesTheTicketOfTheSameTrackUntilItGrowsStale() async throws {
         let first = try await resolver.url(for: track(1))
-        clock.set(Date(timeIntervalSince1970: 1_000 + 3600 - StreamTicket.margin - 1))
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600 - 61))
         let again = try await resolver.url(for: track(1))
 
         #expect(again == first)
         #expect(!resolver.needsTicket(for: track(1)))
         #expect(source.calls.count == 1)
 
-        clock.set(Date(timeIntervalSince1970: 1_000 + 3600 - StreamTicket.margin))
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600 - 60))
         #expect(resolver.needsTicket(for: track(1)))
         let renewed = try await resolver.url(for: track(1))
 
@@ -63,9 +65,13 @@ struct StreamResolverTests {
 
         #expect(!resolver.needsTicket(for: track(1)))
         #expect(try await resolver.url(for: track(1)) == first)
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + 59))
+        #expect(!resolver.needsTicket(for: track(1)))
+        #expect(try await resolver.url(for: track(1)) == first)
         #expect(source.calls.count == 1)
 
-        clock.set(Date(timeIntervalSince1970: 1_000 + StreamTicket.margin))
+        clock.set(Date(timeIntervalSince1970: 1_000 + 60))
         #expect(resolver.needsTicket(for: track(1)))
     }
 
