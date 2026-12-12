@@ -11,8 +11,8 @@ import Testing
 /// d'`InMemoryCatalogSource`, sur l'origine du compte : TEST-NET-1
 /// (`192.0.2.1`, RFC 5737), où aucune machine ne répond. L'item reste donc en
 /// chargement le temps d'un test, sans jouer ni échouer — sauf dans le test
-/// qui veut un échec, sur un domaine `.invalid` (RFC 2606) qu'aucun DNS ne
-/// résout.
+/// qui veut un échec, sur une origine `file://` : l'URL du ticket y désigne
+/// un fichier absent, et l'item échoue sans réseau.
 ///
 /// En série, comme `PlaybackEndTests` : la notification de fin de morceau est
 /// commune à tous les lecteurs.
@@ -47,11 +47,18 @@ struct RemotePlaybackTests {
         await player.resolving?.value
     }
 
-    /// Attend que [condition] devienne vraie, [seconds] au plus.
-    private func waitUntil(seconds: Double = 2, _ condition: () -> Bool) async throws {
+    /// Attend que [condition] devienne vraie, [seconds] au plus ; au-delà,
+    /// l'attente est un échec nommé, pas un retour qui laisserait les
+    /// assertions suivantes juger un état qu'on n'a pas atteint.
+    private func waitUntil(
+        seconds: Double = 2,
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: () -> Bool,
+    ) async throws {
         for _ in 0..<Int(seconds * 20) where !condition() {
             try await Task.sleep(for: .milliseconds(50))
         }
+        if !condition() { Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation) }
     }
 
     private func local(_ id: String) -> Song {
@@ -203,12 +210,17 @@ struct RemotePlaybackTests {
     /// Un item en échec est réessayé **une** fois avec un ticket neuf : un
     /// original illisible échouerait sans fin.
     @Test func retriesAFailedItemOnceWithAFreshTicket() async throws {
-        let unreachable = CatalogAccount(server: URL(string: "https://serveur.invalid")!, username: "ana")
+        let unreachable = CatalogAccount(
+            server: URL(fileURLWithPath: "/RemotePlaybackTests-\(UUID().uuidString)"),
+            username: "ana",
+        )
         let source = makeSource(holder: unreachable)
         let player = makePlayer(source, account: unreachable)
 
         player.play(album.songs, startIndex: 0, account: unreachable)
-        try await waitUntil(seconds: 20) { source.calls.count == 2 && player.currentItem?.status == .failed }
+        try await waitUntil(seconds: 5) {
+            source.calls.count == 2 && player.currentItem?.status == .failed && !player.isPlaying
+        }
 
         #expect(source.calls == [.streamTicket(trackID: "a-1"), .streamTicket(trackID: "a-1")])
         // Le second échec est là ; une relance de plus suivrait sa

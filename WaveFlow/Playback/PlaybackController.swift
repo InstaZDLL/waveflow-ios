@@ -634,6 +634,14 @@ final class PlaybackController {
     }
 
     private func tick(at time: CMTime) {
+        // Sans item, le temps livré ne désigne rien : un morceau du serveur
+        // attend son ticket, ou en attendra un à la reprise, et sa position —
+        // la cible d'un saut comprise — est celle où il reprendra. Un tic à 0
+        // l'effacerait. Garde non éprouvée : la documentation d'`AVPlayer`
+        // annonce un appel aux changements de temps, mais aucun n'est venu au
+        // simulateur après le retrait de l'item, et un test qui ne le
+        // provoque pas passerait aussi sans elle.
+        guard player.currentItem != nil else { return }
         position = time.seconds.isFinite ? time.seconds : 0
 
         if let listened = listening.observe(position: position) {
