@@ -734,7 +734,13 @@ final class PlaybackController {
         guard !retriedFailure else { return }
         retriedFailure = true
         streams.forget()
-        resolve(remote, at: position, autoplay: player.rate > 0)
+        // L'intention, pas le taux : un item en échec peut avoir déjà ramené
+        // `rate` à 0, et la relance resterait en pause sans que personne l'ait
+        // demandé. `isPlaying` n'a pas encore pris l'échec en compte — ce
+        // passage le précède dans `refreshPlayingState` — et dit encore ce
+        // que l'écran montrait. Non éprouvé : il faudrait un vrai flux qui
+        // échoue en pleine lecture.
+        resolve(remote, at: position, autoplay: isPlaying)
     }
 
     private func updateNowPlayingInfo(for track: QueueTrack) {
