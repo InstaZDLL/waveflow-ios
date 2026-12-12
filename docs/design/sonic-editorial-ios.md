@@ -627,10 +627,15 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   relance. Une requête que le client abandonne de lui-même
   (`CancellationError` sans changement de compte) est un échec
   réessayable, jamais une attente sans fin.
-- **Les pochettes sont de secours** : le serveur n'en sert pas encore, et
-  leur teinte vient du **titre**, comme `coverSeed` d'Android, et non de
-  l'identifiant (décidé) — une même pochette pour un même album, de part
-  et d'autre.
+- **Les pochettes sont celles du serveur** (`/artwork/{hash}`), partout où
+  le catalogue en montre une : grille et lignes, recherche, en-tête des
+  pages d'album et d'artiste, dont la nappe se teinte de la pochette comme
+  celle d'un album de l'appareil. Elles s'affichent comme les pochettes
+  locales — la pochette de secours, puis l'image une fois chargée, sans
+  indicateur de chargement. Sans pochette, en échec ou devant une image
+  illisible, la **pochette de secours** reste, sans message ; sa teinte
+  vient du **titre**, comme `coverSeed` d'Android, et non de l'identifiant
+  (décidé) — une même pochette pour un même album, de part et d'autre.
 - **Les morceaux se lisent, ils ne se jouent pas** : la page d'un album du
   serveur montre ses pistes sans « Lire » ni « Aléatoire » et sans menu de
   ligne, plutôt qu'un bouton qui ne ferait rien. La page d'un artiste montre

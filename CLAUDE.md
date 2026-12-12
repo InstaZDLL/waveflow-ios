@@ -26,7 +26,9 @@ la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), les libellés 
 le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses du catalogue
 (`Server/CatalogPayload.swift`, avec `ServerError` dont il dépend), le store de l'écran du
 catalogue et ses règles (`UI/Server/CatalogStore.swift`, qui importe `Observation` lui-même ;
-`UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), le cache
+disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
+`Server/SharedLoads.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -250,6 +252,24 @@ court — déconnexion comprise — devient une annulation, quelle qu'en soit l'
 ni le refus, ni l'échec du renouvellement n'appartiennent au nouveau compte, et un refus tardif
 ne lance pas son rafraîchissement. Aucun `library_id` n'est envoyé : le serveur rend tout ce que le compte voit.
 
+**Les pochettes du serveur** passent par `ServerArtworkLoader`, construit une fois par
+`WaveFlowApp` sur la même `ServerConnection` et posé dans l'environnement (`\.serverArtwork`,
+protocole `ServerArtworkSource`). Toujours `GET /api/v2/artwork/{hash}` par **empreinte**, jamais
+par identifiant d'entité : servie en `immutable`, elle n'a jamais à être revalidée, et un album
+et ses pistes la partagent. Sans empreinte utilisable — absente, ou qui sortirait de son segment
+(`ArtworkDiskCache.validHash` : lettres, chiffres, `-`, `_`) —, aucune requête. Le chargeur rend
+une **URL de fichier** dans `Caches/ServerArtwork/<origine>/<empreinte>` (`ArtworkDiskCache`, un
+dossier par serveur, que le système peut vider), lue telle quelle par `Artwork`, `ArtworkAccent`
+et l'écran verrouillé : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
+qui est déjà sur disque sans attendre. Ses règles sont celles de `CatalogClient` — jeton et
+adresse d'une lecture, un 401 renouvelé et rejoué une fois, une réponse arrivée sous un autre
+titulaire (`ArtworkScope` : serveur et compte) ou après une déconnexion jamais rendue, un refus
+tardif sans rafraîchissement —, sauf que tout échec (réseau, refus, 404, image qu'ImageIO ne lit
+pas, qui n'est alors pas gardée) rend `nil`, sans message. Un téléchargement par titulaire et
+par empreinte (`SharedLoads`) : chaque demande qui part (ligne sortie de l'écran) rend la main
+tout de suite, et le téléchargement s'annule avec la dernière. Pas de cache mémoire d'images :
+`AsyncImage` décode le fichier hors du fil principal, comme pour les pochettes locales.
+
 **Côté interface**, la source est un mode et non un filtre : `RootView` montre les onglets locaux
 **ou** l'écran serveur, jamais les deux mêlés, et `MusicSource` vit dans l'environnement pour que
 le sélecteur soit lisible depuis chaque écran racine. La connexion passe par
@@ -264,7 +284,10 @@ cette pile et la pastille ouverte, comme celles des onglets, et passe le compte 
 `CatalogClient` : un changement de compte vide tout et repart de la première page. Une page
 d'album ou d'artiste porte son serveur d'origine et se ferme plutôt que de demander son
 identifiant à un autre. Les morceaux du serveur se montrent sans se jouer, donc sans bouton
-« Lire ». Le mini-lecteur y reste, posé en bas par `floatingMiniPlayer` dans le verre natif : il
+« Lire ». Chaque pochette des écrans du serveur passe par `RemoteArtwork(hash:)`, qui résout
+l'empreinte en fichier et le passe au composant habituel (`AlbumTile`, `ArtistPortrait`,
+`TrackRow`, `CollectionPage`, nappe comprise) ; sa tâche vit avec la vue, et une pochette
+chargée sous un autre titulaire ou pour une autre empreinte ne s'affiche pas. Le mini-lecteur y reste, posé en bas par `floatingMiniPlayer` dans le verre natif : il
 n'y a pas de barre d'onglets pour le porter, et le `TabView` local garde son identité.
 
 ## Design : Sonic Editorial
@@ -314,7 +337,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-trois suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-cinq suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueEndTests` (quand la
@@ -345,9 +368,12 @@ types du domaine), avec `RemoteCatalogFixture` pour fabrique ; puis l'écran :
 ou sous un autre serveur, lignes de méta, message d'un échec) et `CatalogStoreTests` (attente de
 frappe retenue par le test, sans horloge, réponse d'une requête dépassée écartée, détail lu
 une fois, tout vidé au changement de compte, requête oubliée hors de son serveur, page de
-doublons enchaînée et bornée, abandon de la source noté en échec réessayable).
+doublons enchaînée et bornée, abandon de la source noté en échec réessayable). Celles des
+pochettes du serveur : `ArtworkDiskCacheTests` (empreintes acceptées et refusées, un dossier par
+serveur, fichier relu) et `SharedLoadsTests` (un chargement par clé, chaque attente libre de
+partir, le chargement annulé avec la dernière).
 
-Treize exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Quatorze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -357,7 +383,7 @@ Treize exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHar
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise),
-`AuthClientTests`, `ServerConnectionTests` et `CatalogClientTests` (interception par `URLProtocol`, via le helper commun
+`AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests` et `ServerArtworkLoaderTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests
