@@ -267,7 +267,7 @@ et ses pistes la partagent. Sans empreinte utilisable — absente, ou qui sortir
 une **URL de fichier** dans `Caches/ServerArtwork/<origine>/<empreinte>` (`ArtworkDiskCache`, un
 dossier par serveur, que le système peut vider ; l'origine y est échappée, et passe à `_` suivi de
 son empreinte FNV-1a quand le nom dépasserait les 255 octets d'un nom de fichier), lue telle quelle par `Artwork`, `ArtworkAccent`
-et, plus tard, l'écran verrouillé : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
+et l'écran verrouillé (`PlaybackController`, qui reçoit le même chargeur de `WaveFlowApp`) : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
 qui est déjà sur disque sans attendre. Ses règles sont celles de `CatalogClient` — jeton et
 adresse d'une lecture, un 401 renouvelé et rejoué une fois, une réponse arrivée sous un autre
 titulaire (`ArtworkScope` : serveur et compte) ou après une déconnexion jamais rendue, un refus
@@ -314,7 +314,10 @@ comptée. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la fil
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
 quitté finit son morceau — son ticket est scellé —, puis se vide ; « suivant », « précédent »,
-un ticket annulé ou un échec du morceau la vident aussitôt.
+un ticket annulé ou un échec du morceau la vident aussitôt. À l'écran verrouillé, la pochette d'un
+morceau du serveur est celle du chargeur des écrans : posée aussitôt si elle est déjà sur disque,
+sinon à son arrivée — et seulement si le morceau joue encore, un « suivant » annulant le
+chargement ; sans empreinte ou en échec, aucune, comme un morceau local sans pochette.
 
 ## Design : Sonic Editorial
 
@@ -401,7 +404,7 @@ pochettes du serveur : `ArtworkDiskCacheTests` (empreintes acceptées et refusé
 serveur, nom borné à 255 octets sans toucher aux noms courts, fichier relu) et `SharedLoadsTests` (un chargement par clé, chaque attente libre de
 partir, le chargement annulé avec la dernière).
 
-Quatorze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Quinze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,

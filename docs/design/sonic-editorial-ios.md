@@ -651,8 +651,11 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   pas d'album. Une file ne mêle jamais les deux sources : lancer l'une
   remplace l'autre. Le flux est l'**original**, sans transcodage ni réglage
   de qualité (décidé) ; un original qu'iOS ne sait pas lire (Opus dans
-  Ogg) s'arrête comme un fichier local illisible, sans bloquer la file. Pas
-  de pochette du serveur à l'écran verrouillé pour l'instant. Une écoute
+  Ogg) s'arrête comme un fichier local illisible, sans bloquer la file.
+  L'écran verrouillé montre la pochette du serveur, celle des écrans du
+  catalogue : tout de suite si elle est déjà chargée, sinon à son arrivée,
+  jamais sur le morceau d'après ; sans pochette ou en échec, aucune, comme
+  un morceau local sans pochette. Une écoute
   distante ne compte nulle part (décidé) : ni « Reprendre », ni « Écoutés
   récemment », ni la suggestion du jour, ni le serveur.
 - **Le compte quitté** : à une déconnexion ou un changement de compte ou
