@@ -317,7 +317,10 @@ quitté finit son morceau — son ticket est scellé —, puis se vide ; « suiv
 un ticket annulé ou un échec du morceau la vident aussitôt. À l'écran verrouillé, la pochette d'un
 morceau du serveur est celle du chargeur des écrans : posée aussitôt si elle est déjà sur disque,
 sinon à son arrivée — et seulement si le morceau joue encore, un « suivant » annulant le
-chargement ; sans empreinte ou en échec, aucune, comme un morceau local sans pochette.
+chargement ; sans empreinte ou en échec, aucune, comme un morceau local sans pochette. Dans
+l'app, le mini-lecteur, le lecteur plein écran (nappe comprise) et la file montrent la pochette
+d'un morceau par `TrackArtwork`, qui passe l'empreinte d'un morceau du serveur à
+`RemoteArtwork` ; `QueueTrack.artworkURL` ne connaît que celle d'un fichier.
 
 ## Design : Sonic Editorial
 
