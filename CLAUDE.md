@@ -312,8 +312,8 @@ comme un fichier local manquant. Rien n'est écrit sur disque, et aucune écoute
 comptée. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
-quitté finit son morceau — son ticket est scellé —, puis se vide ; « suivant », « précédent »
-ou un ticket annulé la vident aussitôt.
+quitté finit son morceau — son ticket est scellé —, puis se vide ; « suivant », « précédent »,
+un ticket annulé ou un échec du morceau la vident aussitôt.
 
 ## Design : Sonic Editorial
 
