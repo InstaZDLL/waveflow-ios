@@ -61,7 +61,15 @@ struct NowPlayingScreen: View {
             dominant = color
         }
         .onChange(of: player.currentTrack, initial: true) { _, song in
-            if let song { lastSong = song }
+            if let song {
+                lastSong = song
+            } else if lastSong != nil {
+                // La file s'est vidée sous l'écran — celle d'un compte quitté
+                // (`PlaybackController.clearQueue`) : il n'y a plus rien à
+                // piloter, et ses commandes resteraient sans effet. Le dernier
+                // morceau tient l'écran le temps qu'il redescende.
+                dismiss()
+            }
         }
         .sheet(isPresented: $showsQueue) {
             QueueSheet()
