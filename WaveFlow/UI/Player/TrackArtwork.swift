@@ -20,8 +20,11 @@ extension EnvironmentValues {
 /// pas recopiée.
 ///
 /// Un morceau d'un compte qui n'est plus connecté ne passe aucune empreinte
-/// ([QueueTrack.serverArtworkHash(under:)]) : elle partirait vers le serveur
-/// du nouveau compte. Le compte vient de l'environnement plutôt que du
+/// ([QueueTrack.serverArtworkHash(under:queueLeftItsAccount:)]) : elle
+/// partirait vers le serveur du nouveau compte. Une file qui a quitté son
+/// compte n'en passe plus non plus quand il revient
+/// (`PlaybackController.queueLeftItsAccount`) : son morceau finit sans
+/// pochette, comme à l'écran verrouillé, jusqu'au prochain lancement. Le compte vient de l'environnement plutôt que du
 /// lecteur, qui l'apprend par un `onChange` : posé dans le même `body` que
 /// la connexion qui change le titulaire du chargeur, il change avec lui,
 /// et la vue ne voit pas de passe où le nouveau titulaire reçoit l'empreinte
@@ -36,9 +39,11 @@ struct TrackArtwork<Content: View>: View {
     @ViewBuilder let content: (URL?) -> Content
 
     @Environment(\.catalogAccount) private var account
+    @Environment(PlaybackController.self) private var player
 
     var body: some View {
-        RemoteArtwork(hash: track?.serverArtworkHash(under: account)) { remote in
+        let hash = track?.serverArtworkHash(under: account, queueLeftItsAccount: player.queueLeftItsAccount)
+        RemoteArtwork(hash: hash) { remote in
             content(track?.artworkURL ?? remote)
         }
     }

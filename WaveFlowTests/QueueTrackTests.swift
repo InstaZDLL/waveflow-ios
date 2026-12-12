@@ -81,4 +81,14 @@ struct QueueTrackTests {
         #expect(remote("t").serverArtworkHash(under: Self.account) == nil)
         #expect(QueueTrack.local(SongFixture.song("t")).serverArtworkHash(under: Self.account) == nil)
     }
+
+    /// Une file qui a quitté son compte n'en redonne pas l'empreinte quand il
+    /// revient : son morceau finit sans pochette.
+    @Test func givesNoArtworkHashOnceTheQueueLeftItsAccount() {
+        let song = RemoteCatalogFixture.song("t", artworkHash: "h")
+        let track = QueueTrack.remote(RemoteTrack(song: song, account: Self.account))
+
+        #expect(track.serverArtworkHash(under: Self.account, queueLeftItsAccount: false) == "h")
+        #expect(track.serverArtworkHash(under: Self.account, queueLeftItsAccount: true) == nil)
+    }
 }

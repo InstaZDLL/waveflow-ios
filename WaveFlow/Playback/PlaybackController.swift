@@ -109,7 +109,10 @@ final class PlaybackController {
     /// au retour de ce compte : le morceau en cours va au bout, puis la file
     /// se vide, même après une reconnexion au même compte. Seul un nouveau
     /// lancement ([startQueue]) le remet à zéro.
-    @ObservationIgnored private var leftAccount = false
+    ///
+    /// Observable : les vues du lecteur le lisent (`TrackArtwork`) pour que
+    /// le morceau finisse sans sa pochette, comme à l'écran verrouillé.
+    private(set) var queueLeftItsAccount = false
 
     /// Le ticket du morceau courant en route : le lecteur n'a pas encore
     /// d'item. Exposé pour les tests, qui l'attendent comme `AVPlayer`
@@ -243,7 +246,7 @@ final class PlaybackController {
     /// Démarre une file qu'on vient de charger : un nouveau lancement, qui
     /// n'hérite pas du compte quitté par la file d'avant.
     private func startQueue() {
-        leftAccount = false
+        queueLeftItsAccount = false
         loadCurrent(autoplay: true)
     }
 
@@ -292,7 +295,7 @@ final class PlaybackController {
     /// file se vide tout de suite.
     func serverAccountChanged(to account: CatalogAccount?) {
         serverAccount = account
-        if let track = currentTrack?.remoteTrack, track.account != account { leftAccount = true }
+        if let track = currentTrack?.remoteTrack, track.account != account { queueLeftItsAccount = true }
         guard isOrphaned else { return }
         if resolving != nil || player.currentItem == nil || player.currentItem?.status == .failed || end.reached {
             return clearQueue()
@@ -315,10 +318,10 @@ final class PlaybackController {
     }
 
     /// La file vient du serveur, sous un compte qui n'est plus connecté — ou
-    /// qui l'a été de nouveau après l'avoir quitté ([leftAccount]).
+    /// qui l'a été de nouveau après l'avoir quitté ([queueLeftItsAccount]).
     private var isOrphaned: Bool {
         guard let track = currentTrack?.remoteTrack else { return false }
-        return leftAccount || track.account != serverAccount
+        return queueLeftItsAccount || track.account != serverAccount
     }
 
     /// Le seul chemin des sauts — barre de progression, « précédent » qui
@@ -847,7 +850,8 @@ final class PlaybackController {
         nowPlayingArtwork = nil
         if let file = track.artworkURL {
             setArtwork(file, in: &info)
-        } else if let hash = track.serverArtworkHash(under: serverAccount), let artwork {
+        } else if let hash = track.serverArtworkHash(under: serverAccount, queueLeftItsAccount: queueLeftItsAccount),
+                  let artwork {
             // L'empreinte ne part que sous le compte de la file — ici pour
             // `cachedFile(for:)`, lu dans la foulée, sans `await` ; le
             // téléchargement revérifie dans sa tâche. Garde non éprouvée : un
@@ -882,7 +886,9 @@ final class PlaybackController {
             // `await` entre les deux. `file(for:)` lit le titulaire du chargeur
             // à son entrée, de façon synchrone sur le main actor : la demande
             // part sous le compte qu'on vient de vérifier, ou pas du tout.
-            guard let self, track.serverArtworkHash(under: self.serverAccount) != nil else { return }
+            guard let self,
+                  track.serverArtworkHash(under: self.serverAccount, queueLeftItsAccount: self.queueLeftItsAccount) != nil
+            else { return }
             let file = await artwork.file(for: hash)
             guard let file, self.currentTrack?.id == track.id else { return }
             let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo

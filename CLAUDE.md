@@ -324,7 +324,7 @@ chargement ; sans empreinte ou en échec, aucune, comme un morceau local sans po
 l'app, le mini-lecteur, le lecteur plein écran (nappe comprise) et la file montrent la pochette
 d'un morceau par `TrackArtwork`, qui passe l'empreinte d'un morceau du serveur à
 `RemoteArtwork` ; `QueueTrack.artworkURL` ne connaît que celle d'un fichier. Partout,
-l'empreinte ne part que sous le compte de la file (`QueueTrack.serverArtworkHash(under:)`,
+l'empreinte ne part que sous le compte de la file (`QueueTrack.serverArtworkHash(under:queueLeftItsAccount:)`,
 avec le compte que `RootView` pose dans l'environnement, `\.catalogAccount`) : le serveur
 d'un autre compte n'apprend jamais une empreinte du catalogue de celui-ci. Les tests de la
 lecture du serveur ne touchent pas le réseau : `PlaybackController` reçoit une fabrique
