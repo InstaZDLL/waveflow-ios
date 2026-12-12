@@ -1,14 +1,33 @@
 import Foundation
 
+/// La plus longue durée qu'on écrit : 9 999 h 59 min 59 s.
+///
+/// Aucun morceau ni aucun album n'en approche ; au-delà, c'est une donnée
+/// fausse — un album du serveur aux durées aberrantes, une durée qu'un
+/// fichier annonce de travers. Bornée plutôt que refusée : la ligne garde
+/// sa forme, et quatre chiffres d'heures se lisent encore, quand
+/// `Int.max` secondes en feraient dix-neuf.
+nonisolated let longestWrittenDuration = 9_999 * 3600 + 59 * 60 + 59
+
+/// Les secondes entières d'une durée, de quoi la découper en heures,
+/// minutes et secondes.
+///
+/// Une durée non finie ou négative vaut zéro, une durée plus longue que
+/// [longestWrittenDuration] lui est ramenée — **avant** la conversion :
+/// `Int(_:)` plante sur un `.nan`, un infini ou une valeur qu'un `Int` ne
+/// tient pas, et `max(.nan, 0)` rend `.nan`, la comparaison étant fausse.
+nonisolated func wholeSeconds(_ seconds: TimeInterval) -> Int {
+    guard seconds.isFinite, seconds > 0 else { return 0 }
+    return Int(min(seconds, TimeInterval(longestWrittenDuration)))
+}
+
 /// Formate une durée en `m:ss` (ou `h:mm:ss` au-delà d'une heure).
 ///
 /// `String(format:)` sans locale utilise la locale POSIX : ce sont des
 /// chiffres et des deux-points, pas du texte à traduire, et certaines locales
 /// substituent des chiffres non arabes.
 nonisolated func formatDuration(_ seconds: TimeInterval) -> String {
-    guard seconds.isFinite else { return "0:00" }
-
-    let total = Int(max(seconds, 0))
+    let total = wholeSeconds(seconds)
     let hours = total / 3600
     let minutes = (total % 3600) / 60
     let secs = total % 60
@@ -21,7 +40,7 @@ nonisolated func formatDuration(_ seconds: TimeInterval) -> String {
 /// Durée cumulée d'une liste, en « 12 min » / « 1 h 04 » — pour les en-têtes
 /// d'album et d'artiste, où la seconde près n'apporte rien.
 nonisolated func formatTotalDuration(_ seconds: TimeInterval) -> String {
-    let minutes = Int(max(seconds, 0)) / 60
+    let minutes = wholeSeconds(seconds) / 60
     guard minutes >= 60 else { return "\(minutes) min" }
     return String(format: "%d h %02d", minutes / 60, minutes % 60)
 }
@@ -45,7 +64,7 @@ nonisolated func formatRemaining(duration: TimeInterval, position: TimeInterval)
 /// sauf quand tout est nul. Zéro et un au singulier, comme le veut le
 /// français.
 nonisolated func spokenDuration(_ seconds: TimeInterval) -> String {
-    let total = seconds.isFinite ? Int(max(seconds, 0)) : 0
+    let total = wholeSeconds(seconds)
     let parts = [
         (total / 3600, "heure"),
         ((total % 3600) / 60, "minute"),

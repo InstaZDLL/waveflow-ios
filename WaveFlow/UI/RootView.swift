@@ -48,6 +48,8 @@ struct RootView: View {
     @Environment(PlaylistStore.self) private var playlistStore
     @Environment(PlayHistoryStore.self) private var playHistoryStore
     @Environment(DailySuggestionStore.self) private var suggestions
+    @Environment(ServerConnection.self) private var serverConnection
+    @Environment(CatalogStore.self) private var catalog
     @Environment(\.scenePhase) private var scenePhase
 
     /// Le thème choisi dans les réglages, posé sur toute la fenêtre.
@@ -66,12 +68,18 @@ struct RootView: View {
     @State private var homePath = NavigationPath()
     @State private var libraryPath = NavigationPath()
     @State private var searchPath = NavigationPath()
+    /// Un tableau plutôt qu'un `NavigationPath` : la pile du serveur n'a
+    /// qu'une sorte de route, et la ligne « Compte » des réglages doit savoir
+    /// si la page du compte est déjà au sommet.
+    @State private var serverPath: [RemoteRoute] = []
 
     // La pastille ouverte de la bibliothèque et ses tris, ici pour la même
     // raison : sans quoi l'aller-retour par le serveur ramènerait aux albums,
     // dans l'ordre par défaut.
     @State private var libraryCategory = LibraryCategory.albums
     @State private var librarySorts = LibrarySortChoices()
+    /// La pastille ouverte du catalogue du serveur, pour la même raison.
+    @State private var catalogView = CatalogView.albums
 
     @State private var showPlayer = false
     @State private var importing = false
@@ -96,13 +104,22 @@ struct RootView: View {
                 tabs.tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
                     MiniPlayer { showPlayer = true }
                 }
+                // La ligne « Compte » des réglages : la page du compte est
+                // dans la pile du serveur, on y passe et on l'ouvre, sans
+                // l'empiler deux fois si on l'y avait laissée.
+                .environment(\.openRemoteRoute, RouteAction { route in
+                    if serverPath.last != route { serverPath.append(route) }
+                    source = .server
+                })
 
             case .server:
                 // Pas d'onglets côté serveur tant qu'il n'y a qu'un écran. Le
-                // mini-lecteur non plus : ce qui joue vient forcément de
-                // l'appareil pour l'instant, et l'afficher ici laisserait
-                // croire le contraire.
-                ServerScreen()
+                // mini-lecteur, lui, reste : ce qui joue vient de l'appareil,
+                // et le cacher ici obligerait à revenir aux onglets locaux
+                // pour mettre en pause. Sans barre d'onglets pour le porter,
+                // il se pose en bas de l'écran, dans le même verre natif.
+                ServerScreen(path: $serverPath, catalogView: $catalogView)
+                    .floatingMiniPlayer(isEnabled: player.currentSong != nil) { showPlayer = true }
             }
         }
         .environment(\.musicSource, $source)
@@ -202,6 +219,23 @@ struct RootView: View {
         // lendemain.
         .onChange(of: suggestionInputs, initial: true) { _, inputs in
             suggestions.update(library: store.library, history: inputs.history)
+        }
+        // Le catalogue suit le compte de la session, ici et non dans l'écran
+        // serveur : une session refusée pendant qu'on est sur les onglets
+        // locaux doit vider le catalogue avant qu'on y revienne. Sans session,
+        // la pile du serveur revient à sa racine — le formulaire de
+        // connexion — plutôt que de garder des pages d'un compte quitté.
+        .onChange(of: catalogAccount, initial: true) { _, account in
+            catalog.update(account: account)
+            if account == nil { serverPath = [] }
+        }
+    }
+
+    /// Le compte de la session : le serveur et l'utilisateur, sans le jeton,
+    /// qu'un rafraîchissement change sans changer de compte.
+    private var catalogAccount: CatalogAccount? {
+        serverConnection.connection.map {
+            CatalogAccount(server: $0.address.origin, username: $0.session.username)
         }
     }
 

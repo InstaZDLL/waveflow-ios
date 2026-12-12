@@ -19,7 +19,8 @@ struct WaveFlowApp: App {
     @State private var playlistStore: PlaylistStore
     @State private var playHistoryStore: PlayHistoryStore
     @State private var dailySuggestionStore = DailySuggestionStore(storage: WaveFlowApp.makeDailyDrawStorage())
-    @State private var serverConnection = ServerConnection()
+    @State private var serverConnection: ServerConnection
+    @State private var catalogStore: CatalogStore
 
     /// Playlists et historique viennent de la même ouverture de la base locale
     /// ([LocalDatabase]) : un seul conteneur, et un seul avis s'il ne se relit
@@ -31,6 +32,14 @@ struct WaveFlowApp: App {
         _playHistoryStore = State(initialValue: stores.history)
         // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
         _player = State(initialValue: PlaybackController(history: stores.history))
+        // Le catalogue lit le serveur avec la session de la connexion : la
+        // même, pour qu'un seul rafraîchissement de jeton soit en vol. Le
+        // client est sans état et lit la session courante à chaque appel :
+        // c'est le store qui, au changement de compte, écarte les réponses
+        // demandées pour l'ancien.
+        let connection = ServerConnection()
+        _serverConnection = State(initialValue: connection)
+        _catalogStore = State(initialValue: CatalogStore { _ in CatalogClient(connection: connection) })
     }
 
     var body: some Scene {
@@ -59,6 +68,7 @@ struct WaveFlowApp: App {
             .environment(playHistoryStore)
             .environment(dailySuggestionStore)
             .environment(serverConnection)
+            .environment(catalogStore)
     }
 
     /// Le stockage local — playlists et historique d'écoute —, ouvert au

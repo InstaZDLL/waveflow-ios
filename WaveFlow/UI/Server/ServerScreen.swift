@@ -1,17 +1,22 @@
 import AuthenticationServices
 import SwiftUI
 
-/// La source distante : s'y connecter, et voir à quoi on est connecté.
+/// La source distante : s'y connecter, puis parcourir son catalogue.
 ///
-/// Le catalogue viendra prendre sa place ; pour l'instant l'écran ne fait que
-/// la connexion, et le dit plutôt que de laisser croire à une page vide.
-///
-/// Un `Form` natif, comme les réglages, et pour la même raison ses lignes
-/// prennent les rôles de texte de Sonic (`trackTitle`) : `sonicFormPage` ne
-/// pose aucune police, et l'écran restait seul en SF Pro au milieu du
+/// Déconnecté, un `Form` natif comme les réglages, et pour la même raison ses
+/// lignes prennent les rôles de texte de Sonic (`trackTitle`) : `sonicFormPage`
+/// ne pose aucune police, et l'écran restait seul en SF Pro au milieu du
 /// DM Sans de l'application (vu au simulateur). Les en-têtes et pieds de
 /// section restent ceux du système, comme dans les réglages.
+///
+/// Connecté, le catalogue (`ServerCatalogScreen`), dont le compte et la
+/// déconnexion sont une page.
 struct ServerScreen: View {
+
+    /// La pile et la pastille du catalogue, détenues par `RootView` — voir le
+    /// commentaire là-bas.
+    @Binding var path: [RemoteRoute]
+    @Binding var catalogView: CatalogView
 
     @Environment(ServerConnection.self) private var connection
     @Environment(\.webAuthenticationSession) private var webAuthentication
@@ -26,20 +31,28 @@ struct ServerScreen: View {
     var body: some View {
         @Bindable var connection = connection
 
-        NavigationStack {
-            Group {
-                if let current = connection.connection {
-                    connected(to: current)
-                } else {
+        Group {
+            if let current = connection.connection {
+                ServerCatalogScreen(
+                    path: $path,
+                    view: $catalogView,
+                    account: ServerAccount(
+                        server: current.address.origin.host() ?? "",
+                        username: current.session.username,
+                        signOut: { await connection.signOut() },
+                    ),
+                )
+            } else {
+                NavigationStack {
                     signIn
+                        .trackCollapse(scroll, over: titleHeight)
+                        .sonicFormPage()
+                        .collapsingBarTitle("Serveur", scroll: scroll)
+                        .navigationTitle("Serveur")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .sourcePicker()
                 }
             }
-            .trackCollapse(scroll, over: titleHeight)
-            .sonicFormPage()
-            .collapsingBarTitle("Serveur", scroll: scroll)
-            .navigationTitle("Serveur")
-            .navigationBarTitleDisplayMode(.inline)
-            .sourcePicker()
         }
         .alert("Connexion", isPresented: Binding(
             get: { connection.failure != nil },
@@ -104,42 +117,6 @@ struct ServerScreen: View {
         }
     }
 
-    // MARK: - Connecté
-
-    private func connected(to current: StoredConnection) -> some View {
-        Form {
-            FormScreenTitle(title: "Serveur", height: $titleHeight)
-
-            Section("Compte") {
-                account("Serveur", current.address.origin.host() ?? "")
-                account("Utilisateur", current.session.username)
-            }
-
-            Section {
-                Button(role: .destructive) {
-                    Task { await connection.signOut() }
-                } label: {
-                    Text("Se déconnecter")
-                        .sonicFont(.trackTitle)
-                }
-            } footer: {
-                Text("Parcourir la musique du serveur arrive dans une prochaine version.")
-            }
-        }
-    }
-
-    /// Une ligne du compte : son nom, et sa valeur en seconde encre — les
-    /// rôles de la ligne « À propos » des réglages.
-    private func account(_ label: String, _ value: String) -> some View {
-        LabeledContent {
-            Text(value)
-                .sonicFont(.body)
-        } label: {
-            Text(label)
-                .sonicFont(.trackTitle)
-        }
-    }
-
     // MARK: - Actions
 
     /// Ouvre le navigateur système, puis échange ce qu'il rapporte.
@@ -173,5 +150,54 @@ struct ServerScreen: View {
     /// des sessions.
     private var deviceName: String {
         UIDevice.current.name
+    }
+}
+
+/// Le compte du serveur : où l'on est connecté, sous quel nom, et la
+/// déconnexion. Une page de la pile du catalogue, ouverte par la barre — la
+/// page de compte d'Android.
+struct ServerAccountPage: View {
+
+    let account: ServerAccount
+
+    @State private var scroll = ScrollCollapse()
+    @State private var titleHeight = 48.0
+
+    var body: some View {
+        Form {
+            FormScreenTitle(title: "Compte", height: $titleHeight)
+
+            // Sans en-tête : le titre de la page le dit déjà.
+            Section {
+                row("Serveur", account.server)
+                row("Utilisateur", account.username)
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    Task { await account.signOut() }
+                } label: {
+                    Text("Se déconnecter")
+                        .sonicFont(.trackTitle)
+                }
+            }
+        }
+        .trackCollapse(scroll, over: titleHeight)
+        .sonicFormPage()
+        .collapsingBarTitle("Compte", scroll: scroll)
+        .navigationTitle("Compte")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Une ligne du compte : son nom, et sa valeur en seconde encre — les
+    /// rôles de la ligne « À propos » des réglages.
+    private func row(_ label: String, _ value: String) -> some View {
+        LabeledContent {
+            Text(value)
+                .sonicFont(.body)
+        } label: {
+            Text(label)
+                .sonicFont(.trackTitle)
+        }
     }
 }

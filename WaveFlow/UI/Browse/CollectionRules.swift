@@ -24,9 +24,14 @@ nonisolated enum CollectionKind: Sendable {
 /// `nil` sans titre — ni « Album · 0 titre », ni Lire : l'état vide dessous
 /// le dit.
 nonisolated func collectionMetaLine(_ kind: CollectionKind, songs: [Song]) -> String? {
-    guard !songs.isEmpty else { return nil }
-    let total = songs.reduce(0) { $0 + $1.duration }
-    return [kind.label, trackCountLabel(songs.count), formatTotalDuration(total)].joined(separator: " · ")
+    collectionMetaLine(kind, count: songs.count, duration: songs.reduce(0) { $0 + $1.duration })
+}
+
+/// La même ligne, à partir d'un compte et d'une durée totale : celle d'un
+/// album du serveur, dont les pistes ne sont pas des `Song` (RFC-003).
+nonisolated func collectionMetaLine(_ kind: CollectionKind, count: Int, duration: TimeInterval) -> String? {
+    guard count > 0 else { return nil }
+    return [kind.label, trackCountLabel(count), formatTotalDuration(duration)].joined(separator: " · ")
 }
 
 /// La géométrie du repli de l'en-tête.

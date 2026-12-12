@@ -236,6 +236,8 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Settings/` | la page Réglages (`SettingsScreen`) et le choix du thème (`ThemeChoice.swift`, Foundation, harnais Linux) |
 | `UI/Library/` | l'onglet Bibliothèque ; `CategorySelector` (dans `Pills.swift`), `CollectionRow`, `LibraryTrackRow` ; les règles de tri et de compte (`LibraryRules.swift`, Foundation, harnais Linux) |
 | `UI/Browse/` | la page d'un album, d'un artiste, d'une playlist (`CollectionPage`), ses routes (`BrowseRoute`, `BrowseStack`) et les règles du repli (`CollectionRules.swift`, Foundation, harnais Linux) |
+| `UI/Server/` | l'écran Serveur : la connexion (`ServerScreen`), le catalogue distant (`ServerCatalogScreen`, `RemoteRoute`), les pages d'album et d'artiste du serveur (`RemotePages.swift`), le store du catalogue (`CatalogStore.swift`) et ses règles (`CatalogRules.swift`), tous deux Foundation et `Observation`, harnais Linux |
+| `UI/Debug/ServerGallery.swift` | les pages `server…` de la galerie (Debug seulement) |
 
 La pochette de secours et le portrait d'un artiste tirent leur teinte du
 `hashCode` de Java (`SonicSeed.javaHash`), pas du `hashValue` de Swift,
@@ -278,6 +280,24 @@ page met la lecture en pause, pour voir la pochette en retrait :
 xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery bare paused
 ```
 
+Quatre pages montrent le catalogue du serveur, seules et en plein écran,
+sur `InMemoryCatalogSource` — aucun réseau, aucune session : 130 albums
+(un titre trop long pour une ligne, un album sans artiste) et 72 artistes,
+dont deux sans album, servis par pages de 50 après 600 ms. `server` les
+montre tous ; `serverfail` rate la première page des albums, une fois, puis
+« Réessayer » la relit ; `serverfailmore` rate la deuxième, au pied de la
+grille ; `serverempty` n'a rien. Des mots ajoutés après la page ouvrent un
+état : `artists` (la pastille Artistes), `search:<requête>`,
+`album:<id>` et `artist:<id>` (`album-4`, `artist-1`, `guest-Zéphyr` pour
+un artiste sans album), `account`, `playing` (une file de la page
+`player`, pour voir le mini-lecteur côté serveur) et `end` : la grille
+descend à sa dernière rangée à chaque page reçue, ce qui demande la suite
+comme sous le doigt — la pagination sans toucher l'écran.
+
+```bash
+xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server end
+```
+
 Hors galerie, l'argument `-SonicScreen` ouvre l'app réelle sur un écran
 donné ; `settings` pousse les Réglages dans la pile de l'accueil.
 
@@ -306,7 +326,8 @@ xcrun simctl spawn <udid> notifyutil -p com.apple.accessibility.reduce.motion.st
 2. Adaptation des écrans : Now Playing et mini-lecteur (faits, § 6),
    bibliothèque et albums (faits, § 10), accueil et réglages (faits, § 11).
 3. Validation visuelle sur simulateur (faite, § 12).
-4. Catalogue distant du serveur WaveFlow.
+4. Catalogue distant du serveur WaveFlow : écrans faits et branchés sur le
+   client réseau (§ 13) ; l'essai sur un vrai serveur reste à faire.
 
 ## 10. Bibliothèque et pages de collection
 
@@ -555,3 +576,86 @@ Les questions que la passe a soulevées, tranchées le 11 décembre 2026 :
 
 VoiceOver écouté, un appareil physique (rendu des polices, verre, haptique),
 l'iPad, les performances, l'état connecté au serveur.
+
+## 13. Catalogue distant
+
+La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
+
+- **La source reste un mode** : `RootView` montre les onglets locaux *ou*
+  l'écran du serveur, jamais les deux mêlés (RFC-003). L'écran du serveur
+  est unique, sans barre d'onglets : une pile (`ServerCatalogScreen`) dont
+  la racine porte le titre « Serveur », le champ de recherche et les
+  pastilles Albums · Artistes. Sa pile (`[RemoteRoute]`) et sa pastille
+  vivent dans `RootView`, comme celles des onglets ; une déconnexion la
+  ramène à sa racine.
+- **Des routes à part** : `RemoteRoute` et `openRemoteRoute`, pas des cas de
+  plus dans `BrowseRoute` — les pages de l'appareil relisent la `Library`,
+  celles-ci le catalogue. Une page d'album ou d'artiste porte le serveur
+  d'où elle a été ouverte, et se ferme (« Session fermée… », « Cette page
+  venait d'un autre serveur… ») plutôt que de demander son identifiant à un
+  autre serveur.
+- **Le champ de recherche est celui d'iOS**, dans le tiroir de la barre et
+  toujours visible (`searchable`, `.navigationBarDrawer`) : sur Android
+  c'est une surface de la page, mais sur iOS la barre de recherche est de
+  la navigation (§ 1). Les résultats — titres, albums, artistes, une page
+  de 50 au plus par sorte, sans pagination, comme Android — remplacent les
+  listes dès la première lettre, après 300 ms sans frappe. **Écart**,
+  gardé et à reporter sur Android : « Recherche sur le serveur… »
+  s'affiche dès la frappe, délai compris ; Android montre « Aucun
+  résultat » pendant ce délai, ce qui ment une fraction de seconde.
+  La requête survit à un changement d'utilisateur sur le même serveur,
+  où elle repart ; une déconnexion ou un autre serveur l'efface, champ
+  compris, pour qu'un serveur ne reçoive jamais un texte tapé pour un
+  autre.
+- **Le compte est une page de la pile**, ouverte par le bouton de barre
+  (`person.crop.circle`, l'icône de compte d'Android) : serveur,
+  utilisateur, « Se déconnecter ». La ligne « Compte » des réglages
+  l'ouvre aussi, en passant en mode serveur.
+- **La grille d'albums** est celle de la bibliothèque (`LibraryGrid`, une
+  colonne aux tailles d'accessibilité), les artistes en lignes. La page
+  suivante se demande quand une rangée parmi les cinq derniers éléments
+  paraît (`CatalogPrefetch`, `PREFETCH_DISTANCE` d'Android) ; le pied dit
+  « Chargement de la suite », ou l'échec et « Réessayer », sans effacer ce
+  qui est déjà là. Une page pleine faite de doublons — le serveur a inséré
+  une page d'éléments avant la zone lue — ne fait paraître aucune rangée :
+  la suivante part d'elle-même, quatre pages sans nouveauté d'affilée au
+  plus, puis la suite attend une rangée qui reparaît.
+- **Les échecs se disent comme sur Android** : « Session expirée »,
+  « Serveur injoignable », sinon « Le serveur n'a pas pu répondre. » —
+  un album disparu du serveur (404) compris, avec « Réessayer ». Une
+  recherche en échec n'a pas de « Réessayer » : la frappe suivante la
+  relance. Une requête que le client abandonne de lui-même
+  (`CancellationError` sans changement de compte) est un échec
+  réessayable, jamais une attente sans fin.
+- **Les pochettes sont de secours** : le serveur n'en sert pas encore, et
+  leur teinte vient du **titre**, comme `coverSeed` d'Android, et non de
+  l'identifiant (décidé) — une même pochette pour un même album, de part
+  et d'autre.
+- **Les morceaux se lisent, ils ne se jouent pas** : la page d'un album du
+  serveur montre ses pistes sans « Lire » ni « Aléatoire » et sans menu de
+  ligne, plutôt qu'un bouton qui ne ferait rien. La page d'un artiste montre
+  ses albums, l'année sous chaque tuile, comme Android ; les albums où il
+  n'est qu'invité (`appearsOn`) ne sont pas montrés, pas plus que sur
+  Android (décidé : pas maintenant).
+- **Le mini-lecteur reste** côté serveur : ce qui joue vient de l'appareil,
+  et le cacher obligerait à revenir aux onglets locaux pour mettre en pause.
+  Sans barre d'onglets pour le porter, il se pose en bas de l'écran
+  (`floatingMiniPlayer`, un `safeAreaInset`), dans le verre natif
+  (`glassEffect(.regular.interactive())` en capsule) — le même que celui de
+  `tabViewBottomAccessory`, pas un verre recréé. Le `TabView` local, lui, ne
+  change pas d'identité (§ 10).
+- **Un changement de compte repart de zéro** : `CatalogStore` suit le
+  compte de la session (serveur et utilisateur, pas le jeton), vide listes,
+  recherche et pages, puis relit la première page. Une réponse arrivée pour
+  l'ancien compte est ignorée.
+
+Vu au simulateur le 11 décembre 2026, sur la galerie (pas de vrai serveur) :
+grille, chargement, échec de la première page et de la deuxième, catalogue
+vide, artistes, recherche, page d'album (titre long sur plusieurs lignes,
+invité en `feat.`), page d'artiste, artiste sans album, page du compte,
+mini-lecteur côté serveur ; en clair et en sombre, et en
+`accessibility-extra-extra-extra-large` (grille sur une colonne). La
+pagination a été suivie jusqu'au 130ᵉ album par le mot `end`. **Non vu** :
+l'appui sur « Réessayer » et le défilement au doigt, la ligne « Compte »
+des réglages (elle demande une session), et tout l'écran contre un vrai
+serveur.

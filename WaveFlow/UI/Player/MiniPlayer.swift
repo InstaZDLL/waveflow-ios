@@ -132,3 +132,38 @@ struct MiniPlayer: View {
     /// La course d'un balayage, celle d'Android.
     static let swipeThreshold: CGFloat = 48
 }
+
+extension View {
+
+    /// Le mini-lecteur là où il n'y a pas de barre d'onglets pour le porter :
+    /// l'écran serveur, qui n'a qu'un écran (`RootView`).
+    ///
+    /// Le même `MiniPlayer`, posé en bas de l'écran dans une capsule de verre
+    /// **natif** (`glassEffect`) — celui de l'accessoire des onglets, qui suit
+    /// « Réduire la transparence » et les évolutions du système. Rien n'y est
+    /// recréé à la main. Un encart de la zone sûre plutôt qu'une surcouche :
+    /// les listes de l'écran défilent jusqu'au-dessus de lui, et leur dernière
+    /// ligne reste atteignable.
+    ///
+    /// Hors de l'accessoire, `tabViewBottomAccessoryPlacement` n'a pas de
+    /// valeur : le mini-lecteur garde sa forme déployée, artiste, sillage et
+    /// « suivant » compris.
+    func floatingMiniPlayer(isEnabled: Bool, onExpand: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if isEnabled {
+                MiniPlayer(onExpand: onExpand)
+                    .padding(.horizontal, 8)
+                    .frame(height: MiniPlayer.floatingHeight)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .padding(.horizontal, SonicSpacing.gutter)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+extension MiniPlayer {
+    /// La hauteur de la capsule hors barre d'onglets, celle de l'accessoire
+    /// d'iOS 26 au-dessus de la barre.
+    static let floatingHeight: CGFloat = 56
+}
