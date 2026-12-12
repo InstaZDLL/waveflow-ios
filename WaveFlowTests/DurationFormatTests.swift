@@ -106,4 +106,34 @@ struct DurationFormatTests {
         #expect(spokenProgress(position: 12, duration: .nan) == "Durée inconnue")
         #expect(spokenProgress(position: 12, duration: .infinity) == "Durée inconnue")
     }
+
+    /// Une durée qu'un `Int` ne tient pas, ou qui n'est pas un nombre, ne
+    /// fait pas planter : `Int(_:)` le ferait. Celle d'un album du serveur
+    /// aux durées aberrantes, cumulées en `TimeInterval`, en est une.
+    @Test func totalDurationSurvivesInvalidAndHugeValues() {
+        #expect(formatTotalDuration(.nan) == "0 min")
+        #expect(formatTotalDuration(.infinity) == "0 min")
+        #expect(formatTotalDuration(-.infinity) == "0 min")
+        #expect(formatTotalDuration(-42) == "0 min")
+        #expect(formatTotalDuration(Double(Int.max) * 4) == "9999 h 59")
+    }
+
+    /// Au-delà de 9 999 h 59 min 59 s, chaque écriture s'arrête là, au lieu
+    /// de dix-neuf chiffres — ou d'un plantage.
+    @Test func capsHugeDurationsEverywhere() {
+        let huge = Double(Int.max) * 4
+        #expect(formatDuration(huge) == "9999:59:59")
+        #expect(formatDuration(1e300) == "9999:59:59")
+        #expect(formatRemaining(duration: huge, position: 0) == "\u{2212}9999:59:59")
+        #expect(spokenDuration(huge) == "9999 heures 59 minutes 59 secondes")
+        #expect(spokenProgress(position: 0, duration: huge) == "0 seconde sur 9999 heures 59 minutes 59 secondes")
+    }
+
+    /// Juste sous le plafond, rien ne change ; au plafond, il s'écrit tel quel.
+    @Test func leavesDurationsUpToTheCapUntouched() {
+        #expect(formatDuration(TimeInterval(longestWrittenDuration)) == "9999:59:59")
+        #expect(formatDuration(TimeInterval(longestWrittenDuration - 1)) == "9999:59:58")
+        #expect(formatTotalDuration(TimeInterval(longestWrittenDuration - 60)) == "9999 h 58")
+        #expect(spokenDuration(.nan) == "0 seconde")
+    }
 }
