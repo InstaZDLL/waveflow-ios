@@ -137,8 +137,8 @@ final class PlaybackController {
     @ObservationIgnored private let artwork: (any ServerArtworkSource)?
 
     /// Le chargement en cours de la pochette d'un morceau du serveur, annulé
-    /// au morceau suivant.
-    @ObservationIgnored private var artworkLoad: Task<Void, Never>?
+    /// au morceau suivant. Exposé pour les tests, qui l'attendent.
+    @ObservationIgnored private(set) var artworkLoad: Task<Void, Never>?
 
     /// Le fichier de la pochette posée à l'écran verrouillé, `nil` sans
     /// pochette. Exposé pour les tests : `MPNowPlayingInfoCenter` est commun
@@ -828,19 +828,21 @@ final class PlaybackController {
         if let file = track.artworkURL {
             setArtwork(file, in: &info)
         } else if let hash = track.serverArtworkHash(under: serverAccount), let artwork {
-            // L'empreinte ne part que sous le compte de la file. Garde non
-            // éprouvée : un morceau du serveur ne se charge que sous ce
-            // compte — `play` refuse un autre, une file orpheline se vide au
-            // lieu de passer au suivant —, et aucun test n'atteint ce point
-            // sous un autre. Elle tient si un chemin de chargement de plus
-            // oubliait cette règle.
+            // L'empreinte ne part que sous le compte de la file — ici pour
+            // `cachedFile(for:)`, lu dans la foulée, sans `await` ; le
+            // téléchargement revérifie dans sa tâche. Garde non éprouvée : un
+            // morceau du serveur ne se charge que sous ce compte — `play`
+            // refuse un autre, une file orpheline se vide au lieu de passer
+            // au suivant —, et aucun test n'atteint ce point sous un autre.
+            // Elle tient si un chemin de chargement de plus oubliait cette
+            // règle.
             // Déjà sur disque : posée avec le reste, sans clignoter. Sinon la
             // pochette de secours — aucune à l'écran verrouillé, comme un
             // morceau local sans pochette — jusqu'à l'arrivée du fichier.
             if let file = artwork.cachedFile(for: hash) {
                 setArtwork(file, in: &info)
             } else {
-                loadArtwork(hash, from: artwork, for: track.id)
+                loadArtwork(hash, from: artwork, for: track)
             }
         }
 
@@ -853,10 +855,16 @@ final class PlaybackController {
     /// `ServerArtworkSource`) ; la garde sur le morceau courant ne s'en remet
     /// pas à ce contrat : une pochette arrivée en retard ne doit pas couvrir
     /// le morceau d'après. Sans fichier, rien n'est posé.
-    private func loadArtwork(_ hash: String, from artwork: any ServerArtworkSource, for trackID: QueueTrack.ID) {
+    private func loadArtwork(_ hash: String, from artwork: any ServerArtworkSource, for track: QueueTrack) {
         artworkLoad = Task { [weak self] in
+            // La tâche s'exécute après sa création, et le compte a pu changer
+            // entre les deux : il se revérifie ici, juste avant l'appel, sans
+            // `await` entre les deux. `file(for:)` lit le titulaire du chargeur
+            // à son entrée, de façon synchrone sur le main actor : la demande
+            // part sous le compte qu'on vient de vérifier, ou pas du tout.
+            guard let self, track.serverArtworkHash(under: self.serverAccount) != nil else { return }
             let file = await artwork.file(for: hash)
-            guard let self, let file, self.currentTrack?.id == trackID else { return }
+            guard let file, self.currentTrack?.id == track.id else { return }
             let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo
             var info = shown ?? [:]
             self.setArtwork(file, in: &info)

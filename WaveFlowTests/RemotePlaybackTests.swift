@@ -309,6 +309,27 @@ struct RemotePlaybackTests {
         #expect(player.nowPlayingArtwork == second)
     }
 
+    /// Le compte change entre la création du chargement et son départ : la
+    /// tâche ne demande rien sous le nouveau compte.
+    @Test func asksNoArtworkOnceTheAccountChangedBeforeTheLoadStarts() async {
+        let artwork = HeldArtwork()
+        // Une demande partie rend la main tout de suite : la tâche finit, et
+        // l'attente ci-dessous aussi, que la garde soit là ou non.
+        artwork.answersAtOnce = true
+        let player = makePlayer(makeSource(), artwork: artwork)
+
+        // Rien ne cède le main actor entre ces trois lignes : la tâche du
+        // chargement est créée par `play`, et ne démarre qu'au premier
+        // `await`, une fois le compte changé.
+        player.play([Fixture.song("a-1", artworkHash: "h1")], startIndex: 0, account: Self.account)
+        let load = player.artworkLoad
+        player.serverAccountChanged(to: Self.other)
+
+        #expect(load != nil)
+        await load?.value
+        #expect(artwork.asked.isEmpty)
+    }
+
     // MARK: - Une source à la fois
 
     /// Lancer l'appareil remplace la file du serveur, ticket en route compris.
@@ -554,6 +575,8 @@ private nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDel
 private final class HeldArtwork: ServerArtworkSource {
 
     var cached: [String: URL] = [:]
+    /// Rendre `nil` aussitôt au lieu de garder la demande.
+    var answersAtOnce = false
     private(set) var asked: [String] = []
     private var waiting: [String: CheckedContinuation<URL?, Never>] = [:]
 
@@ -564,6 +587,7 @@ private final class HeldArtwork: ServerArtworkSource {
     func file(for hash: String?) async -> URL? {
         guard let hash else { return nil }
         asked.append(hash)
+        if answersAtOnce { return nil }
         return await withCheckedContinuation { waiting[hash] = $0 }
     }
 
