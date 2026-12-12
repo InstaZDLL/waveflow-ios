@@ -90,9 +90,25 @@ struct StreamResolverTests {
         #expect(source.calls.count == 2)
     }
 
-    /// Le morceau d'un compte qui n'est plus connecté : annulation, et rien
-    /// d'envoyé.
-    @Test func sendsNothingForATrackOfAnotherAccount() async {
+    /// Le ticket retenu d'un compte n'ouvre pas le même morceau sous un
+    /// autre : le compte fait partie de la clé, et le second compte demande
+    /// le sien. C'est le seul chemin où le résolveur, et non la source,
+    /// pourrait servir une URL à un compte qui ne l'a pas obtenue.
+    @Test func neverServesTheTicketOfAnotherAccount() async throws {
+        let other = CatalogAccount(server: Self.account.server, username: "bea")
+        let first = try await resolver.url(for: track(1))
+
+        source.holder = other
+        #expect(resolver.needsTicket(for: track(1, account: other)))
+        let second = try await resolver.url(for: track(1, account: other))
+
+        #expect(second != first)
+        #expect(source.calls == [.streamTicket(trackID: "a-1"), .streamTicket(trackID: "a-1")])
+    }
+
+    /// Le morceau d'un compte qui n'est plus connecté : la source annule sans
+    /// rien envoyer, et le résolveur le laisse passer tel quel.
+    @Test func passesOnTheCancellationOfAnotherAccount() async {
         let other = CatalogAccount(server: Self.account.server, username: "bea")
 
         await #expect(throws: CancellationError.self) {
