@@ -435,6 +435,22 @@ struct RemotePlaybackTests {
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }
 
+    /// Revenue au compte de la file, une file orpheline dont le ticket ne vaut
+    /// plus ne le renouvelle pas à la reprise : elle se vide.
+    @Test func clearsAnOrphanedQueueWhoseTicketWentStaleOnResume() async {
+        let source = makeSource()
+        let player = await pausedOnFirstTrack(source)
+        player.serverAccountChanged(to: nil)
+        player.serverAccountChanged(to: Self.account)
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.togglePlayPause()
+
+        #expect(player.currentTrack == nil)
+        #expect(player.resolving == nil)
+        #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+
     /// Un nouveau lancement n'hérite pas du compte quitté par la file d'avant :
     /// la nouvelle passe au suivant comme toute file.
     @Test func startsAFreshQueueAfterAnOrphanedOne() async {

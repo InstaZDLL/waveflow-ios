@@ -442,6 +442,11 @@ final class PlaybackController {
     /// en lecture. Une réponse arrivée après un autre chargement — la tâche
     /// est alors annulée — est jetée.
     private func resolve(_ track: RemoteTrack, at start: TimeInterval, autoplay: Bool) {
+        // Une file orpheline ne demande plus de ticket, même revenue au compte
+        // de la file : son morceau finit sur celui qu'il a, et celui-ci ne
+        // vaut plus — reprise ou saut sur un ticket périmé —, elle se vide.
+        // Sans retour du compte, la source refuserait de toute façon.
+        guard !isOrphaned else { return clearQueue() }
         cancelResolving()
         // Le morceau d'avant se tait pendant que le ticket arrive — sans quoi
         // « suivant » laisserait jouer l'ancien une seconde de plus —, et
