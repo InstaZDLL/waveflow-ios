@@ -95,6 +95,26 @@ nonisolated enum CatalogPrefetch {
     static func shouldLoad(appearing index: Int, of count: Int) -> Bool {
         count > 0 && index >= count - distance
     }
+
+    /// Pages pleines sans rien de neuf qu'une même demande enchaîne au plus.
+    ///
+    /// Quatre, soit deux cents éléments insérés par le serveur avant la zone
+    /// lue pendant un seul défilement : au-delà, ce n'est plus un catalogue
+    /// qui grandit mais un serveur qui rend toujours la même page.
+    static let maxPagesWithoutNews = 4
+
+    /// Vrai quand la page qui vient d'arriver n'a rien ajouté sans être la
+    /// dernière, et que la borne laisse encore demander la suivante.
+    ///
+    /// Une telle page ne fait paraître aucune rangée, et rien d'autre ne
+    /// redemanderait la suite ([shouldLoad(appearing:of:)] attend une rangée
+    /// nouvelle).
+    ///
+    /// - Parameter pagesWithoutNewsBefore: les pages sans nouveauté reçues
+    ///   d'affilée pour la même demande, avant celle-ci.
+    static func shouldContinue(endReached: Bool, added: Int, pagesWithoutNewsBefore: Int) -> Bool {
+        !endReached && added == 0 && pagesWithoutNewsBefore + 1 < maxPagesWithoutNews
+    }
 }
 
 // MARK: - Pages d'album et d'artiste

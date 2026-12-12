@@ -125,16 +125,32 @@ final class CatalogStore {
     /// même page — c'est aussi « Réessayer », que la première page ou une
     /// suivante ait échoué.
     func loadMoreAlbums() {
-        if let task = loadNextPage(\.albums, fetch: { try await $0.albums(offset: $1.offset, limit: $1.limit) }) {
-            albumsTask = task
-        }
+        loadAlbums(afterPagesWithoutNews: 0)
     }
 
     /// Comme [loadMoreAlbums()], pour les artistes.
     func loadMoreArtists() {
-        if let task = loadNextPage(\.artists, fetch: { try await $0.artists(offset: $1.offset, limit: $1.limit) }) {
-            artistsTask = task
-        }
+        loadArtists(afterPagesWithoutNews: 0)
+    }
+
+    private func loadAlbums(afterPagesWithoutNews count: Int) {
+        let task = loadNextPage(
+            \.albums,
+            afterPagesWithoutNews: count,
+            fetch: { try await $0.albums(offset: $1.offset, limit: $1.limit) },
+            next: { $0.loadAlbums(afterPagesWithoutNews: $1) },
+        )
+        if let task { albumsTask = task }
+    }
+
+    private func loadArtists(afterPagesWithoutNews count: Int) {
+        let task = loadNextPage(
+            \.artists,
+            afterPagesWithoutNews: count,
+            fetch: { try await $0.artists(offset: $1.offset, limit: $1.limit) },
+            next: { $0.loadArtists(afterPagesWithoutNews: $1) },
+        )
+        if let task { artistsTask = task }
     }
 
     /// Lance la page suivante de [list], et rend sa tâche ; `nil` s'il n'y a
@@ -144,19 +160,41 @@ final class CatalogStore {
     /// d'avant un changement de compte : une page de l'ancien compte arrivée
     /// après coup ne se mêle pas à la liste du nouveau.
     ///
+    /// Une page pleine qui n'apporte rien de neuf — que des doublons, quand le
+    /// serveur a inséré au moins une page d'éléments avant la zone déjà lue —
+    /// enchaîne d'elle-même sur la suivante par [next] : aucune rangée ne
+    /// paraît, et c'est l'apparition d'une rangée qui redemande la suite ;
+    /// sans cela, la liste resterait figée, sans pied ni fin. L'enchaînement
+    /// s'arrête après `CatalogPrefetch.maxPagesWithoutNews` pages sans
+    /// nouveauté d'affilée : au-delà, c'est un serveur qui rend toujours la
+    /// même page, et la suite tournerait sans fin. Elle attend alors la
+    /// demande suivante — une rangée qui reparaît en remontant un peu.
+    ///
     /// Une `CancellationError` que le store n'a pas demandée — la source qui
     /// abandonne d'elle-même — devient un échec : `CatalogPaging` la tairait,
     /// et une première page vide resterait « en chargement », sans rien pour
     /// réessayer.
     private func loadNextPage<Item>(
         _ list: ReferenceWritableKeyPath<CatalogStore, CatalogPaging<Item>>,
+        afterPagesWithoutNews count: Int,
         fetch: @escaping (any CatalogSource, CatalogPageRequest) async throws -> [Item],
+        next: @escaping (CatalogStore, Int) -> Void,
     ) -> Task<Void, Never>? {
         guard let source, let request = self[keyPath: list].nextPage() else { return nil }
         return Task { [weak self] in
             do {
                 let page = try await fetch(source, request)
-                self?[keyPath: list].receive(page, for: request)
+                guard let self else { return }
+                let known = self[keyPath: list].items.count
+                guard self[keyPath: list].receive(page, for: request) else { return }
+                let paging = self[keyPath: list]
+                if CatalogPrefetch.shouldContinue(
+                    endReached: paging.endReached,
+                    added: paging.items.count - known,
+                    pagesWithoutNewsBefore: count,
+                ) {
+                    next(self, count + 1)
+                }
             } catch is CancellationError where !Task.isCancelled {
                 self?[keyPath: list].fail(CatalogInterruption(), for: request)
             } catch {

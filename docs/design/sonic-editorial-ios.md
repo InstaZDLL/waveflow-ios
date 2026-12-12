@@ -616,7 +616,10 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   suivante se demande quand une rangée parmi les cinq derniers éléments
   paraît (`CatalogPrefetch`, `PREFETCH_DISTANCE` d'Android) ; le pied dit
   « Chargement de la suite », ou l'échec et « Réessayer », sans effacer ce
-  qui est déjà là.
+  qui est déjà là. Une page pleine faite de doublons — le serveur a inséré
+  une page d'éléments avant la zone lue — ne fait paraître aucune rangée :
+  la suivante part d'elle-même, quatre pages sans nouveauté d'affilée au
+  plus, puis la suite attend une rangée qui reparaît.
 - **Les échecs se disent comme sur Android** : « Session expirée »,
   « Serveur injoignable », sinon « Le serveur n'a pas pu répondre. » —
   un album disparu du serveur (404) compris, avec « Réessayer ». Une

@@ -31,9 +31,17 @@ struct CatalogStoreTests {
         CatalogStore(typingPause: typingPause, makeSource: sources.source(for:))
     }
 
+    /// Attend la fin de tout ce qui est en vol. Une page sans rien de neuf en
+    /// enchaîne une autre, qui remplace la tâche de sa liste : on attend
+    /// jusqu'à ce qu'aucune ne soit remplacée.
     private func settle(_ store: CatalogStore) async {
-        await store.albumsTask?.value
-        await store.artistsTask?.value
+        while true {
+            let albums = store.albumsTask
+            let artists = store.artistsTask
+            await albums?.value
+            await artists?.value
+            if store.albumsTask == albums, store.artistsTask == artists { break }
+        }
         await store.searchTask?.value
         for task in store.detailTasks.values { await task.value }
     }
@@ -271,6 +279,69 @@ struct CatalogStoreTests {
         #expect(source.calls.suffix(2) == [.albums(offset: 50, limit: 50), .albums(offset: 50, limit: 50)])
         #expect(store.albums.items.count == 60)
         #expect(store.albums.footer == .none)
+    }
+
+    /// Une page faite de doublons — le serveur a inséré une page d'albums
+    /// avant la zone lue — n'ajoute aucune rangée : la suivante part d'elle-
+    /// même, sans attendre une rangée nouvelle qui ne viendrait pas.
+    @Test func continuesPastAPageOfDuplicates() async {
+        let source = ScriptedPagesSource(albums: { offset in
+            switch offset {
+            case 0, 50: Self.albums(0..<50)
+            default: Self.albums(50..<60)
+            }
+        })
+        let store = CatalogStore(typingPause: {}) { _ in source }
+        store.update(account: first)
+        await settle(store)
+
+        store.loadMoreAlbums()
+        await settle(store)
+
+        #expect(source.albumOffsets == [0, 50, 100])
+        #expect(store.albums.items.count == 60)
+        #expect(store.albums.endReached)
+    }
+
+    /// La même règle vaut pour les artistes.
+    @Test func continuesPastAPageOfDuplicateArtists() async {
+        let source = ScriptedPagesSource(artists: { offset in
+            offset < 100 ? (0..<50).map { Fixture.artist(String(format: "artist-%03d", $0)) } : []
+        })
+        let store = CatalogStore(typingPause: {}) { _ in source }
+        store.update(account: first)
+        await settle(store)
+
+        store.loadMoreArtists()
+        await settle(store)
+
+        #expect(source.artistOffsets == [0, 50, 100])
+        #expect(store.artists.items.count == 50)
+        #expect(store.artists.endReached)
+    }
+
+    /// Un serveur qui rend toujours la même page ne fait pas tourner la
+    /// suite sans fin : quatre pages sans nouveauté par demande, puis elle
+    /// attend la demande suivante.
+    @Test func stopsAfterFourPagesWithoutNews() async {
+        let source = ScriptedPagesSource(albums: { offset in offset < 2000 ? Self.albums(0..<50) : [] })
+        let store = CatalogStore(typingPause: {}) { _ in source }
+        store.update(account: first)
+        await settle(store)
+
+        store.loadMoreAlbums()
+        await settle(store)
+        #expect(source.albumOffsets == [0, 50, 100, 150, 200])
+        #expect(store.albums.isLoading == false)
+        #expect(store.albums.endReached == false)
+
+        store.loadMoreAlbums()
+        await settle(store)
+        #expect(source.albumOffsets == [0, 50, 100, 150, 200, 250, 300, 350, 400])
+    }
+
+    private static func albums(_ range: Range<Int>) -> [RemoteAlbum] {
+        range.map { Fixture.album(String(format: "album-%03d", $0)) }
     }
 
     // MARK: - Recherche
@@ -552,4 +623,38 @@ private final class HeldPause {
         waiting = []
         released.forEach { $0.resume() }
     }
+}
+
+/// Des listes qu'un test écrit page par page, selon l'offset demandé : de
+/// quoi rendre des doublons, comme un serveur qui insère pendant le
+/// défilement. La recherche et les détails sont vides.
+@MainActor
+private final class ScriptedPagesSource: CatalogSource {
+
+    private let albumPage: (Int) -> [RemoteAlbum]
+    private let artistPage: (Int) -> [RemoteArtist]
+    private(set) var albumOffsets: [Int] = []
+    private(set) var artistOffsets: [Int] = []
+
+    init(
+        albums: @escaping (Int) -> [RemoteAlbum] = { _ in [] },
+        artists: @escaping (Int) -> [RemoteArtist] = { _ in [] },
+    ) {
+        albumPage = albums
+        artistPage = artists
+    }
+
+    func albums(offset: Int, limit: Int) async throws -> [RemoteAlbum] {
+        albumOffsets.append(offset)
+        return albumPage(offset)
+    }
+
+    func artists(offset: Int, limit: Int) async throws -> [RemoteArtist] {
+        artistOffsets.append(offset)
+        return artistPage(offset)
+    }
+
+    func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults { .empty }
+    func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
+    func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
 }

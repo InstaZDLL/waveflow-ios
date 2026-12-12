@@ -79,6 +79,17 @@ struct CatalogRulesTests {
         #expect(CatalogPrefetch.shouldLoad(appearing: 0, of: 0) == false)
     }
 
+    /// Une page sans rien de neuf enchaîne sur la suivante, sauf en fin de
+    /// liste et au-delà de quatre d'affilée ; une page qui ajoute ne le fait
+    /// jamais — c'est l'apparition de ses rangées qui redemandera.
+    @Test func continuesOnlyPastPagesWithoutNews() {
+        #expect(CatalogPrefetch.shouldContinue(endReached: false, added: 0, pagesWithoutNewsBefore: 0))
+        #expect(CatalogPrefetch.shouldContinue(endReached: false, added: 0, pagesWithoutNewsBefore: 2))
+        #expect(CatalogPrefetch.shouldContinue(endReached: false, added: 0, pagesWithoutNewsBefore: 3) == false)
+        #expect(CatalogPrefetch.shouldContinue(endReached: false, added: 1, pagesWithoutNewsBefore: 0) == false)
+        #expect(CatalogPrefetch.shouldContinue(endReached: true, added: 0, pagesWithoutNewsBefore: 0) == false)
+    }
+
     // MARK: - Pages distantes
 
     @Test func closesAPageWithoutSession() {
