@@ -105,6 +105,12 @@ final class PlaybackController {
     /// voir [isOrphaned].
     @ObservationIgnored private var serverAccount: CatalogAccount?
 
+    /// Le compte de la file a été quitté depuis son lancement. Ne se lève pas
+    /// au retour de ce compte : le morceau en cours va au bout, puis la file
+    /// se vide, même après une reconnexion au même compte. Seul un nouveau
+    /// lancement ([startQueue]) le remet à zéro.
+    @ObservationIgnored private var leftAccount = false
+
     /// Le ticket du morceau courant en route : le lecteur n'a pas encore
     /// d'item. Exposé pour les tests, qui l'attendent comme `AVPlayer`
     /// attendrait sa réponse.
@@ -173,14 +179,14 @@ final class PlaybackController {
     /// Charge [songs] comme file d'attente et démarre à [startIndex].
     func play(_ songs: [Song], startIndex: Int) {
         guard playbackQueue.load(songs.map(QueueTrack.local), startingAt: startIndex) else { return }
-        loadCurrent(autoplay: true)
+        startQueue()
     }
 
     /// Démarre [song] avec [songs] comme file — la bibliothèque entière depuis
     /// l'onglet Titres, l'album ou l'artiste depuis leur écran.
     func play(_ song: Song, in songs: [Song]) {
         guard playbackQueue.load(songs.map(QueueTrack.local), startingAt: .local(song)) else { return }
-        loadCurrent(autoplay: true)
+        startQueue()
     }
 
     /// Charge des morceaux du serveur comme file et démarre à [startIndex] —
@@ -195,7 +201,7 @@ final class PlaybackController {
         guard account == serverAccount else { return }
         let tracks = songs.map { QueueTrack.remote(RemoteTrack(song: $0, account: account)) }
         guard playbackQueue.load(tracks, startingAt: startIndex) else { return }
-        loadCurrent(autoplay: true)
+        startQueue()
     }
 
     /// [playShuffled(_:)] pour des morceaux du serveur.
@@ -203,7 +209,7 @@ final class PlaybackController {
         guard account == serverAccount, !songs.isEmpty else { return }
         let tracks = songs.map { QueueTrack.remote(RemoteTrack(song: $0, account: account)) }
         guard playbackQueue.loadShuffled(tracks, startingAt: Int.random(in: tracks.indices)) else { return }
-        loadCurrent(autoplay: true)
+        startQueue()
     }
 
     /// Démarre [songs] par son premier morceau. Sans effet si la file est vide.
@@ -220,6 +226,13 @@ final class PlaybackController {
               playbackQueue.loadShuffled(songs.map(QueueTrack.local), startingAt: Int.random(in: songs.indices))
         else { return }
 
+        startQueue()
+    }
+
+    /// Démarre une file qu'on vient de charger : un nouveau lancement, qui
+    /// n'hérite pas du compte quitté par la file d'avant.
+    private func startQueue() {
+        leftAccount = false
         loadCurrent(autoplay: true)
     }
 
@@ -268,16 +281,18 @@ final class PlaybackController {
     /// file se vide tout de suite.
     func serverAccountChanged(to account: CatalogAccount?) {
         serverAccount = account
+        if let track = currentTrack?.remoteTrack, track.account != account { leftAccount = true }
         guard isOrphaned else { return }
         if resolving != nil || player.currentItem == nil || player.currentItem?.status == .failed || end.reached {
             clearQueue()
         }
     }
 
-    /// La file vient du serveur, sous un compte qui n'est plus connecté.
+    /// La file vient du serveur, sous un compte qui n'est plus connecté — ou
+    /// qui l'a été de nouveau après l'avoir quitté ([leftAccount]).
     private var isOrphaned: Bool {
         guard let track = currentTrack?.remoteTrack else { return false }
-        return track.account != serverAccount
+        return leftAccount || track.account != serverAccount
     }
 
     /// Le seul chemin des sauts — barre de progression, « précédent » qui

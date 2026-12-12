@@ -384,6 +384,48 @@ struct RemotePlaybackTests {
         #expect(source.calls.count == asked)
     }
 
+    /// Revenu au compte de la file avant la fin du morceau, la file reste
+    /// orpheline : le morceau va au bout — ou « suivant » l'interrompt —, puis
+    /// elle se vide, sans demander le ticket du suivant.
+    @Test(arguments: [true, false])
+    func staysOrphanedWhenTheAccountComesBack(naturalEnd: Bool) async throws {
+        let source = makeSource()
+        let player = makePlayer(source)
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+
+        player.serverAccountChanged(to: nil)
+        player.serverAccountChanged(to: Self.account)
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
+
+        if naturalEnd {
+            NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        } else {
+            player.skipNext()
+        }
+        try await waitUntil { player.currentTrack == nil }
+        #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+
+    /// Un nouveau lancement n'hérite pas du compte quitté par la file d'avant :
+    /// la nouvelle passe au suivant comme toute file.
+    @Test func startsAFreshQueueAfterAnOrphanedOne() async {
+        let source = makeSource()
+        let player = makePlayer(source)
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+        player.serverAccountChanged(to: nil)
+        player.serverAccountChanged(to: Self.account)
+
+        player.play(album.songs, startIndex: 1, account: Self.account)
+        await settle(player)
+        player.skipNext()
+        await settle(player)
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-3")
+        #expect(source.calls.last == .streamTicket(trackID: "a-3"))
+    }
+
     /// « Suivant » ou « précédent » sur une file orpheline la vident aussitôt.
     @Test(arguments: [true, false])
     func clearsAnOrphanedQueueOnASkip(forward: Bool) async {
