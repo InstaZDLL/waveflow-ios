@@ -4,9 +4,9 @@
 
 ## État de `main`
 
-- `main` à `27d990b` (11 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
+- `main` à `bab5950` (12 décembre 2026). Aucune PR ouverte, aucune issue ouverte.
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
-- **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session ; elle ne lit encore rien du serveur.
+- **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
 - **Sonic Editorial, phase 2 (vague Sonic 2) fusionnée** :
   - #35 : Now Playing et mini-lecteur recomposés, avec la nappe tirée de la pochette (`ArtworkAccent`, `Atmosphere`) et un état « en lecture » fidèle à `AVPlayer` (`showsPlaying`) ;
@@ -18,7 +18,10 @@
 - **Vague Sonic 4 fusionnée** (11 décembre 2026) :
   - #40 (lot E1) : validation visuelle sur simulateur de tous les écrans (spec iOS § 12). Lignes de titre, « Reprendre » et suggestion empilées aux tailles AX ; grille d'albums à une colonne en AX ; milliers groupés par U+00A0 (`formatCount`, `UI/Labels.swift`) ; titre dans la page en DM Sans pour Réglages et Serveur (`FormScreenTitle`) ; nappe des cartes centrée sur la pochette (`.cardBackground(artworkURL:)`) ;
   - #41 (lot E2) : les onglets gardent leur identité au premier morceau (`tabViewBottomAccessory(isEnabled:)`) ; déconnexion fiable quand le trousseau refuse (`SignOutMarker`) ; « Écoute terminée » sur la carte de l'accueil (`Model/QueueEnd.swift`, `HomeListening`), fin de morceau suivie pour l'item courant seulement ; carte « En écoute » empilée et tuiles des carrousels élargies aux tailles AX ; milliers de la suggestion par U+00A0 (règle en deux copies, `SuggestionLabels` et `formatCount`, tenues égales par `countsLikeTheInterface`) ; plus aucun plist laissé par les tests.
-- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 372 tests ; 482 sous Xcode.
+- **Vague catalogue distant fusionnée** (12 décembre 2026), en lecture seule, sans audio ni pochettes :
+  - #42 (lot F1, données) : modèles `Remote*`, pagination `CatalogPaging` (pages de 50 à la demande, doublons écartés), `CatalogSource` et son faux `InMemoryCatalogSource`, client HTTP `CatalogClient` (albums, artistes, détail d'album et d'artiste, recherche). Contrat : une requête dont le titulaire change (serveur ou compte) ou qui finit après une déconnexion lève `CancellationError`, et seul un vrai refus de la session de la requête donne `.unauthorized`. Un 401 périme le jeton, renouvelle une fois et rejoue, comme Android. Le rafraîchissement de `ServerConnection` est réservé à sa génération ;
+  - #43 (lot F2, écrans) : l'écran Serveur montre le catalogue (pastilles Albums · Artistes, recherche à 50 résultats par sorte après 300 ms sans frappe, pages d'album et d'artiste par `RemoteRoute`, page Compte) ; `CatalogStore` construit une fois par `WaveFlowApp`, qui suit le compte de la session ; mini-lecteur visible côté serveur ; durées bornées (`wholeSeconds`, `UI/DurationFormat.swift`) ; spec iOS § 13 « Catalogue distant ». Les pistes s'affichent mais ne se jouent pas encore.
+- **Outils** : Xcode 27.2, simulateurs iOS 26.5 et 27.2. Le harnais Linux est vert : 465 tests ; 609 sous Xcode.
 
 ### Avertissements de référence (build propre de `main`)
 
@@ -31,19 +34,19 @@
    - ~~fondations du design system~~ — fait : #34 ;
    - ~~adaptation des écrans~~ — fait : lecteur et mini-lecteur (#35), bibliothèque, collections et recherche (#36), données de l'accueil (#37), historique branché au lecteur (#38), accueil et réglages (#39). Réglages tranchés par l'utilisateur : **sans la section Son** d'Android (ReplayGain et égaliseur demanderaient `AVAudioEngine`, chantier à part) ;
    - ~~validation visuelle sur simulateur~~ — faite : #40, #41 (spec iOS § 12). iPad hors vague ; « Augmenter le contraste » à définir d'abord côté Android ; VoiceOver pas encore éprouvé en conditions réelles ;
-   - **prochaine étape** : le catalogue distant (point 3), sur demande de l'utilisateur ;
+   - suite : le catalogue distant (point 3) ;
 
    Règles tranchées : le verre natif d'iOS 26 sert la navigation (barre d'onglets, barres de navigation, menus, sheets, popovers), jamais le contenu ; le mini-lecteur est Sonic avec un verre natif maîtrisé ; aucun Liquid Glass recréé à la main ; pas de repli avant iOS 26 (cible 26.5) ; Dynamic Type, VoiceOver, « Réduire les animations » et « Réduire la transparence » respectés. La spec iOS ne documente que les adaptations, sans recopier celle d'Android.
 
    Tranché en phase 2 : trois onglets comme Android (Accueil, Bibliothèque à pastilles, Recherche) ; chiffres à chasse fixe sur les compteurs (durées, temps) en gardant DM Sans, qui n'a pas de `tnum`. Ce qui reste à signaler à Android est en fin de document.
 3. **Catalogue distant** (serveur WaveFlow v2.5 stable), en deux temps :
-   - lecture seule sans audio : `/api/v2/libraries`, `/tracks`, `/albums`, `/artists`, `/search`. Exerce le client authentifié, le rafraîchissement sur 401 et la pagination sans toucher à `AVPlayer` ;
-   - pochettes (`/artwork/{hash}`) et lecture (`stream?format=raw` avec en-tête `Bearer` — les tickets scellés sont réservés aux navigateurs).
+   - ~~lecture seule sans audio~~ — faite : #42, #43 (albums, artistes, détails, recherche ; `/libraries` et `/tracks` non branchés). « Apparaît sur » écarté pour l'instant ;
+   - **prochaine étape**, sur demande de l'utilisateur : pochettes (`/artwork/{hash}`) et lecture (`stream?format=raw` avec en-tête `Bearer` — les tickets scellés sont réservés aux navigateurs).
 4. **Synchronisation des données utilisateur** : `/sync/snapshot` → curseur → `/sync/changes` → ack. Le WebSocket n'est qu'un réveil, jamais une livraison d'état.
 
 Décisions déjà prises : Authorization Code + PKCE par le navigateur système (aucun formulaire de mot de passe) ; sélecteur de source en tête d'écran, ni onglet en plus ni listes mêlées (RFC-003 interdit la fusion des catalogues tant que le rapprochement par empreinte n'existe pas).
 
-Décisions **à faire remonter, pas à deviner** : la pagination (l'API pagine par `offset`/`limit`, 500 au plus, là où les écrans trient, regroupent et filtrent un tableau complet en mémoire) ; le mini-lecteur côté serveur (l'écran serveur est unique : ni onglets ni mini-lecteur).
+Tranché par l'utilisateur pour le catalogue (11 décembre 2026) : pages de 50 à la demande ; écran comme Android ; mini-lecteur visible côté serveur ; échecs dits comme Android (pas de « Réessayer » sur une recherche en échec, un 404 traité comme une panne du serveur) ; recherche à 50 résultats par sorte ; pochette de secours teintée par le titre ; « Recherche sur le serveur… » affiché pendant la frappe.
 
 ## Vagues
 
@@ -53,7 +56,8 @@ Décisions **à faire remonter, pas à deviner** : la pagination (l'API pagine p
 | Sonic 1 | Fondations de Sonic Editorial (un ouvrier, slot 1) | fusionnée : #34 |
 | Sonic 2 | Lots A lecteur (slot 1), B bibliothèque et navigation (slot 2), C données de l'accueil (slot 3) ; intégration au slot 4 ; revues Bitbucket n° 3 à 5 | fusionnée : #35, #36, #37 (10 décembre 2026) |
 | Sonic 3 | Lots D1 accueil et réglages (slot 1), D2 historique branché au lecteur (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 6 et 7 | fusionnée : #38, #39 (11 décembre 2026) |
-| Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 fusionnée : #40, #41 (11 décembre 2026) |
+| Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 | fusionnée : #40, #41 (11 décembre 2026) |
+| Catalogue distant | Lots empilés F1 données puis F2 écrans ; intégration au slot 3, essayée par l'utilisateur sur un vrai serveur ; revues Bitbucket n° 10 et 11 | fusionnée : #42, #43 (12 décembre 2026) |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
@@ -65,7 +69,10 @@ Issues hors vague : aucune. Défauts notés, sans carte :
 - `SignOutMarker` n'identifie pas la session quittée : une interruption entre l'enregistrement d'une nouvelle session et la levée de la marque la ferait effacer au lancement suivant (issue sûre : déconnecté). Refusé à la revue n° 9, à reprendre si le serveur donne un identifiant de session ;
 - `PlaybackController` enregistre ses commandes sur le `MPRemoteCommandCenter` partagé sans les retirer au `deinit` : sans effet dans l'app (un seul contrôleur), à garder en tête pour les tests qui en créent plusieurs ;
 - variantes « Augmenter le contraste » des jetons : à définir d'abord dans la spec d'Android ;
-- VoiceOver et `performAccessibilityAudit` jamais passés en conditions réelles.
+- VoiceOver et `performAccessibilityAudit` jamais passés en conditions réelles ;
+- `InMemoryCatalogSource.callReceived()` n'écoute pas l'annulation : un test qui attend un appel jamais passé pend au lieu d'échouer ;
+- le champ de recherche du catalogue vidé à la déconnexion et au changement de serveur : garanti par le code et les tests, jamais vu à l'écran ;
+- un second 401 juste après un renouvellement réussi remonte « Session expirée. Reconnecte-toi. » sans fermer la session, comme sur Android : l'utilisateur passe par « Se déconnecter » de la page Compte. Refusé à la revue n° 11 ; à reprendre avec Android si le contrat change.
 
 ## Le mode orchestration
 
@@ -90,7 +97,7 @@ CodeRabbit et Greptile ont expiré sur GitLab : les MR du miroir ne servent plus
 5. Sur « PR N validé » de l'utilisateur : `bkt pr decline <n°> --repo waveflow-ios` (**jamais de merge sur Bitbucket**), puis `git push git@ssh.bitbucket.org:waveflow-groupe/waveflow-ios.git --delete <branche>`.
 6. PR GitHub ; l'utilisateur fusionne. `gh pr create` peut échouer sur une erreur GraphQL, et `gh api repos/InstaZDLL/waveflow-ios/pulls -X POST …` rendre « unexpected end of JSON input » tout en créant la PR (#38) : vérifier par `gh pr list --head <branche> --state all` avant de relancer.
 
-La revue locale `coderabbit review --agent --use-credits` sur le diff exact reste due avant **chaque** push. Depuis le 10 décembre 2026, son CLI demande une connexion au compte lié à l'organisation : c'est à l'utilisateur de la faire, jamais à un agent. Tant qu'elle manque, l'ouvrier le dit dans son rapport et le coordinateur relit lui-même le diff ajouté. Côté GitHub, CodeRabbit ne relit pas toujours de lui-même (dépôt sous les 10 étoiles) : la case « Trigger review » de son commentaire, c'est l'utilisateur qui la coche s'il le veut. Quand il relit et demande des changements (#37), chaque remarque se vérifie comme sur Bitbucket. La réponse se poste **dans le fil de la remarque**, avec l'accord de l'utilisateur ; une remarque sans fil, rangée dans le résumé de la revue, reçoit un commentaire général. L'accord permanent de répondre aux refus ne vaut que pour Bitbucket.
+La revue locale `coderabbit review --agent --use-credits` sur le diff exact reste due avant **chaque** push. Son CLI demande une connexion au compte lié à l'organisation : c'est à l'utilisateur de la faire, jamais à un agent (rétablie depuis la vague catalogue). Si elle manque, l'ouvrier le dit dans son rapport et le coordinateur relit lui-même le diff ajouté. Côté GitHub, CodeRabbit ne relit pas toujours de lui-même (dépôt sous les 10 étoiles) : la case « Trigger review » de son commentaire, c'est l'utilisateur qui la coche s'il le veut. Quand il relit et demande des changements (#37), chaque remarque se vérifie comme sur Bitbucket. La réponse se poste **dans le fil de la remarque**, avec l'accord de l'utilisateur ; une remarque sans fil, rangée dans le résumé de la revue, reçoit un commentaire général. L'accord permanent de répondre aux refus ne vaut que pour Bitbucket.
 
 **Après chaque fusion**, les PR suivantes de la vague entrent en conflit sur `CLAUDE.md`, que chaque lot complète. L'ouvrier suivant rebase sur `main`, garde les ajouts des deux côtés et recompte les suites depuis `Package.swift` et le dossier de tests, sans recopier un des deux comptes. Une PR ne se rebase qu'une fois sa devancière fusionnée, sinon elle entrerait en conflit deux fois. Un conflit **sémantique** échappe à git : un champ rendu obligatoire par un lot (`Song.addedAt`, vague Sonic 2) casse le build des autres. Seul le build de la branche d'intégration le révèle, et le lot fusionné en dernier fait l'adaptation. Une PR de revue Bitbucket ne fusionne jamais : elle se refuse. Les bumps Dependabot ne passent pas par ce circuit : CI verte sur GitHub, puis l'utilisateur fusionne. Ce document, seul commit permis sur `main`, se pousse sur `origin` **et** sur Bitbucket.
 
@@ -134,4 +141,4 @@ Tout en français (commentaires, interface au tutoiement, commits, PR) ; identif
 
 `main` est protégée par le ruleset GitHub « Main » (PR obligatoire, résultats CodeQL attendus). Le push direct de ce document le contourne (« Bypassed rule violations ») : le compte qui pousse en a le droit. Si ce contournement cesse, le signaler à l'utilisateur ; ne jamais fusionner avec `--admin`. `CODEOWNERS` : non vérifié.
 
-Côté Android, à signaler à son agent : deux contrastes faux dans la spec (`ink` sur `canvas` en clair, 15,35:1 ; `ink3` sur `floating` en sombre, 4,6:1), le texte de la licence OFL des polices absent de l'APK, la règle des chiffres à chasse fixe sur les compteurs, adoptée sur iOS, et les milliers groupés par une espace insécable U+00A0 (« 1 031 titres »), là où Android écrit « 1031 » ; U+202F, l'espace fine, n'a pas de glyphe dans DM Sans.
+Côté Android, à signaler à son agent : deux contrastes faux dans la spec (`ink` sur `canvas` en clair, 15,35:1 ; `ink3` sur `floating` en sombre, 4,6:1), le texte de la licence OFL des polices absent de l'APK, la règle des chiffres à chasse fixe sur les compteurs, adoptée sur iOS, et les milliers groupés par une espace insécable U+00A0 (« 1 031 titres »), là où Android écrit « 1031 » ; U+202F, l'espace fine, n'a pas de glyphe dans DM Sans. Catalogue distant : iOS affiche « Recherche sur le serveur… » dès la frappe, pendant le délai de 300 ms, et non seulement une fois la requête partie.
