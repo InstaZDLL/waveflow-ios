@@ -321,11 +321,15 @@ struct RemotePlaybackTests {
         await settle(player)
 
         // L'item vient d'être posé : il charge encore, la file attend sa fin.
+        // S'il avait déjà échoué, sa relance (sous le compte encore connecté)
+        // serait en route, et le changement viderait la file aussitôt : rien
+        // ne s'y juge à l'ordre d'arrivée, seulement à ce qui suit le départ.
         player.serverAccountChanged(to: Self.other)
-        #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
+        let asked = source.calls.count
 
         try await waitUntil(seconds: 5) { player.currentTrack == nil }
-        #expect(source.calls == [.streamTicket(trackID: "a-1")])
+        try await waitUntil { player.resolving == nil }
+        #expect(source.calls.count == asked)
     }
 
     /// « Suivant » ou « précédent » sur une file orpheline la vident aussitôt.
