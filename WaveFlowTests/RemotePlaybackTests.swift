@@ -13,7 +13,8 @@ import UIKit
 /// le réseau : le lecteur reçoit une fabrique d'items ([makeItem]) qui donne
 /// à l'URL d'un ticket un schéma à elle, servi par un chargeur de ressources
 /// qui ne répond jamais ([NeverLoading]) — l'item reste en chargement, sans
-/// jouer ni échouer. Les tests qui veulent un échec prennent une origine
+/// jouer ni échouer. Un test qui veut un échec à un instant choisi prend
+/// [FailingOnDemand] ; celui qui veut seulement un échec, une origine
 /// `file://` : l'URL du ticket y désigne un fichier absent, que la fabrique
 /// passe tel quel, et l'item échoue.
 ///
@@ -335,6 +336,7 @@ struct RemotePlaybackTests {
         let songs = [Fixture.song("a-1", artworkHash: "h1"), Fixture.song("a-2", artworkHash: "h2")]
 
         player.play(songs, startIndex: 0, account: Self.account)
+        let firstLoad = player.artworkLoad
         player.skipNext()
         try await waitUntil { artwork.asked.count == 2 }
         #expect(Set(artwork.asked) == ["h1", "h2"])
@@ -345,7 +347,7 @@ struct RemotePlaybackTests {
         // Le chargeur d'ici ignore l'annulation : la garde testée est celle
         // du morceau courant, pas le contrat du vrai.
         artwork.release("h1", with: first)
-        for _ in 0..<20 { await Task.yield() }
+        await firstLoad?.value
         #expect(player.nowPlayingArtwork == second)
     }
 
@@ -469,25 +471,21 @@ struct RemotePlaybackTests {
     /// Un morceau qui échoue après le départ du compte ne finira pas : la file
     /// se vide, sans relance sous le compte quitté.
     @Test func clearsWhenTheOrphanedTrackFails() async throws {
-        let unreachable = CatalogAccount(
-            server: URL(fileURLWithPath: "/RemotePlaybackTests-\(UUID().uuidString)"),
-            username: "ana",
-        )
-        let source = makeSource(holder: unreachable)
-        let player = makePlayer(source, account: unreachable)
-        player.play(album.songs, startIndex: 0, account: unreachable)
+        let loading = FailingOnDemand()
+        let source = makeSource()
+        let player = makePlayer(source, items: loading.item(for:))
+        player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
 
-        // L'item vient d'être posé : il charge encore, la file attend sa fin.
-        // S'il avait déjà échoué, sa relance (sous le compte encore connecté)
-        // serait en route, et le changement viderait la file aussitôt : rien
-        // ne s'y juge à l'ordre d'arrivée, seulement à ce qui suit le départ.
+        // L'item charge encore : le départ du compte le laisse finir.
         player.serverAccountChanged(to: Self.other)
-        let asked = source.calls.count
+        #expect(player.currentItem != nil)
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
 
+        loading.fail()
         try await waitUntil(seconds: 5) { player.currentTrack == nil }
-        try await waitUntil { player.resolving == nil }
-        #expect(source.calls.count == asked)
+        #expect(player.resolving == nil)
+        #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }
 
     /// Revenu au compte de la file avant la fin du morceau, la file reste
@@ -624,6 +622,53 @@ private nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDel
     ) -> Bool {
         true
     }
+}
+
+/// Un chargeur de ressources qui garde chaque demande, comme [NeverLoading],
+/// jusqu'à ce que le test le fasse échouer : l'item passe alors en échec à
+/// l'instant choisi, et non au gré du système.
+private nonisolated final class FailingOnDemand: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+
+    // Le délégué est appelé sur sa file, le test sur le main actor : l'état
+    // passe sous un verrou.
+    private let lock = NSLock()
+    private var held: [AVAssetResourceLoadingRequest] = []
+    private var failed = false
+    private let queue = DispatchQueue(label: "RemotePlaybackTests.FailingOnDemand")
+
+    /// Le délégué d'un `AVAssetResourceLoader` est faible : le test garde
+    /// celui-ci jusqu'au bout.
+    func item(for url: URL) -> AVPlayerItem {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        parts.scheme = "waveflow-test-fail"
+        let asset = AVURLAsset(url: parts.url!)
+        asset.resourceLoader.setDelegate(self, queue: queue)
+        return AVPlayerItem(asset: asset)
+    }
+
+    /// Fait échouer les demandes gardées, et toutes celles qui suivront.
+    func fail() {
+        let pending = lock.withLock {
+            failed = true
+            defer { held = [] }
+            return held
+        }
+        queue.async { pending.forEach { $0.finishLoading(with: Self.error) } }
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader,
+        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest,
+    ) -> Bool {
+        let failsNow = lock.withLock {
+            if !failed { held.append(loadingRequest) }
+            return failed
+        }
+        if failsNow { loadingRequest.finishLoading(with: Self.error) }
+        return true
+    }
+
+    private static let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotOpenFile)
 }
 
 /// Un chargeur de pochettes qui garde chaque demande jusqu'à ce que le test
