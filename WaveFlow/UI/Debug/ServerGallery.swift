@@ -66,6 +66,7 @@ struct ServerGalleryPage: View {
         .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
         .environment(catalog)
         .environment(\.serverArtwork, GalleryArtwork.shared)
+        .environment(\.catalogAccount, GalleryCatalog.account)
         .task {
             catalog.update(account: GalleryCatalog.account)
             player.serverAccountChanged(to: GalleryCatalog.account)

@@ -106,6 +106,21 @@ nonisolated enum QueueTrack: Identifiable, Hashable, Sendable {
     /// La pochette du fichier de l'appareil. Toujours `nil` pour un morceau
     /// du serveur, dont la pochette se télécharge par empreinte : les vues du
     /// lecteur passent par `TrackArtwork`, l'écran verrouillé par le chargeur
-    /// que `PlaybackController` reçoit.
+    /// que `PlaybackController` reçoit — tous deux avec
+    /// [serverArtworkHash(under:)].
     var artworkURL: URL? { localSong?.artworkURL }
+
+    /// L'empreinte de la pochette à demander au serveur quand `account` est
+    /// connecté : celle d'un morceau du serveur lancé sous ce compte-là,
+    /// `nil` sinon — fichier de l'appareil, morceau sans pochette, ou compte
+    /// qui n'est plus celui de la file.
+    ///
+    /// Le chargeur de pochettes envoie l'empreinte au serveur connecté : celle
+    /// d'un morceau lancé sous un autre compte lui apprendrait une empreinte
+    /// du catalogue de cet autre compte, même s'il répond 404. Le morceau
+    /// d'une file orpheline finit donc sans sa pochette.
+    func serverArtworkHash(under account: CatalogAccount?) -> String? {
+        guard let track = remoteTrack, track.account == account else { return nil }
+        return track.song.artworkHash
+    }
 }

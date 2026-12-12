@@ -785,7 +785,13 @@ final class PlaybackController {
         nowPlayingArtwork = nil
         if let file = track.artworkURL {
             setArtwork(file, in: &info)
-        } else if let hash = track.remoteTrack?.song.artworkHash, let artwork {
+        } else if let hash = track.serverArtworkHash(under: serverAccount), let artwork {
+            // L'empreinte ne part que sous le compte de la file. Garde non
+            // éprouvée : un morceau du serveur ne se charge que sous ce
+            // compte — `play` refuse un autre, une file orpheline se vide au
+            // lieu de passer au suivant —, et aucun test n'atteint ce point
+            // sous un autre. Elle tient si un chemin de chargement de plus
+            // oubliait cette règle.
             // Déjà sur disque : posée avec le reste, sans clignoter. Sinon la
             // pochette de secours — aucune à l'écran verrouillé, comme un
             // morceau local sans pochette — jusqu'à l'arrivée du fichier.

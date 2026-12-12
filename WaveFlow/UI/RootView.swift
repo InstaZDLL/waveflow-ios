@@ -232,6 +232,8 @@ struct RootView: View {
             player.serverAccountChanged(to: account)
             if account == nil { serverPath = [] }
         }
+        // Après `fullScreenCover` : le lecteur plein écran le reçoit aussi.
+        .environment(\.catalogAccount, catalogAccount)
     }
 
     /// Le compte de la session : le serveur et l'utilisateur, sans le jeton,

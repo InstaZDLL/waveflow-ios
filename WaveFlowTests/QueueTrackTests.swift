@@ -64,4 +64,21 @@ struct QueueTrackTests {
         #expect(!remote("t").isRemote("t", under: nil))
         #expect(!QueueTrack.local(SongFixture.song("t")).isRemote("t", under: Self.account))
     }
+
+    /// L'empreinte d'une pochette ne part que vers le compte de la file : un
+    /// autre serveur, un autre utilisateur du même, ou aucune connexion n'en
+    /// reçoivent aucune.
+    @Test func givesTheArtworkHashOnlyToTheAccountOfTheQueue() {
+        let song = RemoteCatalogFixture.song("t", artworkHash: "h")
+        let track = QueueTrack.remote(RemoteTrack(song: song, account: Self.account))
+        let otherUser = CatalogAccount(server: Self.account.server, username: "bea")
+        let otherServer = CatalogAccount(server: URL(string: "https://autre.example.com")!, username: "ana")
+
+        #expect(track.serverArtworkHash(under: Self.account) == "h")
+        #expect(track.serverArtworkHash(under: otherUser) == nil)
+        #expect(track.serverArtworkHash(under: otherServer) == nil)
+        #expect(track.serverArtworkHash(under: nil) == nil)
+        #expect(remote("t").serverArtworkHash(under: Self.account) == nil)
+        #expect(QueueTrack.local(SongFixture.song("t")).serverArtworkHash(under: Self.account) == nil)
+    }
 }
