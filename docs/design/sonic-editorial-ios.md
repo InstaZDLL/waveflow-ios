@@ -636,14 +636,33 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   illisible, la **pochette de secours** reste, sans message ; sa teinte
   vient du **titre**, comme `coverSeed` d'Android, et non de l'identifiant
   (décidé) — une même pochette pour un même album, de part et d'autre.
-- **Les morceaux se lisent, ils ne se jouent pas** : la page d'un album du
-  serveur montre ses pistes sans « Lire » ni « Aléatoire » et sans menu de
-  ligne, plutôt qu'un bouton qui ne ferait rien. La page d'un artiste montre
-  ses albums, l'année sous chaque tuile, comme Android ; les albums où il
-  n'est qu'invité (`appearsOn`) ne sont pas montrés, pas plus que sur
-  Android (décidé : pas maintenant).
-- **Le mini-lecteur reste** côté serveur : ce qui joue vient de l'appareil,
-  et le cacher obligerait à revenir aux onglets locaux pour mettre en pause.
+- **Les morceaux se jouent** : la page d'un album du serveur a « Lire » et
+  « Aléatoire », et une piste touchée lance l'album à partir d'elle,
+  allumée en accent comme la piste courante de l'appareil ; toujours sans
+  menu de ligne. Un titre touché dans la recherche se joue **seul**, comme
+  sur Android. La page d'un artiste montre ses albums, l'année sous chaque
+  tuile, **sans** « Lire » ni « Aléatoire », comme Android (décidé) : le
+  serveur rend ses albums, pas ses pistes. Les albums où il n'est
+  qu'invité (`appearsOn`) ne sont pas montrés, pas plus que sur Android
+  (décidé : pas maintenant).
+- **La lecture du serveur** suit les règles du lecteur de l'appareil :
+  lecteur plein écran, mini-lecteur, écran verrouillé et commandes
+  distantes. Le lecteur y nomme la source « Serveur » quand le morceau n'a
+  pas d'album. Une file ne mêle jamais les deux sources : lancer l'une
+  remplace l'autre. Le flux est l'**original**, sans transcodage ni réglage
+  de qualité (décidé) ; un original qu'iOS ne sait pas lire (Opus dans
+  Ogg) s'arrête comme un fichier local illisible, sans bloquer la file. Pas
+  de pochette du serveur à l'écran verrouillé pour l'instant. Une écoute
+  distante ne compte nulle part (décidé) : ni « Reprendre », ni « Écoutés
+  récemment », ni la suggestion du jour, ni le serveur.
+- **Le compte quitté** : à une déconnexion ou un changement de compte ou
+  de serveur, le morceau du serveur en cours va au bout, puis la lecture
+  s'arrête et la file se vide ; « suivant » ou « précédent » la vident
+  aussitôt (décidé). Aucun ticket ne part sous un autre compte que celui
+  de la file.
+- **Le mini-lecteur reste** côté serveur : ce qui joue peut venir de
+  l'appareil, et le cacher obligerait à revenir aux onglets locaux pour
+  mettre en pause.
   Sans barre d'onglets pour le porter, il se pose en bas de l'écran
   (`floatingMiniPlayer`, un `safeAreaInset`), dans le verre natif
   (`glassEffect(.regular.interactive())` en capsule) — le même que celui de

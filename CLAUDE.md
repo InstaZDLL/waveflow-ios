@@ -28,7 +28,8 @@ le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses 
 catalogue et ses règles (`UI/Server/CatalogStore.swift`, qui importe `Observation` lui-même ;
 `UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), le cache
 disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
-`Server/SharedLoads.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`Server/SharedLoads.swift`), et le résolveur des tickets de flux du lecteur
+(`Playback/StreamResolver.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -56,7 +57,8 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Player/QueueText.swift \
   WaveFlow/UI/Library/LibraryRules.swift WaveFlow/UI/Browse/CollectionRules.swift \
   WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift \
-  WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift
+  WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift \
+  WaveFlow/Playback/StreamResolver.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -175,6 +177,10 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   AVFoundation : elle ne joue rien, elle rend un `PlaybackStep` que `PlaybackController` traduit en
   commandes — c'est ce qui la rend testable sans simulateur. Le tirage aléatoire du morceau de
   départ reste chez l'appelant (`playShuffled`) pour que la file demeure déterministe.
+  Elle est générique : le lecteur y range des `QueueTrack` (`Model/QueueTrack.swift`), un
+  fichier de l'appareil **ou** un morceau du serveur, jamais les deux dans une même file ;
+  `currentSong` ne rend que le premier, et tout ce qui retient des morceaux par identifiant
+  lit `localSong` / `listeningID`, jamais la piste elle-même.
   Pas de `MediaSessionService` ici :
   `UIBackgroundModes: audio` maintient l'app en vie et `MPNowPlayingInfoCenter` /
   `MPRemoteCommandCenter` sont alimentés à la main — ils doivent rester cohérents avec l'état réel du
@@ -286,12 +292,28 @@ cette pile et la pastille ouverte, comme celles des onglets, et passe le compte 
 (serveur et utilisateur, pas le jeton) au `CatalogStore`, construit une fois par `WaveFlowApp` sur
 `CatalogClient` : un changement de compte vide tout et repart de la première page. Une page
 d'album ou d'artiste porte son serveur d'origine et se ferme plutôt que de demander son
-identifiant à un autre. Les morceaux du serveur se montrent sans se jouer, donc sans bouton
-« Lire ». Chaque pochette des écrans du serveur passe par `RemoteArtwork(hash:)`, qui résout
+identifiant à un autre. Chaque pochette des écrans du serveur passe par `RemoteArtwork(hash:)`, qui résout
 l'empreinte en fichier et le passe au composant habituel (`AlbumTile`, `ArtistPortrait`,
 `TrackRow`, `CollectionPage`, nappe comprise) ; sa tâche vit avec la vue, et une pochette
 chargée sous un autre titulaire ou pour une autre empreinte ne s'affiche pas. Le mini-lecteur y reste, posé en bas par `floatingMiniPlayer` dans le verre natif : il
 n'y a pas de barre d'onglets pour le porter, et le `TabView` local garde son identité.
+
+**La lecture du serveur** passe par le même `PlaybackController`. Une page d'album a « Lire »,
+« Aléatoire » et des pistes qui lancent l'album à partir d'elles ; un titre de la recherche se
+joue seul, comme Android ; la page d'un artiste n'a ni l'un ni l'autre (le serveur rend ses
+albums, pas ses pistes). `AVPlayer` ne pose pas d'en-tête : chaque morceau se lit par l'URL
+**relative** d'un ticket (`POST /tracks/{id}/stream-ticket`, résolue contre l'origine,
+refusée si absolue ou `//hôte`), demandé par `StreamResolver` **au chargement du morceau, jamais à
+la construction de la file** — il ne vit qu'une heure. Il resert jusqu'à une minute de son
+échéance ; au-delà, une reprise ou un saut en redemande un et recharge à la position (un saut
+en pause attend la reprise), et un item en échec est réessayé **une** fois avec un ticket neuf.
+Aucun `format` : l'original, sans transcodage ; un original illisible (Opus dans Ogg) s'arrête
+comme un fichier local manquant. Rien n'est écrit sur disque, et aucune écoute distante n'est
+comptée. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
+autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
+lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
+quitté finit son morceau — son ticket est scellé —, puis se vide ; « suivant », « précédent »
+ou un ticket annulé la vident aussitôt.
 
 ## Design : Sonic Editorial
 
@@ -343,7 +365,9 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-cinq suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
-`PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueEndTests` (quand la
+`PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
+morceau du serveur jamais pris pour un fichier, ni compté), `StreamResolverTests` (un ticket
+par morceau, gardé jusqu'à son échéance, jamais sous un autre compte), `QueueEndTests` (quand la
 file est allée au bout d'elle-même, ce qui la pose et ce qui l'efface), `InMemoryPlaylistRepositoryTests`
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
 `ServerErrorTests`, `SonicPaletteTests` (les contrastes annoncés par la spec),
@@ -385,7 +409,8 @@ Quatorze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxH
 `ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
-item comprise),
+item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
+chargement, une source à la fois, compte quitté),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests` et `ServerArtworkLoaderTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
