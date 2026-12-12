@@ -246,12 +246,14 @@ private struct CatalogHome: View {
     /// Un artiste : son disque, son nom, ses albums quand le serveur les
     /// compte — une recherche ne les compte pas, et « 0 album » serait faux.
     private func artistRow(_ artist: RemoteArtist) -> some View {
-        CollectionRow(
-            picture: .portrait(name: artist.name, nil),
-            title: artist.name,
-            subtitle: artist.albumCount.map(albumCountLabel),
-        ) {
-            open { .artist(artist.id, from: $0) }
+        RemoteArtwork(hash: artist.artworkHash) { artwork in
+            CollectionRow(
+                picture: .portrait(name: artist.name, artwork),
+                title: artist.name,
+                subtitle: artist.albumCount.map(albumCountLabel),
+            ) {
+                open { .artist(artist.id, from: $0) }
+            }
         }
         .sonicListRow(gutter: gutter)
     }
@@ -287,12 +289,14 @@ private struct CatalogHome: View {
         if !results.songs.isEmpty {
             sectionTitle("Titres")
             ForEach(results.songs) { song in
-                TrackRow(
-                    title: song.title,
-                    subtitle: song.artist.orUnknownArtist,
-                    duration: song.duration,
-                    artwork: (url: nil, seed: song.album?.nonBlank ?? song.title),
-                )
+                RemoteArtwork(hash: song.artworkHash) { artwork in
+                    TrackRow(
+                        title: song.title,
+                        subtitle: song.artist.orUnknownArtist,
+                        duration: song.duration,
+                        artwork: (url: artwork, seed: song.album?.nonBlank ?? song.title),
+                    )
+                }
                 .sonicListRow(gutter: gutter)
             }
         }
@@ -300,12 +304,14 @@ private struct CatalogHome: View {
         if !results.albums.isEmpty {
             sectionTitle("Albums")
             ForEach(results.albums) { album in
-                CollectionRow(
-                    picture: .artwork(nil, seed: album.title),
-                    title: album.title,
-                    subtitle: album.artist.orUnknownArtist,
-                ) {
-                    open { .album(album.id, from: $0) }
+                RemoteArtwork(hash: album.artworkHash) { artwork in
+                    CollectionRow(
+                        picture: .artwork(artwork, seed: album.title),
+                        title: album.title,
+                        subtitle: album.artist.orUnknownArtist,
+                    ) {
+                        open { .album(album.id, from: $0) }
+                    }
                 }
                 .sonicListRow(gutter: gutter)
             }
@@ -368,16 +374,18 @@ private struct RemoteAlbumRow: Identifiable {
     var id: String { albums[0].id }
 }
 
-/// La tuile d'un album du serveur : la pochette de secours seulement, tirée
-/// de son titre comme sur Android (`coverSeed = title`) — un album sans
-/// pochette a la même teinte sur les deux téléphones. Les vraies pochettes
-/// viennent avec la tranche suivante (`/artwork/{hash}`).
+/// La tuile d'un album du serveur : sa pochette (`/artwork/{hash}`), et sans
+/// elle la pochette de secours tirée de son titre comme sur Android
+/// (`coverSeed = title`) — un album sans pochette a la même teinte sur les
+/// deux téléphones.
 struct RemoteAlbumTile: View {
 
     let album: RemoteAlbum
     let subtitle: String
 
     var body: some View {
-        AlbumTile(title: album.title, subtitle: subtitle, artworkURL: nil, seed: album.title)
+        RemoteArtwork(hash: album.artworkHash) { artwork in
+            AlbumTile(title: album.title, subtitle: subtitle, artworkURL: artwork, seed: album.title)
+        }
     }
 }

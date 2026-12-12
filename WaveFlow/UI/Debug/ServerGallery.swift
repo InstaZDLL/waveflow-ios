@@ -17,7 +17,10 @@ import SwiftUI
 /// - `serverempty` : un serveur sans rien.
 ///
 /// Chaque réponse met 0,6 s à venir, pour que les états de chargement et le
-/// pied « chargement de la suite » se voient. Le mot `playing` ajouté après
+/// pied « chargement de la suite » se voient. Les pochettes viennent d'un faux
+/// chargeur (`GalleryArtwork`), sans réseau, en 0,4 s : neuf dessins
+/// partagés par les albums, un album sur quatre sans pochette, et un
+/// (`album-11`) dont l'image est illisible — la pochette de secours reste. Le mot `playing` ajouté après
 /// la page lance la file d'essai du lecteur (celle de la page `mini`) : le
 /// mini-lecteur paraît en bas de l'écran serveur, et ouvre le lecteur.
 ///
@@ -55,6 +58,7 @@ struct ServerGalleryPage: View {
         .floatingMiniPlayer(isEnabled: player.currentSong != nil) { showsPlayer = true }
         .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
         .environment(catalog)
+        .environment(\.serverArtwork, GalleryArtwork.shared)
         .task {
             catalog.update(account: GalleryCatalog.account)
             if playing { player.play(GallerySamples.songs(), startIndex: 0) }
@@ -132,7 +136,14 @@ private enum GalleryCatalog {
         var artists = (0..<artistCount).map { index in
             let own = albums.map(\.album).filter { $0.artistId == "artist-\(index)" }
             return RemoteArtistDetail(
-                artist: RemoteArtist(id: "artist-\(index)", name: artistName(index), albumCount: own.count, artworkHash: nil),
+                // Le portrait d'un artiste est la pochette d'un de ses albums,
+                // comme le serveur le choisit.
+                artist: RemoteArtist(
+                    id: "artist-\(index)",
+                    name: artistName(index),
+                    albumCount: own.count,
+                    artworkHash: own.lazy.compactMap(\.artworkHash).first,
+                ),
                 albums: own,
                 appearsOn: [],
             )
@@ -157,6 +168,7 @@ private enum GalleryCatalog {
         let anonymous = index == 7
         let artist = anonymous ? nil : artistName(artistIndex)
         let id = "album-\(index)"
+        let artworkHash = GalleryArtwork.hash(forAlbum: index)
         let songs = (0..<(3 + index % 10)).map { track in
             RemoteSong(
                 id: "\(id)-\(track + 1)",
@@ -170,7 +182,7 @@ private enum GalleryCatalog {
                 trackNumber: track + 1,
                 discNumber: nil,
                 durationMs: 150_000 + (index * 7 + track * 13) % 170 * 1000,
-                artworkHash: nil,
+                artworkHash: artworkHash,
             )
         }
         let album = RemoteAlbum(
@@ -182,9 +194,88 @@ private enum GalleryCatalog {
             songCount: songs.count,
             durationMs: songs.reduce(0) { $0 + $1.durationMs },
             releaseGroup: .album,
-            artworkHash: nil,
+            artworkHash: artworkHash,
         )
         return RemoteAlbumDetail(album: album, songs: songs)
+    }
+}
+
+/// Les pochettes de la galerie : des dégradés dessinés par `ImageRenderer` et
+/// écrits dans le dossier temporaire, rendus après 0,4 s comme par un
+/// serveur — le temps de voir la pochette de secours céder la place.
+///
+/// Se comporte comme `ServerArtworkLoader` là où l'écran le voit : rien sans
+/// empreinte, le fichier déjà chargé rendu sans attendre, une ligne partie
+/// qui abandonne son chargement.
+private final class GalleryArtwork: ServerArtworkSource {
+
+    static let shared = GalleryArtwork()
+
+    /// L'empreinte de l'album `index` : neuf dessins partagés, un album sur
+    /// quatre sans pochette, et `album-11` illisible.
+    static func hash(forAlbum index: Int) -> String? {
+        if index == 11 { return unreadable }
+        return index % 4 == 3 ? nil : "galerie\(index % 9)"
+    }
+
+    private static let unreadable = "galerieillisible"
+
+    let scope: ArtworkScope? = ArtworkScope(
+        server: GalleryCatalog.account.server,
+        userId: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
+    )
+
+    private var files: [String: URL] = [:]
+
+    func cachedFile(for hash: String?) -> URL? {
+        hash.flatMap { files[$0] }
+    }
+
+    func file(for hash: String?) async -> URL? {
+        guard let hash else { return nil }
+        if let file = files[hash] { return file }
+        guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return nil }
+        let file = hash == Self.unreadable ? Self.writeUnreadable() : Self.write(hash)
+        files[hash] = file
+        return file
+    }
+
+    private static func write(_ hash: String) -> URL? {
+        let hue = Double(Int(hash.dropFirst("galerie".count)) ?? 0) / 9
+        let renderer = ImageRenderer(content: cover(hue: hue))
+        renderer.scale = 2
+        guard let data = renderer.uiImage?.pngData() else { return nil }
+        return save(data, as: hash)
+    }
+
+    /// Un fichier qui n'est pas une image : `Artwork` ne la décode pas et
+    /// garde la pochette de secours — ce que le vrai chargeur évite en amont,
+    /// mais que la vue doit tenir quand même.
+    private static func writeUnreadable() -> URL? {
+        save(Data("pas une image".utf8), as: unreadable)
+    }
+
+    private static func save(_ data: Data, as hash: String) -> URL? {
+        let url = URL.temporaryDirectory.appending(path: "server-gallery-\(hash)")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    private static func cover(hue: Double) -> some View {
+        LinearGradient(
+            colors: [
+                Color(hue: hue, saturation: 0.55, brightness: 0.9),
+                Color(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.75, brightness: 0.45),
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing,
+        )
+        .frame(width: 300, height: 300)
+        .overlay { Circle().stroke(.white.opacity(0.8), lineWidth: 10).frame(width: 140, height: 140) }
     }
 }
 

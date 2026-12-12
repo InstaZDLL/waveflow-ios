@@ -21,6 +21,7 @@ struct WaveFlowApp: App {
     @State private var dailySuggestionStore = DailySuggestionStore(storage: WaveFlowApp.makeDailyDrawStorage())
     @State private var serverConnection: ServerConnection
     @State private var catalogStore: CatalogStore
+    @State private var serverArtwork: ServerArtworkLoader
 
     /// Playlists et historique viennent de la même ouverture de la base locale
     /// ([LocalDatabase]) : un seul conteneur, et un seul avis s'il ne se relit
@@ -40,6 +41,10 @@ struct WaveFlowApp: App {
         let connection = ServerConnection()
         _serverConnection = State(initialValue: connection)
         _catalogStore = State(initialValue: CatalogStore { _ in CatalogClient(connection: connection) })
+        // Les pochettes aussi : même session, et un seul chargeur pour que
+        // deux écrans — ou le lecteur — qui demandent la même empreinte ne la
+        // téléchargent qu'une fois.
+        _serverArtwork = State(initialValue: ServerArtworkLoader(connection: connection))
     }
 
     var body: some Scene {
@@ -69,6 +74,7 @@ struct WaveFlowApp: App {
             .environment(dailySuggestionStore)
             .environment(serverConnection)
             .environment(catalogStore)
+            .environment(\.serverArtwork, serverArtwork)
     }
 
     /// Le stockage local — playlists et historique d'écoute —, ouvert au

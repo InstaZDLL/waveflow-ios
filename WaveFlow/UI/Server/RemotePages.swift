@@ -33,7 +33,7 @@ struct RemoteAlbumScreen: View {
                 )
                 .navigationTitle("Album")
             case .ready(let detail):
-                page(detail)
+                RemoteArtwork(hash: detail.album.artworkHash) { page(detail, artwork: $0) }
             }
         }
         .task(id: catalog.account) {
@@ -41,13 +41,13 @@ struct RemoteAlbumScreen: View {
         }
     }
 
-    private func page(_ detail: RemoteAlbumDetail) -> some View {
+    private func page(_ detail: RemoteAlbumDetail, artwork: URL?) -> some View {
         let album = detail.album
         return CollectionPage(
             kind: .album,
             title: album.title,
             subtitle: album.artist.orUnknownArtist,
-            artworkURL: nil,
+            artworkURL: artwork,
             seed: album.title,
             meta: remoteAlbumMetaLine(detail.songs),
         ) { gutter in
@@ -97,7 +97,7 @@ struct RemoteArtistScreen: View {
                 )
                 .navigationTitle("Artiste")
             case .ready(let detail):
-                page(detail)
+                RemoteArtwork(hash: detail.artist.artworkHash) { page(detail, artwork: $0) }
             }
         }
         .task(id: catalog.account) {
@@ -105,11 +105,11 @@ struct RemoteArtistScreen: View {
         }
     }
 
-    private func page(_ detail: RemoteArtistDetail) -> some View {
+    private func page(_ detail: RemoteArtistDetail, artwork: URL?) -> some View {
         CollectionPage(
             kind: .artist,
             title: detail.artist.name,
-            artworkURL: nil,
+            artworkURL: artwork,
             seed: detail.artist.name,
             meta: remoteArtistMetaLine(detail),
         ) { gutter in
