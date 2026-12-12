@@ -96,6 +96,29 @@ struct SharedLoadsTests {
         #expect(await outcome(again) == 3)
     }
 
+    /// Une attente annulée alors que la fin du chargement passe avant le
+    /// retrait que l'annulation met en file sur le main actor : c'est la
+    /// sortie qui tient la promesse — `nil`, pas la valeur.
+    ///
+    /// Le chargement annule lui-même l'attente puis rend sa valeur dans la
+    /// même tranche du main actor : le retrait, mis en file, ne peut passer
+    /// qu'après la fin. L'ordre ne dépend d'aucune file d'exécution.
+    @Test func returnsNothingToAWaiterCancelledAsTheLoadFinishes() async {
+        let loads = SharedLoads<String, Int>()
+        let returned = Returns()
+        let waiter = TaskBox()
+
+        waiter.task = Task {
+            returned.record(await loads.value(for: "a") {
+                waiter.task?.cancel()
+                return 7
+            })
+        }
+
+        await returned.arrived()
+        #expect(returned.value == .some(nil))
+    }
+
     /// Une tâche déjà annulée ne lance rien.
     @Test func startsNothingForACancelledTask() async {
         let loads = SharedLoads<String, Int>()
@@ -177,6 +200,11 @@ private final class HeldLoad {
     func cancelled(_ count: Int) async {
         await rendezvous.until { self.cancellations >= count }
     }
+}
+
+/// Une tâche que son propre chargement peut annuler.
+private final class TaskBox {
+    var task: Task<Void, Never>?
 }
 
 /// Ce qu'une tâche a rendu, avec un rendez-vous sur son retour.

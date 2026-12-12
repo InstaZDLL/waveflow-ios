@@ -103,12 +103,17 @@ final class ServerArtworkLoader: ServerArtworkSource {
 
     func file(for hash: String?) async -> URL? {
         guard let hash = ArtworkDiskCache.validHash(hash), let scope else { return nil }
-        if let file = cache.existingFile(hash: hash, server: scope.server) { return file }
+        // Une tâche déjà annulée n'a rien à recevoir, même du disque : le
+        // contrat est `nil` dès l'annulation, quel que soit le chemin.
+        if let file = cache.existingFile(hash: hash, server: scope.server) {
+            return Task.isCancelled ? nil : file
+        }
         // Par titulaire : deux comptes du même serveur partagent le dossier,
         // mais un téléchargement lancé pour l'un n'est pas rendu à l'autre.
-        return await loads.value(for: LoadKey(scope: scope, hash: hash)) { [weak self] in
+        let file = await loads.value(for: LoadKey(scope: scope, hash: hash)) { [weak self] in
             await self?.download(hash, for: scope)
         }
+        return Task.isCancelled ? nil : file
     }
 
     // MARK: - Téléchargement

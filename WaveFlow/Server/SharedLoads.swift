@@ -40,7 +40,7 @@ final class SharedLoads<Key: Hashable & Sendable, Value: Sendable> {
     func value(for key: Key, start: @escaping () async -> Value?) async -> Value? {
         guard !Task.isCancelled else { return nil }
         let id = UUID()
-        return await withTaskCancellationHandler {
+        let value = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 // Synchrone sur le main actor : le chargement lancé ici ne
                 // peut pas finir avant que l'attente soit inscrite.
@@ -56,6 +56,11 @@ final class SharedLoads<Key: Hashable & Sendable, Value: Sendable> {
             // bloc synchrone ci-dessus.
             Task { @MainActor in self.leave(key, id) }
         }
+        // Une annulation venue d'un autre fil met son retrait en file sur le
+        // main actor : si la fin du chargement y était déjà, elle passe
+        // avant, et rend la valeur à une attente annulée. La promesse tient
+        // ici, à la sortie, plutôt que sur l'ordre de la file.
+        return Task.isCancelled ? nil : value
     }
 
     private func begin(_ key: Key, _ start: @escaping () async -> Value?) -> Load {

@@ -233,7 +233,9 @@ private final class GalleryArtwork: ServerArtworkSource {
 
     func file(for hash: String?) async -> URL? {
         guard let hash else { return nil }
-        if let file = files[hash] { return file }
+        // Comme le vrai : une tâche annulée ne reçoit rien, même de ce qui
+        // est déjà là.
+        if let file = files[hash] { return Task.isCancelled ? nil : file }
         guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return nil }
         let file = hash == Self.unreadable ? Self.writeUnreadable() : Self.write(hash)
         files[hash] = file

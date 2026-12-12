@@ -78,6 +78,26 @@ struct ServerArtworkLoaderTests {
         }
     }
 
+    /// Une tâche déjà annulée ne reçoit rien, pas même ce qui est sur disque :
+    /// le lecteur s'en remet à ce `nil` pour ne pas poser la pochette d'un
+    /// morceau qu'il a déjà quitté.
+    @Test func handsNothingFromTheDiskToACancelledTask() async throws {
+        try await withCache { cache in
+            let stub = StubServer()
+            stub.respond(status: 200, body: Self.png)
+            let loader = make(stub, cache: cache)
+            try #require(await loader.file(for: hash) != nil)
+
+            let cancelled = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return await loader.file(for: hash)
+            }
+
+            #expect(await outcome(cancelled) == .some(nil))
+            #expect(stub.served.count == 1)
+        }
+    }
+
     // MARK: - Échecs silencieux
 
     /// Un 404, même avec un corps : rien n'est gardé ni rendu.
