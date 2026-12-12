@@ -9,18 +9,13 @@ import UIKit
 /// la file d'un compte parti qui finit son morceau puis se vide.
 ///
 /// Mac seulement (AVFoundation) : exclu du harnais Linux. Les tickets viennent
-/// d'`InMemoryCatalogSource`, sur l'origine du compte : TEST-NET-1
-/// (`192.0.2.1`, RFC 5737), où aucune machine ne répond. Sur une machine en
-/// ligne, l'item reste donc en chargement le temps d'un test, sans jouer ni
-/// échouer. **Ces tests dépendent donc du réseau** : hors ligne, le système
-/// peut faire échouer l'item aussitôt (`NSURLErrorNotConnectedToInternet`),
-/// et ceux qui supposent un item en chargement (la pause sur le premier
-/// morceau, la fin d'une file orpheline) liraient un autre état. Un item qui
-/// ne répond jamais, sans réseau, demanderait au contrôleur un
-/// `AVURLAsset` muni d'un `AVAssetResourceLoaderDelegate` : il fabrique ses
-/// items lui-même, et ce n'est pas fait. Seuls les tests qui veulent un
-/// échec s'en passent, sur une origine `file://` : l'URL du ticket y désigne
-/// un fichier absent, et l'item échoue sans réseau.
+/// d'`InMemoryCatalogSource`, sur l'origine du compte. Aucun item ne touche
+/// le réseau : le lecteur reçoit une fabrique d'items ([makeItem]) qui donne
+/// à l'URL d'un ticket un schéma à elle, servi par un chargeur de ressources
+/// qui ne répond jamais ([NeverLoading]) — l'item reste en chargement, sans
+/// jouer ni échouer. Les tests qui veulent un échec prennent une origine
+/// `file://` : l'URL du ticket y désigne un fichier absent, que la fabrique
+/// passe tel quel, et l'item échoue.
 ///
 /// En série, comme `PlaybackEndTests` : la notification de fin de morceau est
 /// commune à tous les lecteurs.
@@ -50,9 +45,16 @@ struct RemotePlaybackTests {
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             artwork: artwork,
+            makeItem: Self.makeItem,
         )
         player.serverAccountChanged(to: account)
         return player
+    }
+
+    /// Un fichier — absent : l'item échoue — tel quel ; toute autre URL
+    /// servie par [NeverLoading], qui laisse l'item en chargement.
+    private nonisolated static func makeItem(_ url: URL) -> AVPlayerItem {
+        url.isFileURL ? AVPlayerItem(url: url) : NeverLoading.item(for: url)
     }
 
     /// Le ticket en route, attendu comme `AVPlayer` attendrait sa réponse.
@@ -123,12 +125,16 @@ struct RemotePlaybackTests {
     }
 
     /// Lancé, puis mis en pause, le morceau a un item et un ticket : le point
-    /// de départ des tests d'échéance.
+    /// de départ des tests d'échéance. L'item charge encore, et ne fera rien
+    /// d'autre ([NeverLoading]) : c'est bien une pause que l'appui demande.
     private func pausedOnFirstTrack(_ source: InMemoryCatalogSource) async -> PlaybackController {
         let player = makePlayer(source)
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
+        #expect(player.currentItem?.status == .unknown)
+        #expect(player.isPlaying)
         player.togglePlayPause()
+        #expect(!player.isPlaying)
         return player
     }
 
@@ -455,6 +461,33 @@ struct RemotePlaybackTests {
 
         #expect(player.currentTrack == nil)
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+}
+
+/// Un chargeur de ressources qui accepte chaque demande et n'y répond
+/// jamais : l'item reste en chargement, sans réseau ni échec. Le schéma est à
+/// lui — AVFoundation ne consulte le délégué que pour un schéma qu'il ne sait
+/// pas servir.
+private nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, Sendable {
+
+    /// Le délégué d'un `AVAssetResourceLoader` est faible : celui-ci vit
+    /// autant que la suite.
+    static let shared = NeverLoading()
+    static let queue = DispatchQueue(label: "RemotePlaybackTests.NeverLoading")
+
+    static func item(for url: URL) -> AVPlayerItem {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        parts.scheme = "waveflow-test-hold"
+        let asset = AVURLAsset(url: parts.url!)
+        asset.resourceLoader.setDelegate(shared, queue: queue)
+        return AVPlayerItem(asset: asset)
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader,
+        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest,
+    ) -> Bool {
+        true
     }
 }
 

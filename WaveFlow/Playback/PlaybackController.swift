@@ -146,6 +146,11 @@ final class PlaybackController {
     /// s'y écraseraient.
     @ObservationIgnored private(set) var nowPlayingArtwork: URL?
 
+    /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
+    /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
+    /// échoue : sans quoi l'état de l'item dépendrait du réseau de la machine.
+    @ObservationIgnored private let makeItem: (URL) -> AVPlayerItem
+
     // Plomberie, pas de l'état d'affichage : `@ObservationIgnored` leur évite
     // d'invalider les vues, et les laisse stockées — `@Observable` transforme
     // sinon toute propriété mutable en propriété calculée, à laquelle
@@ -158,10 +163,16 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
 
-    init(history: PlayHistoryStore, streams: StreamResolver, artwork: (any ServerArtworkSource)? = nil) {
+    init(
+        history: PlayHistoryStore,
+        streams: StreamResolver,
+        artwork: (any ServerArtworkSource)? = nil,
+        makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
+    ) {
         self.history = history
         self.streams = streams
         self.artwork = artwork
+        self.makeItem = makeItem
         configureAudioSession()
         observePlayer()
         configureRemoteCommands()
@@ -410,7 +421,7 @@ final class PlaybackController {
         switch track {
         case .local(let song):
             streams.forget()
-            player.replaceCurrentItem(with: AVPlayerItem(url: song.url))
+            player.replaceCurrentItem(with: makeItem(song.url))
             if autoplay {
                 activateSession()
                 player.play()
@@ -457,7 +468,7 @@ final class PlaybackController {
             // donc ; celle-ci ne coûte rien.
             guard !Task.isCancelled, currentTrack?.id == id else { return }
             resolving = nil
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.replaceCurrentItem(with: makeItem(url))
             // Par `seek(to:)`, le seul chemin des sauts ; le ticket est neuf,
             // il ne fait que poser la position.
             if resolvedStart > 0 { seek(to: resolvedStart) }
