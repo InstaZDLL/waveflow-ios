@@ -208,6 +208,23 @@ struct ServerArtworkLoaderTests {
         }
     }
 
+    /// Une déconnexion passée après la vérification du téléchargement, mais
+    /// avant que la demande reprenne : la pochette n'est pas rendue, même
+    /// écrite sur disque.
+    @Test func dropsAnArtworkWhenSignOutComesBetweenDownloadAndReturn() async throws {
+        try await withCache { cache in
+            let stub = StubServer()
+            stub.respond(status: 200, body: Self.png)
+            let connection = makeConnection(stub)
+            let loader = ServerArtworkLoader(connection: connection, session: stub.session, cache: cache)
+            loader.downloadReturned = { await connection.signOut() }
+
+            #expect(await loader.file(for: hash) == nil)
+            #expect(connection.connection == nil)
+            #expect(cache.existingFile(hash: hash, server: address.origin) != nil)
+        }
+    }
+
     /// Le refus tardif adressé à l'ancien compte ne lance pas le
     /// rafraîchissement du nouveau, dont la session est ici à échéance.
     @Test func doesNotRenewTheNewAccountsSessionForALateRefusal() async throws {

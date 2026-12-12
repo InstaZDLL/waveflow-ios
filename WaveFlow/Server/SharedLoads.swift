@@ -31,6 +31,12 @@ final class SharedLoads<Key: Hashable & Sendable, Value: Sendable> {
     /// le garantit pas.
     var waiterAdded: (() -> Void)?
 
+    /// Attendu entre le retour d'un chargement et la reprise de ceux qui
+    /// l'attendent, pour les tests : ce qui doit se passer *dans* cet
+    /// intervalle — une déconnexion, par exemple — s'y place à coup sûr,
+    /// sans dépendre de l'ordre de la file du main actor.
+    var loadReturned: (() async -> Void)?
+
     /// La valeur de `key` : celle du chargement en vol s'il y en a un, sinon
     /// celle d'un chargement lancé par `start`.
     ///
@@ -68,6 +74,7 @@ final class SharedLoads<Key: Hashable & Sendable, Value: Sendable> {
         loads[key] = load
         load.task = Task {
             let value = await start()
+            await loadReturned?()
             finish(key, load, value)
         }
         return load

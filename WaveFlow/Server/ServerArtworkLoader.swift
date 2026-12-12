@@ -90,6 +90,13 @@ final class ServerArtworkLoader: ServerArtworkSource {
         set { loads.waiterAdded = newValue }
     }
 
+    /// Attendu entre la fin d'un téléchargement et la reprise de ceux qui
+    /// l'attendent, pour les tests (`SharedLoads.loadReturned`).
+    var downloadReturned: (() async -> Void)? {
+        get { loads.loadReturned }
+        set { loads.loadReturned = newValue }
+    }
+
     // MARK: - ServerArtworkSource
 
     var scope: ArtworkScope? {
@@ -113,7 +120,13 @@ final class ServerArtworkLoader: ServerArtworkSource {
         let file = await loads.value(for: LoadKey(scope: scope, hash: hash)) { [weak self] in
             await self?.download(hash, for: scope)
         }
-        return Task.isCancelled ? nil : file
+        // `download` vérifie le titulaire avant de rendre, mais la reprise de
+        // cette attente passe après : une déconnexion ou un autre compte mis
+        // en file sur le main actor entre les deux trouverait sinon la
+        // pochette rendue à un écran qui n'est plus le sien. Le fichier, lui,
+        // reste écrit sous le dossier de son serveur.
+        guard !Task.isCancelled, self.scope == scope else { return nil }
+        return file
     }
 
     // MARK: - Téléchargement
