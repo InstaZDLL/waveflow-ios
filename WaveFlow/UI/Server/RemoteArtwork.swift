@@ -48,6 +48,14 @@ struct RemoteArtwork<Content: View>: View {
                 // relancée lirait un fichier que le système a pu effacer
                 // depuis. `file(for:)` regarde le disque d'abord : une pochette
                 // déjà là ne coûte qu'un `fileExists`, sans requête.
+                //
+                // Un fichier chargé puis effacé est oublié avant le
+                // rechargement : le cache le réécrit au même chemin, et un état
+                // égal à l'ancien ne redessinerait pas la vue, restée sur la
+                // pochette de secours.
+                if let loaded, !FileManager.default.fileExists(atPath: loaded.file.path) {
+                    self.loaded = nil
+                }
                 guard let source, let url = await source.file(for: hash) else { return }
                 // La tâche annulée — la ligne est partie, ou l'empreinte a
                 // changé — n'écrit rien : la suivante écrira la sienne.
