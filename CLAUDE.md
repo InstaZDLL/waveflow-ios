@@ -264,8 +264,10 @@ et l'écran verrouillé : `await loader.file(for: hash)` pour charger, `cachedFi
 qui est déjà sur disque sans attendre. Ses règles sont celles de `CatalogClient` — jeton et
 adresse d'une lecture, un 401 renouvelé et rejoué une fois, une réponse arrivée sous un autre
 titulaire (`ArtworkScope` : serveur et compte) ou après une déconnexion jamais rendue, un refus
-tardif sans rafraîchissement —, sauf que tout échec (réseau, refus, 404, image qu'ImageIO ne lit
-pas, qui n'est alors pas gardée) rend `nil`, sans message. Un téléchargement par titulaire et
+tardif sans rafraîchissement —, sauf que tout échec (réseau, refus, 404, corps qu'ImageIO ne
+reconnaît pas comme une image, qui n'est alors pas gardé) rend `nil`, sans message. ImageIO ne
+détecte pas une image coupée en route ni corrompue au-dedans (mesuré) : `isDecodableImage` n'en
+promet rien. Un téléchargement par titulaire et
 par empreinte (`SharedLoads`) : chaque demande qui part (ligne sortie de l'écran) rend la main
 tout de suite, et le téléchargement s'annule avec la dernière. Pas de cache mémoire d'images :
 `AsyncImage` décode le fichier hors du fil principal, comme pour les pochettes locales.

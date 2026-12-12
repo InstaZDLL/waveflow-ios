@@ -31,9 +31,9 @@ protocol ServerArtworkSource: AnyObject {
     /// Le fichier de la pochette `hash`, téléchargé au besoin.
     ///
     /// `nil` sans empreinte ou sans connexion (sans requête), en échec —
-    /// réseau, refus, image illisible —, quand la tâche est annulée, ou quand
-    /// le titulaire a changé pendant le chargement : la pochette de secours
-    /// reste, sans message.
+    /// réseau, refus, corps qui n'est pas une image —, quand la tâche est
+    /// annulée, ou quand le titulaire a changé pendant le chargement : la
+    /// pochette de secours reste, sans message.
     func file(for hash: String?) async -> URL?
 }
 
@@ -66,7 +66,7 @@ final class ServerArtworkLoader: ServerArtworkSource {
 
     /// - Parameter isImage: ce qui distingue une image d'un corps qu'on ne
     ///   saurait pas afficher. Par défaut, ImageIO doit y reconnaître une
-    ///   image complète.
+    ///   image.
     init(
         connection: ServerConnection,
         session: URLSession = .shared,
@@ -200,8 +200,8 @@ final class ServerArtworkLoader: ServerArtworkSource {
     }
 
     /// Vérifie et écrit hors du fil principal : une grille demande une
-    /// vingtaine de pochettes à la fois. Une image illisible n'est pas
-    /// gardée — elle serait relue, et refusée, à chaque affichage.
+    /// vingtaine de pochettes à la fois. Ce qui n'est pas une image n'est pas
+    /// gardé — ce serait relu, et refusé, à chaque affichage.
     @concurrent
     private nonisolated static func store(
         _ data: Data,
@@ -214,10 +214,21 @@ final class ServerArtworkLoader: ServerArtworkSource {
         return try cache.store(data, hash: hash, server: server)
     }
 
-    /// Une image qu'ImageIO lit en entier : un corps tronqué ou une page
-    /// d'erreur servie en 200 ne passent pas.
+    /// Un corps qu'ImageIO reconnaît comme une image. Une page d'erreur
+    /// servie en 200 — un portail captif, un mandataire — ne passe pas : cet
+    /// échec-là est passager, et le garder figerait la pochette de secours.
+    ///
+    /// Ce n'est pas une garde contre une image coupée en route : avec des
+    /// données en mémoire, ImageIO la dit complète, et un JPEG amputé de
+    /// moitié se décode encore, le manque comblé (mesuré). Une connexion
+    /// fermée avant la longueur annoncée est en principe une erreur
+    /// d'`URLSession`, qui n'arrive pas jusqu'ici — non éprouvé. Ni une garde
+    /// contre une image corrompue au-dedans : le serveur la rendrait à
+    /// l'identique à chaque demande — le contenu derrière une empreinte ne
+    /// change jamais —, et la refuser ne coûterait qu'un téléchargement de
+    /// plus à chaque affichage.
     nonisolated static func isDecodableImage(_ data: Data) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
-        return CGImageSourceGetCount(source) > 0 && CGImageSourceGetStatus(source) == .statusComplete
+        return CGImageSourceGetType(source) != nil && CGImageSourceGetCount(source) > 0
     }
 }
