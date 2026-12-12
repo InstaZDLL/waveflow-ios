@@ -683,3 +683,11 @@ pagination a été suivie jusqu'au 130ᵉ album par le mot `end`. **Non vu** :
 l'appui sur « Réessayer » et le défilement au doigt, la ligne « Compte »
 des réglages (elle demande une session), et tout l'écran contre un vrai
 serveur.
+
+Vu au simulateur le 12 décembre 2026, sur la galerie (`remote:<id>` lance
+l'album comme son bouton « Lire ») : « Lire » et « Aléatoire » sur la page
+d'album, la piste en cours à l'accent, le mini-lecteur sur le morceau du
+serveur arrêté faute de vrai flux, la page d'artiste sans boutons ; en
+clair et en sombre. **Non vu** : le lecteur plein écran et sa file, le
+titre de la recherche joué seul (ils demandent un appui), l'écran
+verrouillé, et un vrai flux du serveur.
