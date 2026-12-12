@@ -744,8 +744,10 @@ final class PlaybackController {
         // `rate` à 0, et la relance resterait en pause sans que personne l'ait
         // demandé. `isPlaying` n'a pas encore pris l'échec en compte — ce
         // passage le précède dans `refreshPlayingState` — et dit encore ce
-        // que l'écran montrait. Non éprouvé : il faudrait un vrai flux qui
-        // échoue en pleine lecture.
+        // que l'écran montrait. Ne couvre pas le cas où une notification KVO
+        // aurait déjà lu le lecteur en pause avant que l'item passe en échec :
+        // `isPlaying` vaut alors `false` et la relance repart en pause. Non
+        // éprouvé : il faudrait un vrai flux qui échoue en pleine lecture.
         resolve(remote, at: position, autoplay: isPlaying)
     }
 

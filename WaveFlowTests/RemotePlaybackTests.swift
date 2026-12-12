@@ -9,9 +9,16 @@ import Testing
 ///
 /// Mac seulement (AVFoundation) : exclu du harnais Linux. Les tickets viennent
 /// d'`InMemoryCatalogSource`, sur l'origine du compte : TEST-NET-1
-/// (`192.0.2.1`, RFC 5737), où aucune machine ne répond. L'item reste donc en
-/// chargement le temps d'un test, sans jouer ni échouer — sauf dans le test
-/// qui veut un échec, sur une origine `file://` : l'URL du ticket y désigne
+/// (`192.0.2.1`, RFC 5737), où aucune machine ne répond. Sur une machine en
+/// ligne, l'item reste donc en chargement le temps d'un test, sans jouer ni
+/// échouer. **Ces tests dépendent donc du réseau** : hors ligne, le système
+/// peut faire échouer l'item aussitôt (`NSURLErrorNotConnectedToInternet`),
+/// et ceux qui supposent un item en chargement (la pause sur le premier
+/// morceau, la fin d'une file orpheline) liraient un autre état. Un item qui
+/// ne répond jamais, sans réseau, demanderait au contrôleur un
+/// `AVURLAsset` muni d'un `AVAssetResourceLoaderDelegate` : il fabrique ses
+/// items lui-même, et ce n'est pas fait. Seuls les tests qui veulent un
+/// échec s'en passent, sur une origine `file://` : l'URL du ticket y désigne
 /// un fichier absent, et l'item échoue sans réseau.
 ///
 /// En série, comme `PlaybackEndTests` : la notification de fin de morceau est
