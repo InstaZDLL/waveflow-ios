@@ -228,18 +228,29 @@ private final class GalleryArtwork: ServerArtworkSource {
     private var files: [String: URL] = [:]
 
     func cachedFile(for hash: String?) -> URL? {
-        hash.flatMap { files[$0] }
+        hash.flatMap(existingFile)
     }
 
     func file(for hash: String?) async -> URL? {
         guard let hash else { return nil }
         // Comme le vrai : une tâche annulée ne reçoit rien, même de ce qui
         // est déjà là.
-        if let file = files[hash] { return Task.isCancelled ? nil : file }
+        if let file = existingFile(hash) { return Task.isCancelled ? nil : file }
         guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return nil }
         let file = hash == Self.unreadable ? Self.writeUnreadable() : Self.write(hash)
         files[hash] = file
         return file
+    }
+
+    /// Le dessin déjà écrit, s'il est encore sur disque. Le système vide le
+    /// dossier temporaire quand il veut : comme le vrai chargeur relit son
+    /// cache, une entrée dont le fichier a disparu est oubliée, et le dessin
+    /// refait au prochain chargement.
+    private func existingFile(_ hash: String) -> URL? {
+        guard let file = files[hash] else { return nil }
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        files[hash] = nil
+        return nil
     }
 
     private static func write(_ hash: String) -> URL? {
@@ -267,6 +278,7 @@ private final class GalleryArtwork: ServerArtworkSource {
         }
     }
 
+    /// Couleurs fixes : une photo simulée du serveur, que les teintes de `SonicSeed` confondraient avec la pochette de secours.
     private static func cover(hue: Double) -> some View {
         LinearGradient(
             colors: [
