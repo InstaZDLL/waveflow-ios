@@ -655,13 +655,15 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   L'écran verrouillé montre la pochette du serveur, celle des écrans du
   catalogue : tout de suite si elle est déjà chargée, sinon à son arrivée,
   jamais sur le morceau d'après ; sans pochette ou en échec, aucune, comme
-  un morceau local sans pochette. Une écoute
+  un morceau local sans pochette. Le lecteur de l'app (mini-lecteur, plein
+  écran et sa nappe, file) la montre de même. Sous un autre compte que
+  celui de la file, aucune pochette n'est demandée. Une écoute
   distante ne compte nulle part (décidé) : ni « Reprendre », ni « Écoutés
   récemment », ni la suggestion du jour, ni le serveur.
 - **Le compte quitté** : à une déconnexion ou un changement de compte ou
   de serveur, le morceau du serveur en cours va au bout, puis la lecture
-  s'arrête et la file se vide ; « suivant » ou « précédent » la vident
-  aussitôt (décidé). Aucun ticket ne part sous un autre compte que celui
+  s'arrête et la file se vide, même si l'on revient au même compte
+  entre-temps ; « suivant » ou « précédent » la vident aussitôt (décidé). Aucun ticket ne part sous un autre compte que celui
   de la file.
 - **Le mini-lecteur reste** côté serveur : ce qui joue peut venir de
   l'appareil, et le cacher obligerait à revenir aux onglets locaux pour

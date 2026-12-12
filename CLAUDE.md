@@ -313,14 +313,21 @@ comme un fichier local manquant. Rien n'est écrit sur disque, et aucune écoute
 comptée. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
-quitté finit son morceau — son ticket est scellé —, puis se vide ; « suivant », « précédent »,
+quitté finit son morceau — son ticket est scellé —, puis se vide, même si ce compte revient
+entre-temps (seul un nouveau lancement efface la marque) ; « suivant », « précédent »,
 un ticket annulé ou un échec du morceau la vident aussitôt. À l'écran verrouillé, la pochette d'un
 morceau du serveur est celle du chargeur des écrans : posée aussitôt si elle est déjà sur disque,
 sinon à son arrivée — et seulement si le morceau joue encore, un « suivant » annulant le
 chargement ; sans empreinte ou en échec, aucune, comme un morceau local sans pochette. Dans
 l'app, le mini-lecteur, le lecteur plein écran (nappe comprise) et la file montrent la pochette
 d'un morceau par `TrackArtwork`, qui passe l'empreinte d'un morceau du serveur à
-`RemoteArtwork` ; `QueueTrack.artworkURL` ne connaît que celle d'un fichier.
+`RemoteArtwork` ; `QueueTrack.artworkURL` ne connaît que celle d'un fichier. Partout,
+l'empreinte ne part que sous le compte de la file (`QueueTrack.serverArtworkHash(under:)`,
+avec le compte que `RootView` pose dans l'environnement, `\.catalogAccount`) : le serveur
+d'un autre compte n'apprend jamais une empreinte du catalogue de celui-ci. Les tests de la
+lecture du serveur ne touchent pas le réseau : `PlaybackController` reçoit une fabrique
+d'items (`makeItem`), et la suite y met un item servi par un chargeur de ressources qui ne
+répond jamais.
 
 ## Design : Sonic Editorial
 
@@ -417,7 +424,7 @@ Quinze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHar
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
-chargement, une source à la fois, compte quitté),
+chargement, une source à la fois, compte quitté, même revenu),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests` et `ServerArtworkLoaderTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
