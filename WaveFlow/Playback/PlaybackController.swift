@@ -494,6 +494,12 @@ final class PlaybackController {
             return
         }
         player.pause()
+        // La pause est une intention, posée tout de suite : `isPlaying` ne
+        // suivrait le lecteur qu'à la prochaine notification KVO, et si
+        // celle-ci constatait un item en échec, sa relance
+        // (`retryFailedRemoteItem`) reprendrait la lecture malgré la pause.
+        // Course non éprouvée par un test.
+        isPlaying = false
     }
 
     /// Vide la file et arrête tout : le lecteur, l'écran verrouillé et le
