@@ -155,6 +155,7 @@ struct CatalogClientTests {
         #expect(paging.items.count == 3)
         #expect(paging.endReached)
         #expect(stub.served.compactMap { Self.queryItems($0.url)["offset"] } == ["0", "2"])
+        #expect(stub.served.compactMap { Self.queryItems($0.url)["limit"] } == ["2", "2"])
     }
 
     // MARK: - Erreurs

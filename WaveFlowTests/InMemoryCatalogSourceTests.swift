@@ -61,10 +61,12 @@ struct InMemoryCatalogSourceTests {
         }
     }
 
+    /// 500 en clair, la borne du serveur : lue dans `CatalogPage.maxSize`,
+    /// une constante qui baisserait par erreur emporterait le test avec elle.
     @Test func acceptsTheLargestPage() async throws {
         let source = InMemoryCatalogSource(albums: Fixture.numberedAlbums(1))
 
-        #expect(try await source.albums(offset: 0, limit: CatalogPage.maxSize).count == 1)
+        #expect(try await source.albums(offset: 0, limit: 500).count == 1)
     }
 
     @Test func answersAnUnknownAlbumOrArtistWithNotFound() async {
