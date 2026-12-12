@@ -183,6 +183,7 @@ struct RemotePlaybackTests {
         let player = makePlayer(source)
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
+        let first = player.currentItem
 
         clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
         player.seek(to: 42)
@@ -191,6 +192,27 @@ struct RemotePlaybackTests {
 
         #expect(source.calls.count == 2)
         #expect(player.currentItem != nil)
+        #expect(player.currentItem !== first)
+        #expect(player.position == 42)
+        #expect(player.currentItem?.currentTime().seconds == 42)
+    }
+
+    /// La reprise après un saut en pause qui a laissé l'item périmé redemande
+    /// un ticket, et repart de la cible du saut.
+    @Test func resumesAtTheTargetAfterASeekThatDroppedTheStaleItem() async {
+        let source = makeSource()
+        let player = await pausedOnFirstTrack(source)
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.seek(to: 42)
+
+        player.togglePlayPause()
+        #expect(player.isPlaying)
+        await settle(player)
+
+        #expect(source.calls == [.streamTicket(trackID: "a-1"), .streamTicket(trackID: "a-1")])
+        #expect(player.currentItem != nil)
+        #expect(player.position == 42)
+        #expect(player.currentItem?.currentTime().seconds == 42)
     }
 
     /// Mis en pause pendant que le ticket arrive : l'item arrive, et ne joue
