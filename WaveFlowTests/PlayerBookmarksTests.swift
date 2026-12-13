@@ -285,8 +285,23 @@ struct PlayerBookmarksTests {
         bookmarks.trackFinished()
         #expect(store.bookmark(trackID: longID, under: ana)?.positionMs == 600_000)
 
-        #expect(bookmarks.trackStarted(remote(longID), at: 0) == nil)
-        #expect(bookmarks.trackStarted(remote(longID), at: 0) != nil)
+        #expect(bookmarks.trackStarted(remote(longID), at: 0, afterNaturalEnd: true) == nil)
+        #expect(bookmarks.trackStarted(remote(longID), at: 0, afterNaturalEnd: true) != nil)
+    }
+
+    /// Un lancement explicite juste après le terme — sans répétition — reprend
+    /// au signet que la base n'a pas effacé, comme sur Android : seule la
+    /// répétition part du début.
+    @Test func explicitLaunchAfterTheEndResumesAtTheBookmarkLeft() {
+        let repository = InMemoryPersonalDataRepository()
+        let store = makeStore(nil, repository)
+        store.setBookmark(trackID: longID, at: .seconds(600), as: ana, epoch: 0)
+        let bookmarks = PlayerBookmarks(store: store)
+        _ = bookmarks.trackStarted(remote(longID), at: 0)
+        repository.keepsWrites = false
+        bookmarks.trackFinished()
+
+        #expect(bookmarks.trackStarted(remote(longID), at: 0)?.positionMs == 600_000)
     }
 
     /// La base refuse l'effacement : l'écran le dit, avec « Réessayer ».
