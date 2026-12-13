@@ -372,6 +372,11 @@ final class PersonalDataStore {
             } catch {
                 return
             }
+            // Annulée entre la fin de l'attente et sa reprise : une tournée
+            // l'a remplacée, et cette tâche n'a plus à toucher [retryTask],
+            // qui peut déjà être la suivante. Garde non éprouvée : la course
+            // tient entre deux tours du main actor.
+            guard !Task.isCancelled else { return }
             self.retryTask = nil
             self.flushWrites()
         }
