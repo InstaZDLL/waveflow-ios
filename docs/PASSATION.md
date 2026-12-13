@@ -4,7 +4,7 @@
 
 ## État de `main`
 
-- `main` à `01b009e` (13 décembre 2026). Aucune PR ouverte, aucune issue ouverte. Vague « pochettes et lecture » fusionnée : #44, #45. Vague « synchronisation » en cours (H1 en revue Bitbucket n° 14, H2 relu et corrigé).
+- `main` à `01b009e` (13 décembre 2026). Aucune issue ouverte. Vague « pochettes et lecture » fusionnée : #44, #45. PR ouverte : #46 (H1). Vague « synchronisation » en cours (H1 en PR #46, H2 relu et corrigé).
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
@@ -67,7 +67,7 @@ Tranché par l'utilisateur pour la synchronisation (13 décembre 2026) : périm�
 | Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 | fusionnée : #40, #41 (11 décembre 2026) |
 | Catalogue distant | Lots empilés F1 données puis F2 écrans ; intégration au slot 3, essayée par l'utilisateur sur un vrai serveur ; revues Bitbucket n° 10 et 11 | fusionnée : #42, #43 (12 décembre 2026) |
 | Pochettes et lecture | Lots parallèles G1 pochettes (slot 1) et G2 lecture (slot 2) ; revue Bitbucket n° 12 (G1) ; G2 ajoute l'écran verrouillé après G1 | fusionnée : #44 (12 décembre 2026), #45 (13 décembre 2026) ; revue Bitbucket n° 13 (G2) |
-| Synchronisation | Lots H1 socle (slot 1, `feat/synchro-donnees-personnelles`) et H2 favoris et notes (slot 2, `feat/favoris-et-notes`), empilés sur le contrat `41d0ebf` ; H3 historique et signets ensuite ; H1 fusionné avant H2 (conflit attendu sur `CLAUDE.md` seulement) | en cours : H1 en revue Bitbucket n° 14, H2 relu et corrigé |
+| Synchronisation | Lots H1 socle (slot 1, `feat/synchro-donnees-personnelles`) et H2 favoris et notes (slot 2, `feat/favoris-et-notes`), empilés sur le contrat `41d0ebf` ; H3 historique et signets ensuite ; H1 fusionné avant H2 (conflit attendu sur `CLAUDE.md` seulement) | en cours : H1 en PR #46 (revue Bitbucket n° 14 validée), H2 relu et corrigé |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
