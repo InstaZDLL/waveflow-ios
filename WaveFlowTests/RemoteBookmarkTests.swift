@@ -291,6 +291,51 @@ struct RemoteBookmarkTests {
         #expect(player.position == 0)
     }
 
+    /// « Répéter la file » sur une file d'une seule piste : elle revient
+    /// d'elle-même, c'est une répétition, et part du début.
+    @Test func repeatingASingleTrackQueueStartsFromTheBeginning() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play([album.songs[0]], startIndex: 0, account: Self.ana)
+        await settle(player)
+        #expect(player.position == 600)
+        while player.repeatMode != .all { player.cycleRepeatMode() }
+
+        repository.keepsWrites = false
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.resumeNotice == nil }
+        await settle(player)
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == Self.firstID)
+        #expect(bookmarkMs(store) == 600_000)
+        #expect(player.position == 0)
+    }
+
+    /// La file d'une piste va à son terme et s'arrête, l'effacement refusé :
+    /// relancée explicitement, la piste reprend au signet resté, comme sur
+    /// Android — seule la répétition part du début.
+    @Test func explicitLaunchAfterTheEndResumesAtTheBookmarkLeft() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        let single = [album.songs[0]]
+        player.play(single, startIndex: 0, account: Self.ana)
+        await settle(player)
+        #expect(player.position == 600)
+
+        repository.keepsWrites = false
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.position == 0 }
+        #expect(bookmarkMs(store) == 600_000)
+
+        player.play(single, startIndex: 0, account: Self.ana)
+        #expect(player.resumeNotice?.positionMs == 600_000)
+        #expect(player.position == 600)
+    }
+
     /// Une file orpheline — son compte quitté — écrit encore, sous le compte
     /// du début de sa piste : l'arrêt qui la vide garde la position, qui
     /// attend le retour de ce compte (D18), comme sur Android (N3).

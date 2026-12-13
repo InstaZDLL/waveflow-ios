@@ -96,15 +96,23 @@ final class PlayerBookmarks {
     /// ([trackLeft(at:)]) ou finie ([trackFinished()]) : c'est son compte et
     /// sa durée qui servent alors.
     ///
+    /// - Parameter afterNaturalEnd: la lecture d'avant est allée à son terme
+    ///   et celle-ci la suit d'elle-même (répétition, file qui reboucle), sans
+    ///   geste.
     /// - Returns: la reprise, si la piste est longue, à 5 s au plus de son
     ///   début, et que son signet le dit. Le saut est à faire par
     ///   l'appelant, par le seul chemin des sauts du lecteur.
-    func trackStarted(_ track: QueueTrack?, at position: TimeInterval) -> BookmarkResume? {
-        // La même piste qui recommence juste après être allée au bout — une
-        // répétition — est écoutée : elle part du début, même si la base a
-        // refusé d'effacer son signet. Android relit le signet après
-        // l'effacement, et reprendrait sur ce refus.
-        let afterItsEnd = finished && started?.trackID == track?.remoteTrack?.song.id
+    func trackStarted(
+        _ track: QueueTrack?,
+        at position: TimeInterval,
+        afterNaturalEnd: Bool = false,
+    ) -> BookmarkResume? {
+        // La même piste qui recommence d'elle-même au bout de sa lecture —
+        // une répétition — est écoutée : elle part du début, même si la base
+        // a refusé d'effacer son signet. Android relit le signet après
+        // l'effacement, et reprendrait sur ce refus. Un lancement explicite,
+        // lui, reprend au signet resté, comme sur Android.
+        let repeating = afterNaturalEnd && finished && started?.trackID == track?.remoteTrack?.song.id
         reading += 1
         finished = false
         guard let store, let remote = track?.remoteTrack else {
@@ -118,7 +126,7 @@ final class PlayerBookmarks {
             durationMs: Int64(remote.song.durationMs),
         )
         started = piece
-        guard !afterItsEnd,
+        guard !repeating,
               let bookmark = store.bookmark(trackID: piece.trackID, under: piece.account),
               let point = BookmarkRules.resumePoint(
                   durationMs: piece.durationMs,

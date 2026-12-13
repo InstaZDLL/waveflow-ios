@@ -178,9 +178,10 @@ final class PlaybackController {
     /// sans elle. C'est sur un vrai flux que le saut reste en vol.
     @ObservationIgnored private var pendingSeekTarget: TimeInterval?
 
-    /// Où la piste en est pour son signet : la cible d'un saut encore en
-    /// vol, sinon la position.
-    private var bookmarkPosition: TimeInterval { pendingSeekTarget ?? position }
+    /// Où la piste en est : la cible d'un saut encore en vol, sinon la
+    /// position. Ce que garde son signet, et l'endroit où reprend un ticket
+    /// renouvelé — l'item qu'il remplace n'a pas toujours fini de sauter.
+    private var intendedPosition: TimeInterval { pendingSeekTarget ?? position }
 
     /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
     /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
@@ -465,7 +466,9 @@ final class PlaybackController {
 
         switch step {
         case .play:
-            loadCurrent(autoplay: true)
+            // Après une fin naturelle, la même piste qui revient — une file
+            // d'une piste qui reboucle — est une répétition.
+            loadCurrent(autoplay: true, afterNaturalEnd: origin == .naturalEnd)
 
         case .restart:
             // Une répétition est une nouvelle lecture, comme la transition
@@ -474,7 +477,7 @@ final class PlaybackController {
             // lecture commence avant la reprise du lecteur, qui ferait sinon
             // oublier à `PlayerBookmarks` que la piste vient de finir.
             seek(to: 0)
-            beginReading(at: 0)
+            beginReading(at: 0, afterNaturalEnd: true)
             startPlayback()
 
         case .rewind:
@@ -491,13 +494,13 @@ final class PlaybackController {
         }
     }
 
-    private func loadCurrent(autoplay: Bool) {
+    private func loadCurrent(autoplay: Bool, afterNaturalEnd: Bool = false) {
         guard let track = currentTrack else { return }
 
         // La piste d'avant est quittée pour celle-ci — fût-ce la même,
         // relancée — : son signet suit la position qu'elle avait atteinte,
         // avant que `position` ne revienne à 0.
-        bookmarks.trackLeft(at: bookmarkPosition)
+        bookmarks.trackLeft(at: intendedPosition)
         pendingSeekTarget = nil
         cancelResolving()
         retriedFailure = false
@@ -521,7 +524,7 @@ final class PlaybackController {
         case .remote(let remote):
             resolve(remote, at: 0, autoplay: autoplay)
         }
-        beginReading(at: 0)
+        beginReading(at: 0, afterNaturalEnd: afterNaturalEnd)
         updateNowPlayingInfo(for: track)
     }
 
@@ -535,10 +538,11 @@ final class PlaybackController {
     /// le compte d'écoute, et suit les règles du ticket de flux — juste après
     /// le chargement, le ticket est en route, et le saut devient l'endroit où
     /// le morceau commencera.
-    private func beginReading(at start: TimeInterval) {
+    private func beginReading(at start: TimeInterval, afterNaturalEnd: Bool = false) {
         resumeNotice = nil
         bookmarkRemovalFailure = nil
-        guard let resume = bookmarks.trackStarted(currentTrack, at: start) else { return }
+        guard let resume = bookmarks.trackStarted(currentTrack, at: start, afterNaturalEnd: afterNaturalEnd)
+        else { return }
         seek(to: resume.position)
         resumeNotice = resume
     }
@@ -687,7 +691,10 @@ final class PlaybackController {
             // échéance : celui qu'on retient n'ouvrirait rien.
             if player.currentItem?.status == .failed { streams.forget() }
             retriedFailure = false
-            resolve(remote, at: position, autoplay: true)
+            // La destination d'un saut encore en vol, pas l'endroit d'avant :
+            // garde non éprouvée, les items des tests achèvent tout saut
+            // sur-le-champ.
+            resolve(remote, at: intendedPosition, autoplay: true)
             return
         }
         activateSession()
@@ -718,7 +725,7 @@ final class PlaybackController {
     private func clearQueue() {
         // L'arrêt du lecteur : la piste en cours garde sa position, et plus
         // aucun avis de reprise ne vaut.
-        bookmarks.stopped(at: bookmarkPosition)
+        bookmarks.stopped(at: intendedPosition)
         pendingSeekTarget = nil
         resumeNotice = nil
         bookmarkRemovalFailure = nil
@@ -886,7 +893,7 @@ final class PlaybackController {
     /// arrêter. Une écriture que la base prend rend caduc l'échec d'un
     /// effacement : « Réessayer » effacerait sinon la nouvelle progression.
     private func keepBookmarkPosition() {
-        if bookmarks.trackLeft(at: bookmarkPosition) { bookmarkRemovalFailure = nil }
+        if bookmarks.trackLeft(at: intendedPosition) { bookmarkRemovalFailure = nil }
     }
 
     /// Les pauses que le système impose sans passer par [pausePlayback()] :
@@ -1036,7 +1043,9 @@ final class PlaybackController {
         // aurait déjà lu le lecteur en pause avant que l'item passe en échec :
         // `isPlaying` vaut alors `false` et la relance repart en pause. Non
         // éprouvé : il faudrait un vrai flux qui échoue en pleine lecture.
-        resolve(remote, at: position, autoplay: isPlaying)
+        // La destination d'un saut encore en vol, comme à la reprise après
+        // l'échéance : garde non éprouvée.
+        resolve(remote, at: intendedPosition, autoplay: isPlaying)
     }
 
     private func updateNowPlayingInfo(for track: QueueTrack) {
