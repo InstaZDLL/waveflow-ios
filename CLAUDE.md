@@ -365,8 +365,10 @@ d'écrire), quand la file est vidée (la fin de file, elle, efface : la piste es
 forcée ne prévient pas) et à `willTerminate`, à 30 s au moins du début
 (la cible d'un saut encore en vol plutôt que la position d'avant, garde non éprouvée) ; à 60 s de
 la fin ou moins, ou au terme de la piste, il s'efface — et la piste finie ne le réécrit pas avant
-d'être relancée ; répétée, elle part du début sans relire son signet, même si la base a refusé de
-l'effacer. Une file orpheline écrit encore, sous son compte et son époque : D18 la fait
+d'être relancée ; répétée (fin naturelle seulement), elle part du début sans relire son signet,
+même si la base a refusé de l'effacer, quand un lancement explicite reprend au signet resté.
+Un ticket renouvelé (échéance, item en échec) reprend à la cible d'un saut encore en vol
+(`intendedPosition`, garde non éprouvée). Une file orpheline écrit encore, sous son compte et son époque : D18 la fait
 attendre le retour de ce compte, D8 bis la refuse après un effacement. La reprise s'annonce
 (`resumeNotice`, `BookmarkNoticeBar`) au-dessus du mini-lecteur de chaque onglet et de l'écran
 serveur, et sous la barre du lecteur plein écran ; « Depuis le début »
@@ -532,7 +534,7 @@ chargement, une source à la fois, compte quitté, même revenu), `RemoteBookmar
 (AVFoundation, les signets au lecteur : reprise par le ticket, saut gardé jusqu'à l'item prêt et
 lié à sa piste, écriture à la pause, système
 comprise, au changement de piste, à la relance de la même, à l'arrêt et en quittant l'application — notifications d'arrière-plan et de fin
-postées par le test —, effacement au terme, répétition depuis le début, « Depuis le début » et son
+postées par le test —, effacement au terme, répétition depuis le début (lancement explicite repris), « Depuis le début » et son
 échec, avis retirés au compte quitté, réessai caduc après une écriture),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),

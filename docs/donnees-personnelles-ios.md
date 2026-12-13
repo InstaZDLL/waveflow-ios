@@ -340,6 +340,13 @@ compte de la reprise, sans session) :
 `leavingTheAccountDropsTheRemovalFailure` et
 `aBookmarkWrittenAfterTheFailureDropsTheRetry`.
 
+**Un ticket renouvelé reprend à la destination.** La reprise après
+l'échéance du ticket et le réessai d'un item en échec redemandent un ticket
+à `intendedPosition` — la cible d'un saut encore en vol, sinon la position —,
+la même que garde le signet : l'item remplacé n'a pas toujours fini de
+sauter, et le nouveau serait reparti d'avant le saut. Garde non éprouvée :
+les items des tests achèvent tout saut sur-le-champ.
+
 **Ce qu'est l'arrêt.** Il n'y a pas de service à arrêter : le signet s'écrit
 quand la file est vidée (`clearQueue` : file orpheline, compte quitté,
 ticket annulé), quand l'application passe en arrière-plan et à
@@ -363,14 +370,18 @@ quittée — encore celle du terme, ou une position périmée. `PlayerBookmarks`
 retient que la piste est finie, et n'écrit plus pour elle jusqu'à sa relance
 (nouvelle lecture, ou reprise de la lecture).
 
-**Une répétition part du début.** La même piste qui recommence juste après
-son terme (« Répéter le morceau », ou la file d'une seule piste qui reboucle)
-ne relit pas son signet : elle est écoutée. Android relit le signet une fois
-l'effacement fait ; si la base l'a refusé, il reprendrait au signet — iOS
-part de 0, refus compris. Le lecteur commence la nouvelle lecture avant de
-reprendre la lecture, qui ferait sinon oublier le terme
-(`PlayerBookmarksTests` et `RemoteBookmarkTests`,
-`repeatAfterARefusedRemovalStartsFromTheBeginning`).
+**Une répétition part du début.** La même piste qui revient d'elle-même
+après son terme (« Répéter le morceau », ou la file d'une seule piste qui
+reboucle) ne relit pas son signet : elle est écoutée. Android relit le signet
+une fois l'effacement fait ; si la base l'a refusé, il reprendrait au signet
+— iOS part de 0, refus compris. Seule la fin naturelle le décide
+(`afterNaturalEnd`) : un lancement explicite, même juste après le terme,
+reprend au signet que la base n'a pas effacé, comme sur Android et comme
+partout ailleurs dans la file. Le lecteur commence la nouvelle lecture avant
+de reprendre la lecture, qui ferait sinon oublier le terme. Éprouvé par
+`repeatAfterARefusedRemovalStartsFromTheBeginning` (les deux suites),
+`RemoteBookmarkTests.repeatingASingleTrackQueueStartsFromTheBeginning` et
+`explicitLaunchAfterTheEndResumesAtTheBookmarkLeft` (les deux suites).
 
 **Une file orpheline écrit encore, sous son compte.** Quand la session
 change, la file d'un compte quitté finit son morceau, puis se vide
