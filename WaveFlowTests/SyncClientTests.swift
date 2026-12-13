@@ -207,6 +207,26 @@ struct SyncClientTests {
         #expect(stub.served.isEmpty)
     }
 
+    /// Un 2xx qui n'est pas le 204 du serveur — la page de connexion qu'un
+    /// relais sert à l'adresse même de l'écriture, sans la transmettre —
+    /// n'est pas une remise.
+    @Test func writeAnsweredWithoutNoContentIsNotDelivered() async throws {
+        let answers: [(Int, Data)] = [
+            (200, Data("<html>Connexion</html>".utf8)),
+            (200, Data()),
+            (202, Data()),
+        ]
+        for (status, body) in answers {
+            let stub = StubServer()
+            stub.respond(status: status, body: body)
+            let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+            await #expect(throws: ServerError.unexpected(status: status, code: nil), "\(status)") {
+                try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+            }
+        }
+    }
+
     /// D17, D20 : un renouvellement qui échoue sans être refusé — absent,
     /// en panne, ou une page qui n'est pas du JSON — ne laisse partir aucune
     /// écriture, et son échec n'est pas lu comme une réponse de la route :

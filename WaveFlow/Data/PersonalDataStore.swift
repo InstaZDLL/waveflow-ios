@@ -504,7 +504,9 @@ final class PersonalDataStore {
         // n'est pas partie, et le 404 ou le 500 du renouvellement n'est pas
         // une réponse de sa route (D17, D20).
         case is SessionUnavailable: .stays
-        case ServerError.unexpected(let status, _) where (300..<400).contains(status): .stays
+        // Un 2xx qui n'est pas le 204 attendu, un 3xx rendu tel quel : rien ne
+        // dit que la route l'a reçue.
+        case ServerError.unexpected(let status, _) where (200..<400).contains(status): .stays
         case is URLError: .stays
         default: .counted
         }

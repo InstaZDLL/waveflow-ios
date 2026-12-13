@@ -418,14 +418,16 @@ struct PersonalDataStoreTests {
 
     /// D19 : l'attente après un échec double, de 30 s à 30 min, et revient à
     /// 30 s après une remise.
-    /// D20 : injoignable, 503, une redirection — suivie ou non — : rien ne dit
-    /// que le serveur a reçu l'écriture, qui reste, sans essai compté.
+    /// D20 : injoignable, 503, une redirection — suivie ou non —, un 2xx qui
+    /// n'est pas le 204 de la route : rien ne dit que le serveur a reçu
+    /// l'écriture, qui reste, sans essai compté.
     @Test func transientFailuresKeepTheWriteUncounted() async throws {
         let failures: [any Error] = [
             URLError(.timedOut),
             ServerError.unavailable,
             ServerError.redirected,
             ServerError.unexpected(status: 302, code: nil),
+            ServerError.unexpected(status: 200, code: nil),
         ]
         for failure in failures {
             let source = InMemoryPersonalDataSource(holder: first)

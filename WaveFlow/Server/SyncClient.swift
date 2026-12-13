@@ -124,7 +124,7 @@ nonisolated struct OutgoingRequest {
     struct Withdrawn: Error {}
 }
 
-/// Une réponse sans corps (204), que rien ne décode.
+/// Une réponse sans corps, que rien ne décode : le 204 et lui seul.
 nonisolated struct NoContent: Decodable {
     init() {}
 }

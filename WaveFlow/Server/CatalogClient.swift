@@ -334,7 +334,13 @@ final class CatalogClient: CatalogSource {
 
         if let error = ServerError.from(status: status, body: data) { throw error }
 
-        if Payload.self == NoContent.self, let none = NoContent() as? Payload { return none }
+        if Payload.self == NoContent.self, let none = NoContent() as? Payload {
+            // Le serveur rend 204 à chaque écriture et à l'accusé, rejeu
+            // compris. Un autre 2xx — la page qu'un relais sert à l'adresse
+            // même de l'écriture, sans la transmettre — n'est pas une remise.
+            guard status == 204 else { throw ServerError.unexpected(status: status, code: nil) }
+            return none
+        }
         return try JSONDecoder().decode(Payload.self, from: data)
     }
 
