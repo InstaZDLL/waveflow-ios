@@ -193,7 +193,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             entityType: "scrobble",
             entityID: trackID,
             action: submission ? "append" : "upsert",
-            payload: ["track_id": .string(trackID), "submission": .bool(submission), "played_at": .number(Double(at))],
+            payload: ["track_id": .string(trackID), "submission": .bool(submission), "played_at": .integer(at)],
         )
     }
 
@@ -354,7 +354,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
                 payload: [
                     "entity_type": .string(entity.kind.rawValue),
                     "entity_id": .string(entity.id),
-                    "rating": .number(Double(stars)),
+                    "rating": .integer(Int64(stars)),
                 ],
             )
         case .setBookmark(let trackID, let positionMs?):
@@ -368,7 +368,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
                 action: "upsert",
                 payload: [
                     "track_id": .string(trackID),
-                    "position_ms": .number(Double(positionMs)),
+                    "position_ms": .integer(positionMs),
                     "comment": comment.map(JSONValue.string) ?? .null,
                 ],
             )

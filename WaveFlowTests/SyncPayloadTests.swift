@@ -86,14 +86,20 @@ struct SyncPayloadTests {
     }
 
     /// Les nombres du journal se lisent en entiers exacts : un horodatage en
-    /// millisecondes reste juste, une note décimale n'est pas une note.
+    /// millisecondes reste juste, une note décimale n'est pas une note, et
+    /// une position au-delà de 2⁵³, qu'un `Double` arrondirait, garde son
+    /// dernier chiffre.
     @Test func numbersReadAsExactIntegers() throws {
-        let value = try decode(JSONValue.self, #"{"played_at": 1700000001234, "rating": 2.5, "ok": true}"#)
+        let value = try decode(
+            JSONValue.self,
+            #"{"played_at": 1700000001234, "rating": 2.5, "ok": true, "position_ms": 9007199254740993}"#,
+        )
         guard case .object(let fields) = value else { Issue.record("pas un objet"); return }
 
         #expect(fields["played_at"]?.int64Value == 1_700_000_001_234)
         #expect(fields["rating"]?.int64Value == nil)
         #expect(fields["ok"]?.boolValue == true)
+        #expect(fields["position_ms"]?.int64Value == 9_007_199_254_740_993)
     }
 
     /// L'accusé, champ pour champ (`SyncAckRequest`).

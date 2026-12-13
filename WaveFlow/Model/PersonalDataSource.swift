@@ -141,6 +141,12 @@ nonisolated struct RawSyncChange: Equatable, Sendable {
 nonisolated enum JSONValue: Equatable, Sendable {
     case null
     case bool(Bool)
+
+    /// Un nombre écrit sans fraction ni exposant, lu exactement : en `Double`,
+    /// une position ou une date au-delà de 2⁵³ s'arrondirait en silence.
+    case integer(Int64)
+
+    /// Tout autre nombre, ou un entier hors d'`Int64`.
     case number(Double)
     case string(String)
     case array([JSONValue])
@@ -156,7 +162,10 @@ nonisolated enum JSONValue: Equatable, Sendable {
 
     /// Un entier exact : `2.5` ou `1e30` n'en sont pas.
     var int64Value: Int64? {
-        guard case .number(let value) = self, let exact = Int64(exactly: value) else { return nil }
-        return exact
+        switch self {
+        case .integer(let value): value
+        case .number(let value): Int64(exactly: value)
+        default: nil
+        }
     }
 }

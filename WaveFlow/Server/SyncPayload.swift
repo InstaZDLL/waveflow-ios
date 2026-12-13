@@ -168,6 +168,11 @@ extension JSONValue: Decodable {
             self = .null
         } else if let value = try? container.decode(Bool.self) {
             self = .bool(value)
+        } else if let value = try? container.decode(Int64.self) {
+            // Avant `Double` : lu d'abord en `Double`, `9007199254740993`
+            // deviendrait `9007199254740992`. Un nombre à fraction ou hors
+            // d'`Int64` n'est pas lu ici, et passe en `Double`.
+            self = .integer(value)
         } else if let value = try? container.decode(Double.self) {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
