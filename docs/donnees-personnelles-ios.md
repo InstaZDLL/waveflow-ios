@@ -291,9 +291,22 @@ pas besoin, preuves à l'appui :
   « suivant » avant l'arrivée du ticket fait partir la suivante du début
   (`RemoteBookmarkTests.aSeekWaitingForItsTicketStaysWithItsTrack`) ;
 - à l'arrivée du ticket, le saut part sur un `AVPlayerItem` tout juste créé,
-  donc `.unknown` : `AVPlayer` l'applique une fois l'item prêt (mesuré au
-  simulateur sur un vrai fichier, `resumeSurvivesAnItemThatIsNotReadyYet`).
-  Un autre item qui le remplace emporte le saut avec l'ancien.
+  donc `.unknown` : `AVPlayer` l'applique une fois l'item prêt. C'est mesuré
+  au simulateur par `resumeSurvivesAnItemThatIsNotReadyYet` : la fabrique
+  d'items du test sert, à la place de l'URL du ticket, un fichier AAC de
+  60 s écrit par le test, avec un signet à 40 s ; l'item lu atteint 39 s
+  avant que 10 s de lecture depuis le début aient pu l'y mener, et le test
+  tombe sans le saut. Un autre item qui le remplace emporte le saut avec
+  l'ancien ;
+- pendant la préparation, aucun tic ne ramène la position à 0 : sur ce même
+  fichier, relevée toutes les 50 ms de l'arrivée du ticket à l'application
+  du saut, elle est restée à 40 ; avec un item qui ne se prépare jamais (un
+  chargeur de ressources qui garde la demande), elle est restée au point de
+  reprise pendant 2 s, et une pause l'a écrit. Une pause, le passage en
+  arrière-plan ou « suivant » pendant le chargement écrivent donc le point
+  de reprise. Non mesuré sur un vrai flux HTTP, qui livre ses données peu à
+  peu : si un tic à 0 y arrivait avant le saut, l'écriture de ce moment
+  serait perdue (moins de 30 s : rien n'est écrit), pas fausse.
 
 **La même piste relancée écrit d'abord.** Touchée de nouveau, elle remplace
 la file par elle-même : `loadCurrent` écrit la position atteinte avant de
@@ -311,8 +324,11 @@ annoncé. Le refus de l'effacement prend sa place (« Le signet n'a pas pu être
 effacé. », « Réessayer »), et le réessai ne vaut que pour la lecture reprise.
 
 **Ce qu'est l'arrêt.** Il n'y a pas de service à arrêter : le signet s'écrit
-quand la file se vide (`clearQueue`, fin de file comprise), quand
-l'application passe en arrière-plan et à `willTerminate`. iOS ne promet pas
+quand la file est vidée (`clearQueue` : file orpheline, compte quitté,
+ticket annulé), quand l'application passe en arrière-plan et à
+`willTerminate`. La fin de file, elle, n'écrit pas : la dernière piste est
+allée à son terme, écoutée, et son signet s'efface (`trackFinished`) — la
+garde de la piste finie empêche ensuite toute réécriture. iOS ne promet pas
 `willTerminate` à une application qui joue en arrière-plan, et la fermer
 depuis le sélecteur la tue sans un mot : le passage en arrière-plan (écran
 verrouillé, sélecteur) écrit donc aussi, et une fermeture forcée ne perd que
