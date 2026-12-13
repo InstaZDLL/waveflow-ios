@@ -198,4 +198,420 @@ struct PersonalDataStoreTests {
 
         #expect(source.acknowledgements[first] == [0])
     }
+
+    // MARK: - File d'écritures
+
+    /// D14, D15, D16 : l'écriture entre sur disque, s'affiche tout de suite
+    /// et part avec son identifiant d'opération.
+    @Test func writeIsStoredShownAndSentWithItsOperationID() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.fail(.deliver, with: URLError(.notConnectedToInternet))
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        #expect(store.setFavorite(track, true, as: first))
+        #expect(store.state.view?.favorites == [ServerFavorite(entity: track, starredAt: nil, isPending: true)])
+        await settle(store)
+
+        let pending = try #require(repository.stored(first.storageKey)?.writes.items.first)
+        #expect(pending.write == .setFavorite(track, isFavorite: true))
+        #expect(source.calls.contains(.deliver(target: "favorite:track:\(track.id)", operationID: pending.operationID)))
+        // Hors ligne, l'écriture reste, sans essai compté, et le cœur reste plein.
+        #expect(pending.attempts == 0)
+        #expect(store.state.view?.isFavorite(track) == true)
+    }
+
+    /// D16 : une écriture remise reste affichée jusqu'à la relève qui la
+    /// ramène, puis quitte la file ; la relève part d'elle-même (D10).
+    @Test func deliveredWriteLeavesTheQueueWithTheRefreshThatBringsItBack() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+
+        let deliver = try #require(source.calls.firstIndex { if case .deliver = $0 { true } else { false } })
+        #expect(source.calls[(deliver + 1)...].contains(.changes(after: 0, limit: 500)))
+        #expect(repository.stored(first.storageKey)?.writes.isEmpty == true)
+        #expect(store.state.view?.favorites.map(\.entity) == [track])
+        #expect(store.state.view?.favorites.first?.isPending == false)
+    }
+
+    /// D17 : dix touchers sans session pour partir laissent une écriture.
+    /// D16 : une page du milieu ne retire pas les écritures remises — elle ne
+    /// les porte peut-être pas encore. Une relève qui échoue avant sa
+    /// dernière page les laisse sur l'affichage.
+    @Test func deliveredWriteStaysUntilTheLastPage() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+        for index in 0..<PersonalDataStore.pageSize {
+            source.recordListen(trackID: "piste-\(index)", at: Date(timeIntervalSince1970: Double(index)), by: first)
+        }
+        source.fail(.changes, with: URLError(.timedOut), after: 1)
+
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+
+        #expect(source.acknowledgements[first] == [0, 500])
+        let items = try #require(repository.stored(first.storageKey)?.writes.items)
+        #expect(items.map(\.isDelivered) == [true])
+        #expect(store.state.view?.isFavorite(track) == true)
+    }
+
+    @Test func tapsThatCouldNotLeaveReplaceEachOther() async throws {
+        let source = InMemoryPersonalDataSource(holder: second)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        for _ in 0..<10 {
+            store.toggleFavorite(track, as: first)
+            await settle(store)
+        }
+
+        #expect(repository.stored(first.storageKey)?.writes.items.map(\.write) == [.setFavorite(track, isFavorite: false)])
+        #expect(!source.calls.contains { if case .deliver = $0 { true } else { false } })
+    }
+
+    /// D17 : remplacée pendant que sa session s'obtenait, l'écriture ne part
+    /// pas ; celle qui la remplace passe ensuite.
+    @Test func writeReplacedWhileItsSessionIsObtainedDoesNotLeave() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let gate = Gate()
+        source.obtainingSession = { await gate.passFirst() }
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+
+        _ = store.setFavorite(track, true, as: first)
+        while !gate.isWaiting { await Task.yield() }
+        _ = store.setFavorite(track, false, as: first)
+        gate.open()
+        await settle(store)
+
+        let deliveries = source.calls.filter { if case .deliver = $0 { true } else { false } }
+        #expect(deliveries.count == 1)
+        #expect(store.state.view?.isFavorite(track) == false)
+    }
+
+    /// D17 : une écriture déjà essayée ne se remplace plus — le serveur a pu
+    /// l'appliquer ; la nouvelle la suit.
+    @Test func triedWriteIsFollowedNotReplaced() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.fail(.deliver, with: ServerError.unexpected(status: 500, code: nil))
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        store.rate(album, stars: 3, as: first)
+        await settle(store)
+        store.rate(album, stars: 5, as: first)
+
+        let items = try #require(repository.stored(first.storageKey)?.writes.items)
+        #expect(items.map(\.write) == [.setRating(album, stars: 3), .setRating(album, stars: 5)])
+        #expect(items.map(\.attempts) == [1, 0])
+        #expect(store.state.view?.rating(of: album) == 5)
+    }
+
+    /// D20 : un 404 abandonne l'écriture, et l'affichage revient à la
+    /// projection.
+    @Test func notFoundAbandonsTheWrite() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.knownIDs = []
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+
+        #expect(store.state.view?.isFavorite(track) == false)
+        #expect(repository.stored(first.storageKey)?.writes.isEmpty == true)
+        #expect(store.retryTask == nil)
+    }
+
+    /// D20 : un 409 `conflict` donne un nouvel identifiant d'opération,
+    /// compte un essai et attend.
+    @Test func operationConflictRenewsTheOperationID() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.fail(.deliver, with: ServerError.operationConflict)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        store.setFavorite(track, true, as: first)
+        let before = try #require(repository.stored(first.storageKey)?.writes.items.first)
+        await settle(store)
+
+        let after = try #require(repository.stored(first.storageKey)?.writes.items.first)
+        #expect(after.operationID != before.operationID)
+        #expect(after.attempts == 1)
+        #expect(store.retryTask != nil)
+    }
+
+    /// D20 : un refus de la session laisse l'écriture, sans essai compté ni
+    /// relance : on attend que la session change.
+    @Test func refusedSessionBlocksWithoutCountingNorRetrying() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.fail(.deliver, with: ServerError.unauthorized)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+
+        #expect(repository.stored(first.storageKey)?.writes.items.map(\.attempts) == [0])
+        #expect(store.retryTask == nil)
+    }
+
+    /// D19 : l'attente après un échec double, de 30 s à 30 min, et revient à
+    /// 30 s après une remise.
+    /// D20 : injoignable, 503, une redirection — suivie ou non — : rien ne dit
+    /// que le serveur a reçu l'écriture, qui reste, sans essai compté.
+    @Test func transientFailuresKeepTheWriteUncounted() async throws {
+        let failures: [any Error] = [
+            URLError(.timedOut),
+            ServerError.unavailable,
+            ServerError.redirected,
+            ServerError.unexpected(status: 302, code: nil),
+        ]
+        for failure in failures {
+            let source = InMemoryPersonalDataSource(holder: first)
+            source.fail(.deliver, with: failure)
+            let repository = InMemoryPersonalDataRepository()
+            let store = store(source, repository)
+            store.update(account: first)
+            await settle(store)
+
+            store.setFavorite(track, true, as: first)
+            await settle(store)
+
+            let items = try #require(repository.stored(first.storageKey)?.writes.items)
+            #expect(items.map(\.attempts) == [0], "\(failure)")
+            #expect(items.map(\.isDelivered) == [false], "\(failure)")
+        }
+    }
+
+    @Test func waitAfterAFailureDoubles() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+
+        source.fail(.deliver, with: URLError(.timedOut))
+        source.fail(.deliver, with: URLError(.timedOut))
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+        #expect(store.retryDelay == .seconds(60))
+        store.flushWrites()
+        await settle(store)
+        #expect(store.retryDelay == .seconds(120))
+
+        store.flushWrites()
+        await settle(store)
+        #expect(store.retryDelay == .seconds(30))
+        #expect(store.retryTask == nil)
+    }
+
+    /// D19 : la tournée reprend d'elle-même au bout de l'attente.
+    @Test func failedRoundResumesAfterTheWait() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.fail(.deliver, with: URLError(.timedOut))
+        var waited: [Duration] = []
+        let store = PersonalDataStore(
+            source: source,
+            repository: InMemoryPersonalDataRepository(),
+            retryPause: { waited.append($0) },
+        )
+        store.update(account: first)
+        await settle(store)
+
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+        await store.retryTask?.value
+        await settle(store)
+
+        #expect(waited == [.seconds(30)])
+        #expect(source.calls.filter { if case .deliver = $0 { true } else { false } }.count == 2)
+    }
+
+    /// D24 : une action d'un compte qui n'est plus ouvert ne passe pas au
+    /// suivant.
+    @Test func refusesAWriteFromAnAccountNoLongerOpen() {
+        let store = store(InMemoryPersonalDataSource(holder: first))
+        store.update(account: first)
+
+        #expect(!store.setFavorite(track, true, as: second))
+        #expect(!store.rate(album, stars: 2, as: second))
+        #expect(!store.toggleFavorite(track, as: second))
+    }
+
+    /// Ce que le serveur refuserait à chaque essai n'entre pas en file.
+    @Test func refusesWhatTheServerWouldAlwaysRefuse() {
+        let store = store(InMemoryPersonalDataSource(holder: first))
+        store.update(account: first)
+
+        #expect(!store.setFavorite(ServerEntity(.track, id: "../albums"), true, as: first))
+        #expect(!store.rate(album, stars: 6, as: first))
+        #expect(!store.setBookmark(trackID: trackID, at: .seconds(-1), as: first, epoch: 0))
+    }
+
+    /// D21 bis : sans exclusion des sauvegardes, la file refuse tout.
+    @Test func refusesWritesWhileTheStoreWouldBeBackedUp() {
+        let repository = InMemoryPersonalDataRepository()
+        repository.keepsWrites = false
+        let store = store(InMemoryPersonalDataSource(holder: first), repository)
+        store.update(account: first)
+
+        #expect(!store.setFavorite(track, true, as: first))
+        #expect(repository.stored(first.storageKey) == nil)
+    }
+
+    /// D18 : le signet d'une piste du compte quitté attend sa reconnexion, et
+    /// part alors sous lui.
+    @Test func bookmarkWaitsForItsAccountToComeBack() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+        let epoch = store.epoch(of: first)
+        store.update(account: second)
+        source.holder = second
+
+        #expect(store.setBookmark(trackID: trackID, at: .seconds(95), as: first, epoch: epoch))
+        await settle(store)
+        #expect(repository.stored(first.storageKey)?.writes.items.count == 1)
+        #expect(!source.calls.contains { if case .deliver = $0 { true } else { false } })
+
+        source.holder = first
+        store.update(account: first)
+        await settle(store)
+
+        #expect(store.bookmark(trackID: trackID, under: first)?.positionMs == 95_000)
+        #expect(repository.stored(first.storageKey)?.writes.isEmpty == true)
+    }
+
+    // MARK: - Effacement
+
+    @Test func erasureIsAbandonedWhileTheAccountIsOpenOrReopened() {
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(InMemoryPersonalDataSource(holder: first), repository)
+        store.update(account: first)
+        store.setFavorite(track, true, as: first)
+        let openings = store.openings(of: first)
+
+        #expect(store.eraseData(of: first, openings: openings) == .abandoned)
+        store.update(account: nil)
+        store.update(account: first)
+        store.update(account: nil)
+        #expect(store.eraseData(of: first, openings: openings) == .abandoned)
+        #expect(repository.stored(first.storageKey) != nil)
+    }
+
+    /// D8 bis : curseur, projection et écritures du compte, et de lui seul.
+    @Test func erasureRemovesThatAccountOnly() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: second)
+        source.holder = second
+        await settle(store)
+        store.update(account: first)
+        source.holder = first
+        await settle(store)
+        store.setFavorite(track, true, as: first)
+        let openings = store.openings(of: first)
+        store.update(account: nil)
+
+        #expect(store.eraseData(of: first, openings: openings) == .erased)
+        #expect(repository.stored(first.storageKey) == nil)
+        #expect(repository.stored(second.storageKey) != nil)
+    }
+
+    /// D6 : la réponse d'une relève partie avant l'effacement de son compte
+    /// se jette, même si la session est toujours la sienne côté serveur.
+    @Test func erasureDiscardsARefreshInFlight() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.setFavorite(track, true, by: first)
+        source.hold()
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await source.callsReceived(1)
+        let openings = store.openings(of: first)
+        store.update(account: nil)
+
+        #expect(store.eraseData(of: first, openings: openings) == .erased)
+        source.releaseHeld()
+        await settle(store)
+
+        #expect(repository.stored(first.storageKey) == nil)
+        #expect(source.acknowledgements[first] == nil)
+    }
+
+    /// D8 bis : une lecture commencée avant l'effacement ne recrée aucun
+    /// signet.
+    @Test func bookmarkFromBeforeTheErasureIsRefused() {
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(InMemoryPersonalDataSource(holder: first), repository)
+        store.update(account: first)
+        let epoch = store.epoch(of: first)
+        let openings = store.openings(of: first)
+        store.update(account: nil)
+        #expect(store.eraseData(of: first, openings: openings) == .erased)
+
+        #expect(!store.setBookmark(trackID: trackID, at: .seconds(60), as: first, epoch: epoch))
+        #expect(!store.removeBookmark(trackID: trackID, as: first, epoch: epoch))
+        #expect(repository.stored(first.storageKey) == nil)
+    }
+
+    /// D8 bis : un effacement que la base refuse le dit, et l'époque a
+    /// avancé quand même.
+    @Test func refusedErasureSaysSoAndStillAdvancesTheEpoch() {
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(InMemoryPersonalDataSource(holder: first), repository)
+        store.update(account: first)
+        let openings = store.openings(of: first)
+        store.update(account: nil)
+        repository.writeFailure = CocoaError(.fileWriteNoPermission)
+
+        #expect(store.eraseData(of: first, openings: openings) == .failed)
+        #expect(store.epoch(of: first) == 1)
+    }
+}
+
+/// Retient le premier passage jusqu'à [open] ; les suivants passent.
+@MainActor
+private final class Gate {
+
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var passes = 0
+
+    var isWaiting: Bool { continuation != nil }
+
+    func passFirst() async {
+        passes += 1
+        guard passes == 1 else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        continuation?.resume()
+        continuation = nil
+    }
 }
