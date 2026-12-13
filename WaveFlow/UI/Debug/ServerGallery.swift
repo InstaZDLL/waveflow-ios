@@ -36,7 +36,8 @@ import SwiftUI
 /// `artist-0`…`artist-69`, `guest-Zéphyr`), `account` (la page du compte), `end` (la grille suivie jusqu'à sa fin),
 /// `remote:<id>` (l'album lancé comme par son bouton « Lire » : une file du
 /// serveur, son ticket demandé au chargement), `nowplaying` (le lecteur plein
-/// écran ouvert sur cette file), `rate` (« Noter… » sur `album-4`).
+/// écran ouvert sur cette file), `rate` (« Noter… » sur `album-4`),
+/// `erasefail` (le vrai `ServerScreen`, voir `GalleryErasure`).
 ///
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server album:album-4 playing
 struct ServerGalleryPage: View {
@@ -60,16 +61,7 @@ struct ServerGalleryPage: View {
     }
 
     var body: some View {
-        ServerCatalogScreen(
-            path: $path,
-            view: $view,
-            account: ServerAccount(
-                server: GalleryCatalog.account.server.host() ?? "",
-                username: "nayeon",
-                signOut: {},
-                signOutErasingData: {},
-            ),
-        )
+        screen
         .floatingMiniPlayer(isEnabled: player.currentTrack != nil) { showsPlayer = true }
         .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
         .environment(catalog)
@@ -97,6 +89,26 @@ struct ServerGalleryPage: View {
 }
 
 extension ServerGalleryPage {
+
+    /// Le catalogue seul, sa déconnexion sans effet ; ou, avec `erasefail`,
+    /// le vrai `ServerScreen` : c'est lui qui dit l'échec d'un effacement.
+    @ViewBuilder private var screen: some View {
+        if GalleryErasure.isRequested {
+            ServerScreen(path: $path, catalogView: $view)
+                .environment(GalleryErasure.connection)
+        } else {
+            ServerCatalogScreen(
+                path: $path,
+                view: $view,
+                account: ServerAccount(
+                    server: GalleryCatalog.account.server.host() ?? "",
+                    username: "nayeon",
+                    signOut: {},
+                    signOutErasingData: {},
+                ),
+            )
+        }
+    }
 
     /// Les tickets de flux du lecteur de l'app quand la galerie est ouverte :
     /// le catalogue d'essai, servi au compte de la galerie.
@@ -222,7 +234,51 @@ private enum GalleryPersonalData {
         }
         let repository = InMemoryPersonalDataRepository()
         if arguments.contains("unreadable") { repository.readFailure = CocoaError(.fileReadCorruptFile) }
+        if GalleryErasure.isRequested { repository.eraseFailure = CocoaError(.fileWriteNoPermission) }
         return PersonalDataStore(source: source, repository: repository)
+    }
+}
+
+/// `erasefail` : « Se déconnecter et effacer ses données » sur le vrai
+/// `ServerScreen`, dont la base refuse chaque effacement — l'alerte, puis
+/// « Réessayer » qui échoue encore et la rouvre. La session est celle du
+/// compte de la galerie, tenue en mémoire, jamais dans le trousseau ; la
+/// révocation qui part après l'effacement échoue sur place, sans réseau.
+///
+///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server account erasefail
+@MainActor
+private enum GalleryErasure {
+
+    static var isRequested: Bool {
+        SonicGallery.isRequested && ProcessInfo.processInfo.arguments.contains("erasefail")
+    }
+
+    static let connection: ServerConnection = {
+        let session = ServerSession(
+            accessToken: "galerie",
+            refreshToken: "galerie",
+            expiresAt: .distantFuture,
+            deviceId: UUID(),
+            userId: UUID(),
+            username: GalleryCatalog.account.username,
+        )
+        let stored = StoredConnection(address: ServerAddress(GalleryCatalog.account.server.absoluteString)!, session: session)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let offline = URLSession(configuration: configuration)
+        return ServerConnection(
+            storage: InMemorySessionStorage(stored),
+            signOutMarker: InMemorySignOutMarker(),
+            makeClient: { AuthClient(server: $0, session: offline) },
+        )
+    }()
+
+    /// Toute requête échoue aussitôt, hors ligne : rien ne quitte l'appareil.
+    private nonisolated final class OfflineProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+        override func stopLoading() {}
     }
 }
 
