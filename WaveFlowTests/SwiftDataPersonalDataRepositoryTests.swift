@@ -133,7 +133,8 @@ struct SwiftDataPersonalDataRepositoryTests {
     }
 
     /// Rien d'ouvrable — ici, un fichier à la place du dossier — : une base en
-    /// mémoire, qui refuse les écritures, perdues sinon avec le processus.
+    /// mémoire, qui refuse les écritures, perdues sinon avec le processus, et
+    /// l'effacement d'un compte, qui laisserait intacte la base du disque.
     @Test func memoryFallbackRefusesWrites() throws {
         try withDirectory { directory in
             try Data().write(to: directory)
@@ -142,6 +143,7 @@ struct SwiftDataPersonalDataRepositoryTests {
 
             #expect(repository is InMemoryPersonalDataRepository)
             #expect(repository.canKeepWrites() == false)
+            #expect(throws: (any Error).self) { try repository.erase(listener) }
         }
     }
 

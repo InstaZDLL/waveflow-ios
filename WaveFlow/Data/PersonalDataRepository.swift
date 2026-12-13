@@ -99,8 +99,12 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
         saveCount += 1
     }
 
+    /// Quand elle est posée, chaque effacement la lève, sans rien changer :
+    /// la base de repli, qui ne peut pas effacer celle restée sur le disque.
+    var eraseFailure: (any Error)?
+
     func erase(_ key: String) throws {
-        if let writeFailure { throw writeFailure }
+        if let writeFailure = writeFailure ?? eraseFailure { throw writeFailure }
         records[key] = nil
     }
 
