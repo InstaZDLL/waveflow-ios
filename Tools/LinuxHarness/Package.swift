@@ -73,6 +73,8 @@ let package = Package(
                 "PlaybackStatusTests.swift",
                 "PlaybackEndTests.swift",
                 "RemotePlaybackTests.swift",
+                "SyncClientTests.swift",
+                "SwiftDataPersonalDataRepositoryTests.swift",
             ],
             swiftSettings: settings,
         ),

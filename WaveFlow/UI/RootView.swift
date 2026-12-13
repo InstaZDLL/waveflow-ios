@@ -50,6 +50,7 @@ struct RootView: View {
     @Environment(DailySuggestionStore.self) private var suggestions
     @Environment(ServerConnection.self) private var serverConnection
     @Environment(CatalogStore.self) private var catalog
+    @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.scenePhase) private var scenePhase
 
     /// Le thème choisi dans les réglages, posé sur toute la fenêtre.
@@ -209,7 +210,13 @@ struct RootView: View {
         // l'accueil : revenue sur un autre onglet, l'application montrerait
         // sinon la suggestion de la veille en rouvrant l'accueil.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { suggestions.refresh() }
+            guard phase == .active else { return }
+            suggestions.refresh()
+            // Au retour au premier plan, une relève (D10) et une tournée de la
+            // file : iOS ne suit pas le retour du réseau pendant que la file
+            // attend après un échec, c'est le premier plan qui la relance.
+            personalData.refresh()
+            personalData.flushWrites()
         }
         // Le tirage se refait quand la bibliothèque ou l'historique changent —
         // une écoute notée peut changer ce qui se suggère (S9). Ici et non dans
@@ -230,6 +237,9 @@ struct RootView: View {
         .onChange(of: catalogAccount, initial: true) { _, account in
             catalog.update(account: account)
             player.serverAccountChanged(to: account)
+            // Les données personnelles suivent le même compte : son ouverture
+            // relance une relève et la file de ses écritures (D10, D19).
+            personalData.update(account: account)
             if account == nil { serverPath = [] }
         }
         // Après `fullScreenCover` : le lecteur plein écran le reçoit aussi.

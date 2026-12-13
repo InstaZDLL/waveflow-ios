@@ -107,11 +107,18 @@ final class CatalogClient: CatalogSource {
     /// - Parameter account: quand il est donné, la requête ne part que sous
     ///   lui : une session d'un autre compte lève `CancellationError` sans
     ///   rien envoyer.
-    private func call<Payload: Decodable>(
+    /// - Parameter request: le corps et les en-têtes d'une écriture, et ce
+    ///   qui doit passer juste avant chaque envoi (`SyncClient.swift`).
+    ///
+    /// Interne plutôt que privée : la synchronisation (`SyncClient.swift`)
+    /// passe par elle, pour suivre les mêmes règles de session sans les
+    /// recopier.
+    func call<Payload: Decodable>(
         _ method: String,
         _ path: String,
         query: [URLQueryItem] = [],
         heldBy account: CatalogAccount? = nil,
+        request: OutgoingRequest = OutgoingRequest(),
     ) async throws -> (payload: Payload, address: ServerAddress) {
         do {
             let answer: (payload: Payload, address: ServerAddress) = try await read(
@@ -119,6 +126,7 @@ final class CatalogClient: CatalogSource {
                 path,
                 query: query,
                 heldBy: account,
+                request: request,
             )
             // Une tâche annulée lève `CancellationError`, même si la réponse
             // est arrivée : l'écran qui l'attendait est parti, et le contrat
@@ -144,8 +152,9 @@ final class CatalogClient: CatalogSource {
         _ path: String,
         query: [URLQueryItem],
         heldBy account: CatalogAccount?,
+        request: OutgoingRequest,
     ) async throws -> (payload: Payload, address: ServerAddress) {
-        let first = try await connection.validConnection()
+        let first = try await obtainConnection(for: request)
         // `validConnection()` a pu attendre un rafraîchissement : la session
         // qu'il rend est relue ici, juste avant l'envoi. Garde défensive,
         // qu'aucun test ne peut atteindre : la génération de
@@ -155,7 +164,7 @@ final class CatalogClient: CatalogSource {
         if let account, !Self.holds(first, account) { throw CancellationError() }
         let payload: Payload
         do {
-            payload = try await sendRenewing(method, path, query: query, from: first)
+            payload = try await sendRenewing(method, path, query: query, request: request, from: first)
         } catch is SessionRefused {
             // La connexion a bien changé — `ServerConnection` vient de
             // l'oublier —, mais c'est cette session-là que le serveur refuse :
@@ -184,10 +193,11 @@ final class CatalogClient: CatalogSource {
         _ method: String,
         _ path: String,
         query: [URLQueryItem],
+        request: OutgoingRequest,
         from first: StoredConnection,
     ) async throws -> Payload {
         do {
-            return try await send(method, path, query: query, with: first)
+            return try await send(method, path, query: query, request: request, with: first)
         } catch ServerError.unauthorized {
             // Un refus tardif, arrivé sous un autre compte ou après une
             // déconnexion, ne porte que sur la session d'avant : renouveler
@@ -198,7 +208,7 @@ final class CatalogClient: CatalogSource {
             connection.expireAccessToken(first.session.accessToken)
             let renewed: StoredConnection
             do {
-                renewed = try await connection.validConnection()
+                renewed = try await obtainConnection(for: request)
             } catch ServerError.unauthorized {
                 // Après la garde ci-dessus, ce refus ne peut porter que sur la
                 // session de `first` : celui d'un rafraîchissement lancé pour
@@ -212,7 +222,24 @@ final class CatalogClient: CatalogSource {
             // le fait échouer —, mais l'envoi n'a pas à en dépendre : garde
             // défensive, qu'aucun test ne peut atteindre.
             guard Self.sameHolder(renewed, first) else { throw CancellationError() }
-            return try await send(method, path, query: query, with: renewed)
+            return try await send(method, path, query: query, request: request, with: renewed)
+        }
+    }
+
+    /// La connexion valide, le jeton renouvelé s'il le faut.
+    ///
+    /// Pour une requête qui le demande (`separatesSessionFailures`, une
+    /// écriture), un échec du renouvellement autre qu'un refus
+    /// (`unauthorized`) ou qu'une connexion qui a changé (`CancellationError`)
+    /// devient [SessionUnavailable] : la requête n'est pas partie, et le 404
+    /// ou le 500 de `auth/refresh` n'est pas une réponse de la route visée.
+    /// Les autres reçoivent l'échec tel quel.
+    private func obtainConnection(for request: OutgoingRequest) async throws -> StoredConnection {
+        do {
+            return try await connection.validConnection()
+        } catch let error where request.separatesSessionFailures
+            && !(error is CancellationError) && error as? ServerError != .unauthorized {
+            throw SessionUnavailable(underlying: error)
         }
     }
 
@@ -231,6 +258,13 @@ final class CatalogClient: CatalogSource {
         lhs.address == rhs.address && lhs.session.userId == rhs.session.userId
     }
 
+    /// La session de la connexion si elle est celle de `account`, `nil`
+    /// sinon — autre serveur, autre compte, ou plus de connexion du tout.
+    func session(heldBy account: CatalogAccount) -> ServerSession? {
+        guard let current = connection.connection, Self.holds(current, account) else { return nil }
+        return current.session
+    }
+
     /// La connexion est-elle celle de `account` ? Les mêmes champs que ceux
     /// dont `RootView` tire le compte du catalogue.
     private static func holds(_ connection: StoredConnection, _ account: CatalogAccount) -> Bool {
@@ -241,6 +275,7 @@ final class CatalogClient: CatalogSource {
         _ method: String,
         _ path: String,
         query: [URLQueryItem],
+        request outgoing: OutgoingRequest,
         with connection: StoredConnection,
     ) async throws -> Payload {
         // `api(_:)` pose `/api/v2` une fois : l'adresse enregistrée est
@@ -259,10 +294,26 @@ final class CatalogClient: CatalogSource {
         request.httpMethod = method
         request.setValue("Bearer \(connection.session.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (field, value) in outgoing.headers {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        if let body = outgoing.body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        // Juste avant l'envoi, la session obtenue : rien ne part si l'appelant
+        // a changé d'avis — une écriture retirée de sa file entre-temps.
+        guard outgoing.beforeSending() else { throw OutgoingRequest.Withdrawn() }
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            // Une écriture ne suit jamais une redirection : un 307 renverrait
+            // son corps et son identifiant d'opération à l'adresse désignée,
+            // un autre hôte peut-être. Le 3xx revient tel quel.
+            (data, response) = try await session.data(
+                for: request,
+                delegate: method == "GET" ? nil : RedirectRefusal.shared,
+            )
         } catch let error as URLError where error.code == .cancelled {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
             // réseau, et ne doit pas s'afficher comme telle.
@@ -270,9 +321,35 @@ final class CatalogClient: CatalogSource {
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+        // Une écriture redirigée — par un relais vers sa page de connexion —
+        // n'est pas remise : le 3xx refusé plus haut, ou, si une redirection
+        // a malgré tout été suivie, une réponse venue d'une autre adresse.
+        // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
+        // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
+        // une session que personne n'a refusée.
+        if method != "GET", (300..<400).contains(status) || !Self.answeredFrom(request, response) {
+            throw ServerError.redirected
+        }
+
         if let error = ServerError.from(status: status, body: data) { throw error }
 
+        if Payload.self == NoContent.self, let none = NoContent() as? Payload {
+            // Le serveur rend 204 à chaque écriture et à l'accusé, rejeu
+            // compris. Un autre 2xx — la page qu'un relais sert à l'adresse
+            // même de l'écriture, sans la transmettre — n'est pas une remise.
+            guard status == 204 else { throw ServerError.unexpected(status: status, code: nil) }
+            return none
+        }
         return try JSONDecoder().decode(Payload.self, from: data)
+    }
+
+    /// La réponse vient-elle de l'adresse demandée ? À l'écriture près
+    /// (`isSameEndpoint`) : le système peut réécrire une adresse sans l'avoir
+    /// quittée. Une réponse sans adresse n'est pas reconnue.
+    private static func answeredFrom(_ request: URLRequest, _ response: URLResponse) -> Bool {
+        guard let asked = request.url, let answered = response.url else { return false }
+        return answered.isSameEndpoint(as: asked)
     }
 
     /// Un identifiant d'album, d'artiste ou de morceau, sûr à poser dans le
@@ -288,5 +365,25 @@ final class CatalogClient: CatalogSource {
 
     private static func page(_ offset: Int, _ limit: Int) -> [URLQueryItem] {
         [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "limit", value: String(limit))]
+    }
+}
+
+/// Refuse de suivre une redirection : la tâche rend le 3xx lui-même.
+///
+/// La variante à gestionnaire de fin plutôt que la variante `async` : sous
+/// les réglages du projet, le pont Objective-C de cette dernière fait planter
+/// le compilateur (Xcode 27, mesuré).
+private nonisolated final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
+
+    static let shared = RedirectRefusal()
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void,
+    ) {
+        completionHandler(nil)
     }
 }

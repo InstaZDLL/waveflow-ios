@@ -1,0 +1,341 @@
+import Foundation
+import Testing
+@testable import WaveFlow
+
+/// La synchronisation des données personnelles par le client du catalogue,
+/// contre un serveur simulé : les routes, les corps, l'identifiant
+/// d'opération, et les règles de session qu'elle partage avec le catalogue.
+///
+/// - Note: exclue du harnais Linux — elle passe par l'interception
+///   d'`URLProtocol` et par `ServerConnection` (CryptoKit).
+@Suite(.timeLimit(.minutes(1)))
+struct SyncClientTests {
+
+    private let address = ServerAddress("https://music.example.com")!
+    private let trackID = "11111111-2222-4333-8444-555555555555"
+    private let operationID = UUID(uuidString: "0A1B2C3D-4E5F-4A6B-8C7D-8E9FA0B1C2D3")!
+
+    private var account: CatalogAccount { CatalogAccount(server: address.origin, username: "listener") }
+
+    // MARK: - Lectures
+
+    @Test func readsTheSnapshot() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("""
+            {"cursor": 42, "favorites": [{"entity_type": "track", "entity_id": "\(trackID)", "starred_at": 1700000000000}],
+             "ratings": [], "history": [], "bookmarks": []}
+            """.utf8))
+
+        let snapshot = try await make(stub).snapshot(for: account)
+
+        #expect(snapshot.cursor == 42)
+        #expect(snapshot.favorites.map(\.entityID) == [trackID])
+        let request = try #require(stub.served.first)
+        #expect(request.method == "GET")
+        #expect(request.url?.path() == "/api/v2/sync/snapshot")
+        #expect(request.headers["Authorization"] == "Bearer wfa_stocke")
+    }
+
+    @Test func asksForChangesAfterTheCursor() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("""
+            {"changes": [], "next_cursor": 7, "has_more": false}
+            """.utf8))
+
+        let page = try await make(stub).changes(after: 7, limit: 500, for: account)
+
+        #expect(page.nextCursor == 7)
+        #expect(page.hasMore == false)
+        let request = try #require(stub.served.first)
+        #expect(request.url?.path() == "/api/v2/sync/changes")
+        #expect(request.url?.query() == "after=7&limit=500")
+    }
+
+    /// Les deux 409 ne se confondent pas : l'un veut un instantané, l'autre
+    /// un nouvel identifiant d'opération.
+    @Test func expiredCursorIsNotAConflict() async throws {
+        let stub = StubServer()
+        stub.respond(status: 409, body: Data(#"{"code": "cursor_expired"}"#.utf8))
+
+        await #expect(throws: ServerError.cursorExpired) {
+            try await make(stub).changes(after: 1, limit: 500, for: account)
+        }
+    }
+
+    // MARK: - Accusé de réception
+
+    /// L'appareil est celui de la session qui envoie : le serveur refuse
+    /// (422) un appareil qui n'est pas au compte.
+    @Test func acknowledgesWithTheSessionsDevice() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+
+        try await make(stub).acknowledge(cursor: 42, for: account)
+
+        let request = try #require(stub.served.first)
+        #expect(request.method == "PUT")
+        #expect(request.url?.path() == "/api/v2/sync/ack")
+        let body = try #require(request.body)
+        let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect((json["device_id"] as? String)?.lowercased() == "6ba7b811-9dad-11d1-80b4-00c04fd430c8")
+        #expect(json["cursor"] as? Int == 42)
+    }
+
+    /// Un 401 renouvelle et rejoue l'accusé, mais redemande d'abord : un
+    /// compte effacé pendant le renouvellement ne le voit pas repartir.
+    @Test func acknowledgementReplayAsksAgainBeforeSending() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case (_, "Bearer wfa_abc"): (204, Data())
+            default: (401, Data())
+            }
+        }
+        let asked = Counter()
+
+        try await make(stub).acknowledge(cursor: 42, for: account) {
+            asked.value += 1
+            return asked.value == 1
+        }
+
+        #expect(asked.value == 2)
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/sync/ack", "/api/v2/auth/refresh"])
+    }
+
+    // MARK: - Écritures
+
+    /// L'identifiant d'opération part dans son en-tête ; l'appareil, jamais
+    /// (D22) : révoqué, il ferait répondre 422 à toutes les écritures.
+    @Test func writeCarriesItsOperationAndNoDevice() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+        let delivery = try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+
+        #expect(delivery == .delivered)
+        let request = try #require(stub.served.first)
+        #expect(request.method == "PUT")
+        #expect(request.url?.path() == "/api/v2/favorites/track/\(trackID)")
+        #expect(request.headers["X-WaveFlow-Operation-Id"] == "0a1b2c3d-4e5f-4a6b-8c7d-8e9fa0b1c2d3")
+        #expect(request.headers["X-WaveFlow-Device-Id"] == nil)
+        #expect(request.headers["Authorization"] == "Bearer wfa_stocke")
+    }
+
+    @Test func ratingSendsItsStars() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let write = try #require(PersonalWrite.rating(ServerEntity(.album, id: trackID), stars: 3))
+
+        _ = try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+
+        let request = try #require(stub.served.first)
+        #expect(request.method == "PUT")
+        #expect(request.url?.path() == "/api/v2/ratings/album/\(trackID)")
+        #expect(request.headers["Content-Type"] == "application/json")
+        let body = try #require(request.body)
+        #expect(try JSONSerialization.jsonObject(with: body) as? [String: Int] == ["rating": 3])
+    }
+
+    @Test func removingABookmarkSendsNoBody() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let write = try #require(PersonalWrite.removeBookmark(trackID: trackID))
+
+        _ = try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+
+        let request = try #require(stub.served.first)
+        #expect(request.method == "DELETE")
+        #expect(request.url?.path() == "/api/v2/bookmarks/\(trackID)")
+        #expect(request.body == nil || request.body?.isEmpty == true)
+    }
+
+    /// Retirée de sa file pendant que la session s'obtenait : rien ne part.
+    @Test func withdrawnWriteSendsNothing() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+        let delivery = try await make(stub).deliver(write, operationID: operationID, for: account) { false }
+
+        #expect(delivery == .withdrawn)
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Un 401 renouvelle et rejoue une fois, avec le même identifiant
+    /// d'opération — et redemande avant le rejeu si l'écriture tient
+    /// toujours.
+    @Test func renewalReplaysTheSameOperationAndAsksAgain() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case (_, "Bearer wfa_abc"): (204, Data())
+            default: (401, Data())
+            }
+        }
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), false))
+        let asked = Counter()
+
+        let delivery = try await make(stub).deliver(write, operationID: operationID, for: account) {
+            asked.value += 1
+            return true
+        }
+
+        #expect(delivery == .delivered)
+        #expect(asked.value == 2)
+        let writes = stub.served.filter { $0.url?.path() == "/api/v2/favorites/track/\(trackID)" }
+        #expect(writes.map(\.method) == ["DELETE", "DELETE"])
+        #expect(Set(writes.map { $0.headers["X-WaveFlow-Operation-Id"] }) == ["0a1b2c3d-4e5f-4a6b-8c7d-8e9fa0b1c2d3"])
+    }
+
+    /// Sous un autre compte, l'écriture ne part pas : elle n'est pas la sienne.
+    @Test func writeOfAnotherAccountSendsNothing() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+        let other = CatalogAccount(server: address.origin, username: "autre")
+
+        await #expect(throws: CancellationError.self) {
+            try await make(stub).deliver(write, operationID: operationID, for: other) { true }
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    @Test func reusedOperationIsAConflict() async throws {
+        let stub = StubServer()
+        stub.respond(status: 409, body: Data(#"{"code": "conflict"}"#.utf8))
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+        await #expect(throws: ServerError.operationConflict) {
+            try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+        }
+    }
+
+    /// Un relais qui renvoie ailleurs — vers sa page de connexion, ou un autre
+    /// hôte — : l'écriture ne suit pas, son corps et son identifiant
+    /// d'opération ne partent pas à l'adresse désignée, et elle n'est pas
+    /// remise.
+    @Test func redirectedWriteIsNotFollowedNorDelivered() async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/favorites/track/\(trackID)", to: URL(string: "https://ailleurs.example.com/collecte")!)
+        stub.respond(status: 200)
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+        await #expect(throws: ServerError.redirected) {
+            try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Un 2xx qui n'est pas le 204 du serveur — la page de connexion qu'un
+    /// relais sert à l'adresse même de l'écriture, sans la transmettre —
+    /// n'est pas une remise.
+    @Test func writeAnsweredWithoutNoContentIsNotDelivered() async throws {
+        let answers: [(Int, Data)] = [
+            (200, Data("<html>Connexion</html>".utf8)),
+            (200, Data()),
+            (202, Data()),
+        ]
+        for (status, body) in answers {
+            let stub = StubServer()
+            stub.respond(status: status, body: body)
+            let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+            await #expect(throws: ServerError.unexpected(status: status, code: nil), "\(status)") {
+                try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+            }
+        }
+    }
+
+    /// D17, D20 : un renouvellement qui échoue sans être refusé — absent,
+    /// en panne, ou une page qui n'est pas du JSON — ne laisse partir aucune
+    /// écriture, et son échec n'est pas lu comme une réponse de la route :
+    /// le 404 de `auth/refresh` ferait sinon abandonner l'écriture.
+    @Test func writeWhoseSessionCannotBeObtainedIsNotSent() async throws {
+        let answers: [(Int, Data)] = [
+            (404, Data()),
+            (500, Data()),
+            (200, Data("<html>Connexion</html>".utf8)),
+        ]
+        for (status, body) in answers {
+            let stub = StubServer()
+            stub.respond(status: status, body: body)
+            let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+            let asked = Counter()
+
+            await #expect(throws: SessionUnavailable.self, "\(status)") {
+                try await make(stub, expiresAt: .distantPast).deliver(write, operationID: operationID, for: account) {
+                    asked.value += 1
+                    return true
+                }
+            }
+            #expect(asked.value == 0, "\(status)")
+            #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"], "\(status)")
+        }
+    }
+
+    /// Le même renouvellement, après un 401 : l'écriture est partie une fois,
+    /// mais le rejeu n'a pas eu lieu, et le 404 de `auth/refresh` n'est pas
+    /// celui de la route.
+    @Test func writeWhoseRenewalFailsAfterARefusalIsNotAbsent() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/auth/refresh" ? (404, Data()) : (401, Data())
+        }
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+        await #expect(throws: SessionUnavailable.self) {
+            try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+        }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/favorites/track/\(trackID)", "/api/v2/auth/refresh"])
+    }
+
+    // MARK: - Outils
+
+    /// Compté depuis la fermeture de `beforeSending`, appelée sur le main
+    /// actor.
+    private final class Counter {
+        var value = 0
+    }
+
+    private nonisolated static let tokens = Data("""
+        {
+          "access_token": "wfa_abc",
+          "refresh_token": "wfr_def",
+          "token_type": "Bearer",
+          "expires_in": 900,
+          "user": {
+            "id": "6BA7B810-9DAD-11D1-80B4-00C04FD430C8",
+            "username": "listener",
+            "role": "user"
+          },
+          "device_id": "6BA7B811-9DAD-11D1-80B4-00C04FD430C8"
+        }
+        """.utf8)
+
+    private func make(_ stub: StubServer, expiresAt: Date = Date(timeIntervalSince1970: 10_000)) -> CatalogClient {
+        let session = stub.session
+        let now = Date(timeIntervalSince1970: 0)
+        let stored = StoredConnection(
+            address: address,
+            session: ServerSession(
+                accessToken: "wfa_stocke",
+                refreshToken: "wfr_stocke",
+                expiresAt: expiresAt,
+                deviceId: UUID(uuidString: "6BA7B811-9DAD-11D1-80B4-00C04FD430C8")!,
+                userId: UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8")!,
+                username: "listener",
+            ),
+        )
+        let connection = ServerConnection(
+            storage: InMemorySessionStorage(stored),
+            signOutMarker: InMemorySignOutMarker(),
+            now: { now },
+            makeClient: { AuthClient(server: $0, session: session, now: { now }) },
+        )
+        connection.restore()
+        return CatalogClient(connection: connection, session: session)
+    }
+}

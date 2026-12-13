@@ -37,6 +37,45 @@ struct ServerConnectionTests {
         #expect(connection.isConnected == false)
     }
 
+    /// L'application relit la session dès son lancement, et chaque écran du
+    /// serveur la relit encore : une session déjà là n'est pas relue, ni
+    /// remplacée par ce que le trousseau rendrait entre-temps.
+    @Test func restoringAgainKeepsTheConnectionInHand() throws {
+        let storage = InMemorySessionStorage(stored())
+        let connection = make(storage: storage)
+        connection.restore()
+        try storage.save(StoredConnection(
+            address: address,
+            session: ServerSession(
+                accessToken: "wfa_autre",
+                refreshToken: "wfr_autre",
+                expiresAt: expiry,
+                deviceId: UUID(),
+                userId: UUID(),
+                username: "autre",
+            ),
+        ))
+
+        connection.restore()
+
+        #expect(connection.connection?.session.username == "listener")
+    }
+
+    /// Illisible au lancement — le trousseau d'un appareil pas encore
+    /// déverrouillé, par exemple —, la session est relue par l'écran qui
+    /// suit, comme avant que le lancement ne la lise.
+    @Test func laterRestoreReadsAStorageUnreadableAtLaunch() {
+        let storage = RecoveringStorage(stored())
+        let connection = make(storage: storage)
+        connection.restore()
+        #expect(connection.isConnected == false)
+
+        storage.recover()
+        connection.restore()
+
+        #expect(connection.connection?.session.username == "listener")
+    }
+
     // MARK: - Ouverture
 
     @Test func opensTheAuthorizationPageWithAFreshSecretEachTime() {
@@ -768,4 +807,30 @@ struct ServerConnectionTests {
         URLComponents(url: authorization, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "state" }?.value
     }
+}
+
+/// Un trousseau illisible jusqu'à [recover], puis normal.
+private nonisolated final class RecoveringStorage: SessionStorage, @unchecked Sendable {
+
+    private let lock = NSLock()
+    private let stored: StoredConnection
+    private var isReadable = false
+
+    init(_ stored: StoredConnection) {
+        self.stored = stored
+    }
+
+    func recover() {
+        lock.withLock { isReadable = true }
+    }
+
+    func load() throws -> StoredConnection? {
+        try lock.withLock {
+            guard isReadable else { throw KeychainError(status: -25308) }
+            return stored
+        }
+    }
+
+    func save(_ connection: StoredConnection) throws {}
+    func clear() throws {}
 }

@@ -39,6 +39,12 @@ nonisolated enum ServerError: Error, Equatable {
     /// 503 — réessayer avec un délai exponentiel borné.
     case unavailable
 
+    /// Une écriture dont la réponse vient d'une autre adresse que celle
+    /// demandée : un relais l'a redirigée — vers sa page de connexion, par
+    /// exemple — et `URLSession` a suivi. Rien ne dit que le serveur l'a
+    /// reçue ; jamais produit par [from(status:body:)].
+    case redirected
+
     /// Tout le reste, y compris un 409 portant un code inconnu : le contrat
     /// dit d'ignorer ce qu'on ne sait pas lire, pas de le deviner.
     case unexpected(status: Int, code: String?)
@@ -97,4 +103,18 @@ nonisolated enum ServerError: Error, Equatable {
         let code: String?
         let message: String?
     }
+}
+
+/// La session n'a pas pu être obtenue pour une autre raison qu'un refus : le
+/// renouvellement a rencontré une panne de réseau, un 404, un 500, une page
+/// qui n'est pas du JSON…
+///
+/// La requête n'est donc **pas partie**, et son appelant n'a pas à lire
+/// l'échec comme une réponse de la route qu'il visait : le 404 d'un
+/// `auth/refresh` ferait sinon abandonner une écriture que le serveur n'a
+/// jamais vue (D17, D20). Un refus du renouvellement reste
+/// `ServerError.unauthorized`, une connexion qui a changé `CancellationError`.
+/// `underlying` garde l'échec tel quel, pour qui veut le dire à l'écran.
+nonisolated struct SessionUnavailable: Error {
+    let underlying: any Error
 }
