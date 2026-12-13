@@ -1,0 +1,165 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import WaveFlow
+
+/// Le dépôt SwiftData des données personnelles : ce que `PersonalDataStore`
+/// attend de lui (un enregistrement par compte, relu tel qu'écrit), et ce qui
+/// n'a de sens que sur disque — l'exclusion des sauvegardes et la base
+/// illisible qui se recrée.
+///
+/// - Note: exclue du harnais Linux, SwiftData n'y existant pas.
+struct SwiftDataPersonalDataRepositoryTests {
+
+    private let listener = "https://music.example.com#listener"
+    private let other = "https://music.example.com#autre"
+    private let trackID = "11111111-2222-4333-8444-555555555555"
+
+    /// Un dossier neuf par test, effacé à la fin : jamais le vrai
+    /// `Application Support` de l'hôte.
+    private func withDirectory(_ body: (URL) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "PersonalDataTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try body(directory)
+    }
+
+    private func sample(cursor: Int64) throws -> PersonalAccountData {
+        var writes = WriteQueue()
+        _ = writes.enqueue(try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true)))
+        return PersonalAccountData(
+            cursor: cursor,
+            projection: PersonalProjection(snapshot: SyncSnapshot(
+                cursor: cursor,
+                ratings: [.init(entityType: "album", entityID: trackID, rating: 4)],
+            )),
+            writes: writes,
+        )
+    }
+
+    private func repository() throws -> SwiftDataPersonalDataRepository {
+        try SwiftDataPersonalDataRepository(
+            container: PersonalDatabase.makeInMemoryContainer(),
+            backupExclusion: BackupExclusion(directory: FileManager.default.temporaryDirectory),
+        )
+    }
+
+    // MARK: - Contrat
+
+    @Test func unknownAccountIsEmpty() throws {
+        #expect(try repository().load(listener) == .empty)
+    }
+
+    /// Curseur, projection et file ensemble : relus comme écrits.
+    @Test func readsBackWhatItSaved() throws {
+        let repository = try repository()
+        let data = try sample(cursor: 42)
+
+        try repository.save(data, for: listener)
+
+        #expect(try repository.load(listener) == data)
+    }
+
+    /// Une seconde sauvegarde remplace la première, sans second
+    /// enregistrement.
+    @Test func replacesTheAccountsRecord() throws {
+        let container = try PersonalDatabase.makeInMemoryContainer()
+        let repository = SwiftDataPersonalDataRepository(
+            container: container,
+            backupExclusion: BackupExclusion(directory: FileManager.default.temporaryDirectory),
+        )
+
+        try repository.save(try sample(cursor: 1), for: listener)
+        try repository.save(try sample(cursor: 2), for: listener)
+
+        #expect(try repository.load(listener).cursor == 2)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<PersonalAccountRecord>()) == 1)
+    }
+
+    @Test func erasesThatAccountOnly() throws {
+        let repository = try repository()
+        try repository.save(try sample(cursor: 1), for: listener)
+        try repository.save(try sample(cursor: 2), for: other)
+
+        try repository.erase(listener)
+
+        #expect(try repository.load(listener) == .empty)
+        #expect(try repository.load(other).cursor == 2)
+    }
+
+    /// Un enregistrement qui ne se décode plus lève : le store le dit
+    /// illisible (et reprend un instantané), il ne le prend pas pour un
+    /// compte vide dont la file d'écritures serait perdue sans le dire.
+    @Test func unreadableRecordThrows() throws {
+        let container = try PersonalDatabase.makeInMemoryContainer()
+        let context = ModelContext(container)
+        context.insert(PersonalAccountRecord(key: listener, payload: Data("pas du JSON".utf8)))
+        try context.save()
+        let repository = SwiftDataPersonalDataRepository(
+            container: container,
+            backupExclusion: BackupExclusion(directory: FileManager.default.temporaryDirectory),
+        )
+
+        #expect(throws: (any Error).self) { try repository.load(listener) }
+    }
+
+    // MARK: - Sur disque
+
+    @Test func survivesReopening() throws {
+        try withDirectory { directory in
+            let data = try sample(cursor: 7)
+            try PersonalDatabase.open(in: directory).save(data, for: listener)
+
+            let reread = try PersonalDatabase.open(in: directory).load(listener)
+            #expect(reread == data)
+        }
+    }
+
+    /// L'exclusion des sauvegardes est réellement posée sur le dossier, relue
+    /// sur l'URL — pas seulement demandée. Une vraie restauration, elle, ne
+    /// se teste pas.
+    @Test func directoryIsExcludedFromBackup() throws {
+        try withDirectory { directory in
+            let repository = PersonalDatabase.open(in: directory)
+
+            #expect(repository is SwiftDataPersonalDataRepository)
+            #expect(repository.canKeepWrites())
+            // Une URL neuve : `URL` garde en cache les valeurs qu'elle a lues
+            // ou posées, et relirait sinon sa propre demande.
+            let fresh = URL(filePath: directory.path(percentEncoded: false), directoryHint: .isDirectory)
+            let values = try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey])
+            #expect(values.isExcludedFromBackup == true)
+        }
+    }
+
+    /// Sans exclusion possible — ici, un dossier qui n'existe pas —, la file
+    /// refuse les écritures.
+    @Test func refusesWritesWhenTheExclusionCannotBeSet() throws {
+        let missing = FileManager.default.temporaryDirectory
+            .appending(path: "Absent-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let repository = SwiftDataPersonalDataRepository(
+            container: try PersonalDatabase.makeInMemoryContainer(),
+            backupExclusion: BackupExclusion(directory: missing),
+        )
+
+        #expect(repository.canKeepWrites() == false)
+    }
+
+    /// Une base qui ne s'ouvre plus s'efface et se recrée : une copie du
+    /// serveur, que la relève suivante reconstruit.
+    @Test func unreadableStoreIsRecreated() throws {
+        try withDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data("pas une base".utf8).write(to: directory.appending(path: "PersonalData.store"))
+
+            let repository = PersonalDatabase.open(in: directory)
+
+            #expect(repository is SwiftDataPersonalDataRepository)
+            let recreated = try repository.load(listener)
+            #expect(recreated == .empty)
+            try repository.save(try sample(cursor: 3), for: listener)
+            let reread = try PersonalDatabase.open(in: directory).load(listener)
+            #expect(reread.cursor == 3)
+        }
+    }
+}

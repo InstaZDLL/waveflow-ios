@@ -27,6 +27,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     private var requests: [ServedRequest] = []
     private var waiters: [(id: UUID, path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
+    private var redirects: [String: URL] = [:]
     private var heldDeliveries: [@Sendable () -> Void] = []
     private var stops = 0
     private var stopWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Never>)] = []
@@ -59,6 +60,19 @@ nonisolated final class StubServer: @unchecked Sendable {
     /// Rend `status` et `body` à chaque requête.
     func respond(status: Int, body: Data = Data()) {
         respond { _ in (status, body) }
+    }
+
+    /// Redirige (307) les requêtes de `path` vers `target`, comme un relais
+    /// qui renvoie vers sa page de connexion. `URLSession` suit : la requête
+    /// redirigée revient ici, servie par la réponse installée. La requête
+    /// d'origine n'est pas enregistrée — elle n'a pas atteint le serveur.
+    func redirect(path: String, to target: URL) {
+        lock.withLock { redirects[path] = target }
+    }
+
+    /// La destination de `request`, si son chemin est redirigé.
+    fileprivate func redirectTarget(for request: URLRequest) -> URL? {
+        lock.withLock { request.url.flatMap { redirects[$0.path] } }
     }
 
     /// Retient la réponse aux requêtes de `path` jusqu'à [releaseHeld].
@@ -292,6 +306,19 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
 
     override func startLoading() {
         let stub = self.stub
+
+        if let stub, let target = stub.redirectTarget(for: request), let url = request.url {
+            var redirected = request
+            redirected.url = target
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 307,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Location": target.absoluteString],
+            )!
+            client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+            return
+        }
 
         do {
             let url = request.url!
