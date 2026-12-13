@@ -328,7 +328,7 @@ final class CatalogClient: CatalogSource {
         // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
         // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
         // une session que personne n'a refusée.
-        if method != "GET", (300..<400).contains(status) || response.url != request.url {
+        if method != "GET", (300..<400).contains(status) || !Self.answeredFrom(request, response) {
             throw ServerError.redirected
         }
 
@@ -336,6 +336,14 @@ final class CatalogClient: CatalogSource {
 
         if Payload.self == NoContent.self, let none = NoContent() as? Payload { return none }
         return try JSONDecoder().decode(Payload.self, from: data)
+    }
+
+    /// La réponse vient-elle de l'adresse demandée ? À l'écriture près
+    /// (`isSameEndpoint`) : le système peut réécrire une adresse sans l'avoir
+    /// quittée. Une réponse sans adresse n'est pas reconnue.
+    private static func answeredFrom(_ request: URLRequest, _ response: URLResponse) -> Bool {
+        guard let asked = request.url, let answered = response.url else { return false }
+        return answered.isSameEndpoint(as: asked)
     }
 
     /// Un identifiant d'album, d'artiste ou de morceau, sûr à poser dans le

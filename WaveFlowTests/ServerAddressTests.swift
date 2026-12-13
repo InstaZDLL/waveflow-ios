@@ -87,4 +87,24 @@ struct ServerAddressTests {
     func refusesWhatIsNotAnHTTPOrigin(_ typed: String) {
         #expect(ServerAddress(typed) == nil, "« \(typed) » aurait dû être refusé")
     }
+
+    /// Une réponse dont le système n'a fait que réécrire l'adresse n'est pas
+    /// une redirection : sinon chaque écriture vers une origine saisie avec
+    /// `:443` resterait en file pour toujours.
+    @Test func sameEndpointIgnoresHowTheAddressIsWritten() throws {
+        let typed = try #require(ServerAddress("https://Music.Example.com:443"))
+        let asked = typed.api("favorites/track/abc")
+        #expect(asked.isSameEndpoint(as: URL(string: "https://music.example.com/api/v2/favorites/track/abc")!))
+        #expect(asked.isSameEndpoint(as: URL(string: "HTTPS://MUSIC.example.com:443/api/v2/favorites/track/abc")!))
+        #expect(URL(string: "http://h.example.com:80/a%20b")!.isSameEndpoint(as: URL(string: "http://h.example.com/a b")!))
+    }
+
+    /// Ce qu'une redirection change, elle, se voit.
+    @Test func sameEndpointSeesARedirection() {
+        let asked = URL(string: "https://music.example.com/api/v2/favorites/track/abc")!
+        #expect(!asked.isSameEndpoint(as: URL(string: "https://ailleurs.example.com/api/v2/favorites/track/abc")!))
+        #expect(!asked.isSameEndpoint(as: URL(string: "https://music.example.com/login")!))
+        #expect(!asked.isSameEndpoint(as: URL(string: "http://music.example.com/api/v2/favorites/track/abc")!))
+        #expect(!asked.isSameEndpoint(as: URL(string: "https://music.example.com:8443/api/v2/favorites/track/abc")!))
+    }
 }

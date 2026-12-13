@@ -67,3 +67,37 @@ nonisolated struct ServerAddress: Hashable, Sendable, Codable {
         origin.appending(path: path)
     }
 }
+
+extension URL {
+
+    /// La même adresse qu'`other`, à l'écriture près : schéma et hôte sans
+    /// casse, port par défaut implicite, chemin sans encodage.
+    ///
+    /// Sert à reconnaître une réponse venue d'ailleurs que de la requête —
+    /// une redirection suivie. Comparer les URL telles quelles ferait passer
+    /// pour redirigée une réponse dont le système n'a fait que réécrire
+    /// l'adresse (`https://hôte:443` rendu sans son port), et chaque écriture
+    /// resterait en file pour toujours. Un hôte en punycode face au même en
+    /// Unicode n'est pas rapproché : `ServerAddress` garde l'hôte saisi, et
+    /// rien ne dit que le système le réécrit.
+    nonisolated func isSameEndpoint(as other: URL) -> Bool {
+        guard let lhs = Self.endpoint(of: self), let rhs = Self.endpoint(of: other) else { return self == other }
+        return lhs == rhs
+    }
+
+    private nonisolated static func endpoint(of url: URL) -> (String, String, Int?, String)? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased()
+        else { return nil }
+        let defaultPort = switch scheme {
+        case "https": 443
+        case "http": 80
+        default: Int?.none
+        }
+        let port = components.port == defaultPort ? nil : components.port
+        let encoded = components.percentEncodedPath
+        let path = encoded.removingPercentEncoding ?? encoded
+        return (scheme, host, port, path.isEmpty ? "/" : path)
+    }
+}
