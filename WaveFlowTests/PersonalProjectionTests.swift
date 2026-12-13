@@ -142,6 +142,56 @@ struct PersonalProjectionTests {
         #expect(projection.history.last?.playedAt == Date(timeIntervalSince1970: 11))
     }
 
+    /// Un favori ou un signet du journal prend sa place par sa date, comme
+    /// Android qui trie à la lecture : une date plus ancienne qu'une entrée
+    /// déjà là — horloges du serveur — ne passe pas devant. Un signet
+    /// reposé quitte d'abord son ancienne place.
+    @Test func journalPlacesFavoritesAndBookmarksByTheirDate() {
+        let otherTrack = "6f1c1d2e-0000-4000-8000-000000000005"
+        let start = PersonalProjection(snapshot: SyncSnapshot(
+            cursor: 9,
+            favorites: [.init(entityType: "track", entityID: track.id, starredAtMs: 5_000)],
+            bookmarks: [
+                .init(trackID: trackID, positionMs: 1, comment: nil, updatedAtMs: 7_000),
+                .init(trackID: otherTrack, positionMs: 2, comment: nil, updatedAtMs: 5_000),
+            ],
+        ))
+        let albumFavorite = change("favorite", "upsert", id: album.id, [
+            "entity_type": .string("album"), "entity_id": .string(album.id), "starred": .bool(true),
+        ], at: 3_000)
+        let bookmark = change("bookmark", "upsert", id: trackID, [
+            "track_id": .string(trackID), "position_ms": .integer(3),
+        ], at: 4_000)
+
+        let projection = applied([albumFavorite, bookmark], to: start)
+
+        #expect(projection.favorites.map(\.entity) == [track, album])
+        #expect(projection.bookmarks.map(\.trackID) == [otherTrack, trackID])
+        #expect(projection.bookmarks.map(\.positionMs) == [2, 3])
+    }
+
+    /// À égalité d'instant, l'instantané garde l'ordre du serveur, et une
+    /// écoute du journal, plus récente, passe devant (le serveur range à
+    /// égalité par rang décroissant).
+    @Test func journalListenGoesAheadOfTheSameInstant() {
+        let start = PersonalProjection(snapshot: SyncSnapshot(
+            cursor: 9,
+            history: [
+                .init(trackID: "premiere", submission: true, playedAtMs: 8_000),
+                .init(trackID: "seconde", submission: true, playedAtMs: 8_000),
+            ],
+        ))
+        #expect(start.history.map(\.trackID) == ["premiere", "seconde"])
+
+        let projection = applied([
+            change("scrobble", "append", [
+                "track_id": .string("nouvelle"), "submission": .bool(true), "played_at": .integer(8_000),
+            ]),
+        ], to: start)
+
+        #expect(projection.history.map(\.trackID) == ["nouvelle", "premiere", "seconde"])
+    }
+
     // MARK: - L'instantané
 
     /// D2 : ce que ce client ne garde pas est retiré de l'instantané comme le

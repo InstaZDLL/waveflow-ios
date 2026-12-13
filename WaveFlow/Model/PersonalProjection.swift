@@ -113,8 +113,13 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
     mutating func apply(_ change: Change) {
         switch change {
         case .favoriteSet(let entity, let date):
+            // À sa place par la date, et non en tête : comme Android, qui
+            // trie à la lecture, une date du journal plus ancienne qu'une
+            // autre déjà là — horloges du serveur — ne la double pas. À
+            // égalité, la plus récemment reçue d'abord.
             favorites.removeAll { $0.entity == entity }
-            favorites.insert(ServerFavorite(entity: entity, starredAt: date, isPending: false), at: 0)
+            let index = favorites.firstIndex { ($0.starredAt ?? .distantPast) <= date } ?? favorites.endIndex
+            favorites.insert(ServerFavorite(entity: entity, starredAt: date, isPending: false), at: index)
         case .favoriteRemoved(let entity):
             favorites.removeAll { $0.entity == entity }
         case .ratingSet(let entity, let stars):
@@ -122,12 +127,16 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
         case .ratingCleared(let entity):
             ratings[entity] = nil
         case .listened(let listen):
-            insert(listen)
+            // Reçue après les autres, elle est plus récente que celles du
+            // même instant : le serveur range à égalité par rang décroissant.
+            insert(listen, aheadOfSameInstant: true)
         case .bookmarkSet(let trackID, let positionMs, let comment, let date):
+            // Comme un favori : l'ancien retiré, puis à sa place par la date.
             bookmarks.removeAll { $0.trackID == trackID }
+            let index = bookmarks.firstIndex { ($0.updatedAt ?? .distantPast) <= date } ?? bookmarks.endIndex
             bookmarks.insert(
                 ServerBookmark(trackID: trackID, positionMs: positionMs, comment: comment, updatedAt: date, isPending: false),
-                at: 0,
+                at: index,
             )
         case .bookmarkRemoved(let trackID):
             bookmarks.removeAll { $0.trackID == trackID }
@@ -190,9 +199,15 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
     /// l'historique (D7). La même écoute reçue deux fois ne fait qu'une
     /// ligne — le serveur ne lui donne pas d'identifiant : la piste et
     /// l'instant la désignent, comme la clé de la table d'Android.
-    private mutating func insert(_ listen: ServerListen) {
+    ///
+    /// À égalité d'instant, l'instantané garde l'ordre du serveur (après
+    /// celles déjà rangées) ; le journal, qui rend plus tard une écoute plus
+    /// récente, la met devant (`aheadOfSameInstant`).
+    private mutating func insert(_ listen: ServerListen, aheadOfSameInstant: Bool = false) {
         guard !history.contains(listen) else { return }
-        let index = history.firstIndex { $0.playedAt < listen.playedAt } ?? history.endIndex
+        let index = history.firstIndex {
+            aheadOfSameInstant ? $0.playedAt <= listen.playedAt : $0.playedAt < listen.playedAt
+        } ?? history.endIndex
         history.insert(listen, at: index)
         if history.count > Self.historyLimit {
             history.removeLast(history.count - Self.historyLimit)
