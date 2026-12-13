@@ -590,8 +590,6 @@ struct PersonalDataStoreTests {
         #expect(source.acknowledgements[first] == nil)
     }
 
-    /// D8 bis : une lecture commencée avant l'effacement ne recrée aucun
-    /// signet.
     /// D8 bis : effacé pendant qu'une écriture obtenait sa session, le compte
     /// rouvert ne voit ni partir l'écriture d'avant, ni la sienne marquée à
     /// sa place — la nouvelle file reprend les mêmes rangs.
@@ -659,6 +657,8 @@ struct PersonalDataStoreTests {
         }
     }
 
+    /// D8 bis : une lecture commencée avant l'effacement ne recrée aucun
+    /// signet.
     @Test func bookmarkFromBeforeTheErasureIsRefused() {
         let repository = InMemoryPersonalDataRepository()
         let store = store(InMemoryPersonalDataSource(holder: first), repository)
