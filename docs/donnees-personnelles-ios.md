@@ -323,6 +323,23 @@ ce qu'on la ferme (action d'accessibilité « Fermer ») ; son message est
 annoncé. Le refus de l'effacement prend sa place (« Le signet n'a pas pu être
 effacé. », « Réessayer »), et le réessai ne vaut que pour la lecture reprise.
 
+**Les gestes de l'avis valent sous le compte ouvert, et tant qu'ils ont un
+objet.** Trois écarts à Android, qui ne les couvre pas (son réessai garde le
+compte de la reprise, sans session) :
+- le compte quitté emporte les deux avis (`serverAccountChanged(to:)`) : la
+  file orpheline finit son morceau, mais ses avis ne restent pas dans la
+  session d'un autre — sous VoiceOver, sans minuterie, ils y resteraient ;
+- « Depuis le début » revérifie le compte au toucher : une file orpheline
+  continue d'écrire seule (plus bas), mais un geste de l'écran ne met rien
+  en file sous un compte fermé ;
+- « Réessayer » ne vaut que tant que l'échec est affiché, et une écriture du
+  signet que la base prend depuis le retire (la base rétablie, une pause plus
+  loin) : sinon le réessai effacerait la nouvelle progression, sans refaire
+  le retour au début.
+Éprouvé par `RemoteBookmarkTests.leavingTheAccountDropsTheResumeNotice`,
+`leavingTheAccountDropsTheRemovalFailure` et
+`aBookmarkWrittenAfterTheFailureDropsTheRetry`.
+
 **Ce qu'est l'arrêt.** Il n'y a pas de service à arrêter : le signet s'écrit
 quand la file est vidée (`clearQueue` : file orpheline, compte quitté,
 ticket annulé), quand l'application passe en arrière-plan et à
@@ -345,6 +362,15 @@ s'efface, puis le chargement de la suivante écrirait la position de la piste
 quittée — encore celle du terme, ou une position périmée. `PlayerBookmarks`
 retient que la piste est finie, et n'écrit plus pour elle jusqu'à sa relance
 (nouvelle lecture, ou reprise de la lecture).
+
+**Une répétition part du début.** La même piste qui recommence juste après
+son terme (« Répéter le morceau », ou la file d'une seule piste qui reboucle)
+ne relit pas son signet : elle est écoutée. Android relit le signet une fois
+l'effacement fait ; si la base l'a refusé, il reprendrait au signet — iOS
+part de 0, refus compris. Le lecteur commence la nouvelle lecture avant de
+reprendre la lecture, qui ferait sinon oublier le terme
+(`PlayerBookmarksTests` et `RemoteBookmarkTests`,
+`repeatAfterARefusedRemovalStartsFromTheBeginning`).
 
 **Une file orpheline écrit encore, sous son compte.** Quand la session
 change, la file d'un compte quitté finit son morceau, puis se vide
