@@ -239,8 +239,9 @@ struct PersonalDataStoreTests {
         #expect(!history.contains { $0.trackID == "en-retard" })
     }
 
-    /// D13 : une relève qui n'a rien écrit n'accuse rien.
-    @Test func acknowledgesNothingWhenNothingWasWritten() async {
+    /// D13 : une page vide n'écrit rien, et la relève n'accuse pas une
+    /// seconde fois le curseur déjà accusé.
+    @Test func acknowledgesNothingAfterAnEmptyPage() async {
         let source = InMemoryPersonalDataSource(holder: first)
         let store = store(source)
         store.update(account: first)
@@ -250,6 +251,38 @@ struct PersonalDataStoreTests {
         await settle(store)
 
         #expect(source.acknowledgements[first] == [0])
+    }
+
+    /// D13 : une base qui refuse la sauvegarde ne garde aucun nouveau
+    /// curseur, et rien n'est accusé — ni l'instantané d'une première
+    /// relève, ni la page d'une suivante.
+    @Test func acknowledgesNothingWhenTheSaveFails() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.setFavorite(track, true, by: first)
+        let repository = InMemoryPersonalDataRepository()
+        repository.writeFailure = CocoaError(.fileWriteOutOfSpace)
+        let store = store(source, repository)
+
+        store.update(account: first)
+        await settle(store)
+        #expect(repository.stored(first.storageKey)?.cursor == nil)
+        #expect(!source.calls.contains { if case .acknowledge = $0 { true } else { false } })
+
+        repository.writeFailure = nil
+        store.refresh()
+        await settle(store)
+        let cursor = repository.stored(first.storageKey)?.cursor
+        let acknowledgements = source.acknowledgements[first]
+        #expect(cursor != nil)
+        #expect(acknowledgements == cursor.map { [$0] })
+
+        source.setRating(album, stars: 4, by: first)
+        repository.writeFailure = CocoaError(.fileWriteOutOfSpace)
+        store.refresh()
+        await settle(store)
+
+        #expect(repository.stored(first.storageKey)?.cursor == cursor)
+        #expect(source.acknowledgements[first] == acknowledgements)
     }
 
     // MARK: - File d'écritures
