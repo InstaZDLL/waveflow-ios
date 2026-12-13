@@ -282,6 +282,25 @@ qu'Android décrit — une autre lecture du même titre entre la vérification e
 l'effacement — n'existe pas ici. Comme sur Android, « fait » veut dire
 demandé.
 
+**Un saut demandé avant que l'item soit prêt n'est ni perdu ni déplacé.**
+Android vise la piste par son rang (`seekTo(index, position)`), parce qu'un
+saut dans la piste courante avant sa préparation serait ignoré. iOS n'en a
+pas besoin, preuves à l'appui :
+- pendant la demande du ticket, la cible est gardée dans `resolvedStart`,
+  remise à zéro par chaque `resolve` et liée à la piste par son identifiant :
+  « suivant » avant l'arrivée du ticket fait partir la suivante du début
+  (`RemoteBookmarkTests.aSeekWaitingForItsTicketStaysWithItsTrack`) ;
+- à l'arrivée du ticket, le saut part sur un `AVPlayerItem` tout juste créé,
+  donc `.unknown` : `AVPlayer` l'applique une fois l'item prêt (mesuré au
+  simulateur sur un vrai fichier, `resumeSurvivesAnItemThatIsNotReadyYet`).
+  Un autre item qui le remplace emporte le saut avec l'ancien.
+
+**La même piste relancée écrit d'abord.** Touchée de nouveau, elle remplace
+la file par elle-même : `loadCurrent` écrit la position atteinte avant de
+recommencer la lecture, qui relit la vue — l'écriture en file y est déjà
+(D16). Elle reprend donc à ce qu'elle vient d'écrire, pas à un signet plus
+ancien (`relaunchingTheSameTrackWritesThenResumesFromIt`).
+
 **L'avis n'est pas un snackbar.** iOS n'en a pas : c'est une bande de Sonic
 (`BookmarkNoticeBar`, fond `sonicFloating`, filet, action en accent),
 posée au-dessus du mini-lecteur de chaque onglet et de l'écran serveur, et

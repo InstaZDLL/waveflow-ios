@@ -360,7 +360,8 @@ dans la vue du compte ouvert ; s'il est à 30 s au moins du début et à plus de
 piste y reprend **par `seek(to:)`** — juste après le chargement, le ticket est en route, et le
 saut devient l'endroit où elle part. Le signet s'écrit à la pause — celles qu'impose le système
 compris (interruption audio, sortie perdue), où `AVPlayer` s'arrête sans passer par le lecteur —,
-quand on quitte la piste (`loadCurrent`), quand la file se vide, au passage en arrière-plan (une fermeture
+quand on quitte la piste (`loadCurrent`, la même relancée comprise : elle reprend ensuite à ce qu'elle vient
+d'écrire), quand la file se vide, au passage en arrière-plan (une fermeture
 forcée ne prévient pas) et à `willTerminate`, à 30 s au moins du début
 (la cible d'un saut encore en vol plutôt que la position d'avant, garde non éprouvée) ; à 60 s de
 la fin ou moins, ou au terme de la piste, il s'efface — et la piste finie ne le réécrit pas avant
@@ -525,8 +526,9 @@ Dix-neuf exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxH
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
 chargement, une source à la fois, compte quitté, même revenu), `RemoteBookmarkTests`
-(AVFoundation, les signets au lecteur : reprise par le ticket, écriture à la pause, système
-comprise, au changement de piste, à l'arrêt et en quittant l'application, effacement au terme, « Depuis le début » et son échec),
+(AVFoundation, les signets au lecteur : reprise par le ticket, saut gardé jusqu'à l'item prêt et
+lié à sa piste, écriture à la pause, système
+comprise, au changement de piste, à la relance de la même, à l'arrêt et en quittant l'application, effacement au terme, « Depuis le début » et son échec),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
