@@ -123,6 +123,16 @@ Android plafonne la file à 1 000 écritures en tout ; iOS, à 1 000 **par
 compte**, puisque chaque compte a son enregistrement. Un compte n'évince pas
 les écritures d'un autre.
 
+Comme Android (`retirerAuDelaDe`, qui ne regarde que le rang), la mille et
+unième sort la plus ancienne **quelle qu'elle soit** : une écriture déjà
+essayée sans réponse certaine, ou remise et pas encore ramenée par la relève,
+sort aussi. Le serveur a pu l'appliquer : elle reviendra alors par la relève
+suivante. Sinon, cette intention est perdue sans avis, et l'affichage reprend
+ce que dit la projection. Mille écritures en attente supposent un compte resté
+longtemps hors ligne ; épargner les écritures essayées ôterait sa borne à la
+file, puisqu'une panne passagère n'est pas comptée (D20) et qu'elles peuvent
+toutes l'avoir été.
+
 ### La base hors des sauvegardes, au lieu de la purge d'une file restaurée (D21 bis, D30)
 
 Android garde ses tables dans `waveflow.db`, qui suit la sauvegarde, et purge
