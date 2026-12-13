@@ -117,7 +117,19 @@ final class FavoriteCards {
         // Une fiche rendue entre-temps par un détail ou une recherche
         // ([remember(_:)]) est plus sûre qu'un échec ou un 404 tardifs : elle
         // reste.
-        guard let lookup, generation == self.generation, lookups[entity] == nil else { return }
+        guard let lookup, generation == self.generation else { return }
+        // Une réponse qui décrit une autre entité — même sorte et autre
+        // identifiant, ou autre sorte — ne va pas sur la ligne demandée : elle
+        // y afficherait B quand la ligne ouvre A, ou lance B pour une piste.
+        // Comme Android, qui range une fiche sous son propre identifiant :
+        // elle va à son entité, comme celles que le catalogue rend
+        // ([remember(_:)]), et la ligne demandée reste à lire, redemandée à
+        // sa prochaine apparition.
+        if case .loaded(let card) = lookup, card.entity != entity {
+            lookups[card.entity] = lookup
+            return
+        }
+        guard lookups[entity] == nil else { return }
         lookups[entity] = lookup
     }
 

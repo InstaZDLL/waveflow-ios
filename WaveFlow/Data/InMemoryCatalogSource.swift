@@ -59,6 +59,11 @@ final class InMemoryCatalogSource: CatalogSource {
     /// attend, c'est changer de compte pendant la requête.
     var holder: CatalogAccount?
 
+    /// La fiche d'une autre entité, rendue à la place de celle demandée : un
+    /// serveur qui se trompe, ce que `FavoriteCards` ne doit pas poser sur la
+    /// ligne demandée.
+    var cardSubstitutes: [ServerEntity: ServerEntity] = [:]
+
     /// La durée de vie d'un ticket, celle du serveur par défaut.
     var ticketLifetime: TimeInterval = 3600
 
@@ -185,10 +190,11 @@ final class InMemoryCatalogSource: CatalogSource {
         }
         guard holder == account else { throw CancellationError() }
 
-        let card: RemoteCard? = switch entity.kind {
-        case .track: songsByID[entity.id].map(RemoteCard.track)
-        case .album: albumDetails[entity.id].map { .album($0.album) }
-        case .artist: artistDetails[entity.id].map { .artist($0.artist) }
+        let served = cardSubstitutes[entity] ?? entity
+        let card: RemoteCard? = switch served.kind {
+        case .track: songsByID[served.id].map(RemoteCard.track)
+        case .album: albumDetails[served.id].map { .album($0.album) }
+        case .artist: artistDetails[served.id].map { .artist($0.artist) }
         }
         guard let card else { throw ServerError.notFound }
         return card

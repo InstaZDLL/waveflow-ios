@@ -48,6 +48,37 @@ struct FavoriteCardsTests {
         #expect(cards.lookups[entities[2]] == .loaded(.artist(artist)))
     }
 
+    /// Une fiche qui décrit une autre entité que celle demandée ne va pas sur
+    /// sa ligne : comme Android, elle se range sous la sienne, et la ligne
+    /// demandée reste à lire, redemandée ensuite. Une autre piste, puis une
+    /// autre sorte.
+    @Test func cardOfAnotherEntityStaysOffTheRequestedRow() async throws {
+        let source = source()
+        let cards = cards(source)
+        let albumEntity = ServerEntity(.album, id: "a1")
+        source.cardSubstitutes = [track(1): track(2), ServerEntity(.artist, id: "r1"): albumEntity]
+
+        await cards.load(track(1))
+        await cards.load(ServerEntity(.artist, id: "r1"))
+
+        #expect(cards.lookups[track(1)] == nil)
+        #expect(cards.lookups[ServerEntity(.artist, id: "r1")] == nil)
+        guard case .loaded(let substitute) = try #require(cards.lookups[track(2)]) else {
+            Issue.record("fiche de la piste 2 attendue")
+            return
+        }
+        #expect(substitute.entity == track(2))
+        #expect(cards.lookups[albumEntity] == .loaded(.album(album)))
+
+        source.cardSubstitutes = [:]
+        await cards.load(track(1))
+        guard case .loaded(let own) = try #require(cards.lookups[track(1)]) else {
+            Issue.record("fiche de la piste 1 attendue")
+            return
+        }
+        #expect(own.entity == track(1))
+    }
+
     /// Un 404 ne s'affiche pas, et ne se redemande pas.
     @Test func absentCardIsNotAskedAgain() async {
         let source = source()
