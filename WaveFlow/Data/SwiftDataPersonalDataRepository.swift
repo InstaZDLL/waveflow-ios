@@ -153,7 +153,8 @@ enum PersonalDatabase {
     /// La base en mémoire refuse toute écriture : l'utilisateur la croirait
     /// en file, et elle se perdrait avec le processus (D14). Elle refuse aussi
     /// d'effacer un compte : la base restée sur le disque, qui se rouvrira
-    /// peut-être au lancement suivant, garderait ses données et sa file.
+    /// peut-être au lancement suivant, garderait ses données et sa file. La
+    /// relève y écrit pour l'affichage, sans rien accuser (D13).
     static func open(in directory: URL = directory, now: () -> Date = Date.init) -> any PersonalDataRepository {
         let exclusion = BackupExclusion(directory: directory)
         if let container = try? makeContainer(in: directory, exclusion: exclusion) {
@@ -165,6 +166,7 @@ enum PersonalDatabase {
         let memory = InMemoryPersonalDataRepository()
         memory.keepsWrites = false
         memory.eraseFailure = CocoaError(.fileWriteUnknown)
+        memory.keepsDataDurably = false
         return memory
     }
 

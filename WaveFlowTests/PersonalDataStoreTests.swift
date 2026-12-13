@@ -186,6 +186,24 @@ struct PersonalDataStoreTests {
         #expect(store.state.view?.history.count == 500)
     }
 
+    /// D13 : la base de repli en mémoire reçoit la relève pour l'affichage,
+    /// mais l'accusé ne part pas — ce qu'elle tient se perd avec le
+    /// processus.
+    @Test func memoryFallbackShowsTheRefreshWithoutAcknowledging() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.setFavorite(track, true, by: first)
+        let repository = InMemoryPersonalDataRepository()
+        repository.keepsDataDurably = false
+        let store = store(source, repository)
+
+        store.update(account: first)
+        await settle(store)
+
+        #expect(store.state.view?.isFavorite(track) == true)
+        #expect(source.acknowledgements[first] == nil)
+        #expect(!source.calls.contains { if case .acknowledge = $0 { true } else { false } })
+    }
+
     /// L'instantané rend les écoutes les plus récentes par leur date, comme
     /// le serveur, et non les dernières arrivées : une écoute ancienne notée
     /// en retard — un appareil resté hors ligne — n'en chasse pas une plus

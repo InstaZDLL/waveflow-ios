@@ -238,8 +238,10 @@ final class PersonalDataStore {
         }
 
         // L'accusé part après l'écriture durable, une fois, au mieux, pour le
-        // dernier curseur écrit (D13) ; son échec ne défait rien.
-        if let lastWritten, lastWritten != start.cursor {
+        // dernier curseur écrit (D13) ; son échec ne défait rien. Jamais
+        // depuis la base de repli en mémoire : ce qu'elle tient se perd avec
+        // le processus.
+        if repository.keepsDataDurably, let lastWritten, lastWritten != start.cursor {
             try? await source.acknowledge(cursor: lastWritten, for: account)
         }
     }

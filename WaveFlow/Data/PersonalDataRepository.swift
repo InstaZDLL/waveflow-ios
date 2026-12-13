@@ -82,6 +82,16 @@ protocol PersonalDataRepository: AnyObject {
     /// n'a jamais vu. Retenté à chaque appel : faux, la file refuse ce
     /// qu'on lui donne tant que la garde ne se pose pas.
     func canKeepWrites() -> Bool
+
+    /// Vrai quand une sauvegarde réussie survit au processus. Faux pour la
+    /// base de repli en mémoire : la relève y écrit pour l'affichage, mais
+    /// n'accuse rien — l'accusé dit au serveur ce que l'appareil a écrit
+    /// pour de bon (D13).
+    var keepsDataDurably: Bool { get }
+}
+
+extension PersonalDataRepository {
+    var keepsDataDurably: Bool { true }
 }
 
 /// Les données personnelles tenues en mémoire, qui se comportent comme la
@@ -131,6 +141,9 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
     }
 
     func canKeepWrites() -> Bool { keepsWrites }
+
+    /// Faux : la base de repli, perdue avec le processus.
+    var keepsDataDurably = true
 
     /// Ce qui est rangé sous `key`, sans passer par [readFailure] : ce que
     /// la base contient vraiment.
