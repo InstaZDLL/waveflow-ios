@@ -292,10 +292,15 @@ annoncé. Le refus de l'effacement prend sa place (« Le signet n'a pas pu être
 effacé. », « Réessayer »), et le réessai ne vaut que pour la lecture reprise.
 
 **Ce qu'est l'arrêt.** Il n'y a pas de service à arrêter : le signet s'écrit
-quand la file se vide (`clearQueue`, fin de file comprise) et à
-`willTerminate`. Une application suspendue puis tuée par le système ne reçoit
-rien, mais elle n'est suspendue qu'une fois le son arrêté (`UIBackgroundModes:
-audio`) : la pause qui a précédé a écrit. Les pauses que le système impose —
+quand la file se vide (`clearQueue`, fin de file comprise), quand
+l'application passe en arrière-plan et à `willTerminate`. iOS ne promet pas
+`willTerminate` à une application qui joue en arrière-plan, et la fermer
+depuis le sélecteur la tue sans un mot : le passage en arrière-plan (écran
+verrouillé, sélecteur) écrit donc aussi, et une fermeture forcée ne perd que
+ce qui a été écouté depuis — pas d'écriture périodique, qui ferait une
+requête par intervalle pendant tout un mix. Une application suspendue puis
+tuée par le système ne reçoit rien, mais elle n'est suspendue qu'une fois le
+son arrêté (`UIBackgroundModes: audio`) : la pause qui a précédé a écrit. Les pauses que le système impose —
 une interruption (appel, alarme) et la sortie audio perdue (écouteurs
 débranchés) — écrivent comme une pause demandée : `AVPlayer` s'y arrête sans
 passer par le lecteur.
