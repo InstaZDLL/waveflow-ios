@@ -1,0 +1,180 @@
+import Foundation
+import SwiftData
+
+/// Ce qu'un compte du serveur garde sur l'appareil, un enregistrement par
+/// compte ([PersonalAccountData], encodé).
+///
+/// D'un bloc plutôt qu'une table par sorte : la projection et la file se
+/// lisent et s'écrivent toujours ensemble, compte par compte (D2, D3, D16),
+/// et une seule ligne écrite par une seule sauvegarde est la transaction
+/// qu'Android ouvrait à la main. Les règles vivent dans des types Foundation
+/// éprouvés sous Linux (`PersonalProjection`, `WriteQueue`) ; SwiftData ne
+/// fait que ranger.
+@Model
+final class PersonalAccountRecord {
+
+    /// [CatalogAccount.storageKey].
+    @Attribute(.unique) var key: String
+
+    /// [PersonalAccountData], encodé en JSON.
+    var payload: Data
+
+    init(key: String, payload: Data) {
+        self.key = key
+        self.payload = payload
+    }
+}
+
+/// Les données personnelles dans leur propre base, `PersonalData.store`.
+///
+/// À part de `Playlists.store` ([LocalDatabase]) : la projection n'est
+/// qu'une copie du serveur, qui se jette et se reconstruit, et ne doit jamais
+/// mettre en danger les playlists ni l'historique local. Une base illisible
+/// s'efface et se recrée sans rien toucher d'autre.
+///
+/// Sur le main actor, comme `PersonalDataStore` qui la tient : son contexte
+/// est celui du fil principal, et une sauvegarde ne suspend pas.
+final class SwiftDataPersonalDataRepository: PersonalDataRepository {
+
+    private let context: ModelContext
+    private let backupExclusion: BackupExclusion
+
+    init(container: ModelContainer, backupExclusion: BackupExclusion) {
+        context = ModelContext(container)
+        // Rien ne s'écrit hors de [save] : une sauvegarde automatique pourrait
+        // écrire une page sans son curseur.
+        context.autosaveEnabled = false
+        self.backupExclusion = backupExclusion
+    }
+
+    func load(_ key: String) throws -> PersonalAccountData {
+        guard let record = try record(key) else { return .empty }
+        return try JSONDecoder().decode(PersonalAccountData.self, from: record.payload)
+    }
+
+    func save(_ data: PersonalAccountData, for key: String) throws {
+        let payload = try JSONEncoder().encode(data)
+        do {
+            if let record = try record(key) {
+                record.payload = payload
+            } else {
+                context.insert(PersonalAccountRecord(key: key, payload: payload))
+            }
+            try context.save()
+        } catch {
+            // Rien ne reste en attente dans le contexte : la sauvegarde
+            // suivante écrirait sinon, avec la sienne, celle qui a échoué.
+            context.rollback()
+            throw error
+        }
+    }
+
+    func erase(_ key: String) throws {
+        do {
+            try context.delete(model: PersonalAccountRecord.self, where: #Predicate { $0.key == key })
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    func canKeepWrites() -> Bool {
+        backupExclusion.ensure()
+    }
+
+    private func record(_ key: String) throws -> PersonalAccountRecord? {
+        var descriptor = FetchDescriptor<PersonalAccountRecord>(predicate: #Predicate { $0.key == key })
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
+}
+
+/// Le dossier de la base tenu hors des sauvegardes de l'appareil (D21 bis).
+///
+/// Une sauvegarde restaurée ramènerait sinon une file d'écritures que
+/// l'utilisateur a pu abandonner depuis — par l'effacement de son compte —,
+/// et ses identifiants d'opération ne la feraient pas reconnaître comme un
+/// rejeu si elle n'avait jamais atteint le serveur. Le trousseau, lui, suit
+/// les sauvegardes chiffrées (`SessionStorage` n'est pas `ThisDeviceOnly`) :
+/// la session reviendrait avec elle et la file partirait. Hors des
+/// sauvegardes, la base ne revient jamais : la première relève reprend un
+/// instantané (D2), et rien de restauré ne part ni ne s'affiche.
+///
+/// Là où Android pose une marque dans `noBackupFilesDir` et purge la file
+/// d'une installation sans marque, iOS exclut le dossier entier : le même
+/// effet, sans purge à l'ouverture.
+@MainActor
+final class BackupExclusion {
+
+    private let directory: URL
+    private var isSet = false
+
+    init(directory: URL) {
+        self.directory = directory
+    }
+
+    /// Pose l'exclusion si elle ne l'est pas encore.
+    ///
+    /// - Returns: `false` si elle ne se pose pas : la file refuse alors
+    ///   toute écriture, et réessaie à la suivante.
+    func ensure() -> Bool {
+        if isSet { return true }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = directory
+        isSet = (try? url.setResourceValues(values)) != nil
+        return isSet
+    }
+}
+
+/// Ouverture de la base des données personnelles, par paliers comme
+/// [PlaylistPersistence], sans jamais empêcher le démarrage.
+enum PersonalDatabase {
+
+    /// Le dossier de la base, dans `Application Support`, à part du reste
+    /// pour être exclu des sauvegardes d'un bloc.
+    static var directory: URL { URL.applicationSupportDirectory.appending(path: "PersonalData", directoryHint: .isDirectory) }
+
+    private static let storeName = "PersonalData.store"
+
+    static var schema: Schema { Schema([PersonalAccountRecord.self]) }
+
+    /// La base sur disque ; à défaut, la base effacée puis recréée ; à défaut,
+    /// une base en mémoire, le temps du lancement.
+    ///
+    /// Effacée plutôt qu'écartée comme les playlists : ce n'est qu'une copie
+    /// du serveur, que la relève suivante reconstruit. Seules les écritures
+    /// pas encore remises s'y perdent, et une base qui ne se relit plus ne
+    /// les aurait de toute façon jamais rendues.
+    static func open(in directory: URL = directory) -> any PersonalDataRepository {
+        let exclusion = BackupExclusion(directory: directory)
+        if let container = try? makeContainer(in: directory, exclusion: exclusion) {
+            return SwiftDataPersonalDataRepository(container: container, backupExclusion: exclusion)
+        }
+        for name in [storeName, "\(storeName)-wal", "\(storeName)-shm"] {
+            try? FileManager.default.removeItem(at: directory.appending(path: name))
+        }
+        if let container = try? makeContainer(in: directory, exclusion: exclusion) {
+            return SwiftDataPersonalDataRepository(container: container, backupExclusion: exclusion)
+        }
+        return InMemoryPersonalDataRepository()
+    }
+
+    /// Une base sans fichier, pour les tests.
+    static func makeInMemoryContainer() throws -> ModelContainer {
+        try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    }
+
+    private static func makeContainer(in directory: URL, exclusion: BackupExclusion) throws -> ModelContainer {
+        // Le dossier n'existe pas dans une installation neuve (voir
+        // [LocalDatabase.makeContainer(in:)]) ; l'exclusion se pose avant le
+        // premier fichier.
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        _ = exclusion.ensure()
+        return try ModelContainer(
+            for: schema,
+            configurations: ModelConfiguration(url: directory.appending(path: storeName)),
+        )
+    }
+}

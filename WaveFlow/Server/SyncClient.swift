@@ -1,0 +1,116 @@
+import Foundation
+
+/// La synchronisation des données personnelles (RFC-003), par le client du
+/// catalogue.
+///
+/// Une extension plutôt qu'un second client : les règles de la session sont
+/// les mêmes et ne se recopient pas — une lecture de la connexion, un 401
+/// qui périme le jeton, le renouvelle et rejoue **une** fois, une réponse
+/// arrivée sous un autre titulaire ou après une déconnexion levée en
+/// `CancellationError`, jamais rangée chez le nouveau. Chaque appel ne part
+/// que sous le compte donné (`heldBy`), comme le ticket de flux.
+///
+/// Formes vérifiées dans le code du serveur (`src/api/sync/mod.rs`,
+/// `src/storage/sync/mod.rs`, `src/api/favorites.rs`, `src/api/bookmarks.rs`,
+/// `src/services/model/personal.rs`), pas seulement dans sa doc.
+extension CatalogClient: PersonalDataSource {
+
+    func snapshot(for account: CatalogAccount) async throws -> SyncSnapshot {
+        try guarded(account)
+        let (payload, _): (SnapshotPayload, ServerAddress) = try await call("GET", "sync/snapshot", heldBy: account)
+        return payload.snapshot
+    }
+
+    func changes(after cursor: Int64, limit: Int, for account: CatalogAccount) async throws -> SyncChangesPage {
+        try guarded(account)
+        let (payload, _): (ChangesPayload, ServerAddress) = try await call(
+            "GET",
+            "sync/changes",
+            query: [
+                URLQueryItem(name: "after", value: String(cursor)),
+                URLQueryItem(name: "limit", value: String(limit)),
+            ],
+            heldBy: account,
+        )
+        return payload.page
+    }
+
+    func acknowledge(cursor: Int64, for account: CatalogAccount) async throws {
+        // L'appareil de la session du compte, celle qui enverra : `heldBy` le
+        // garantit. Le serveur refuse (422) un appareil qui n'est pas au
+        // compte, et l'accusé ne part qu'au mieux (D13).
+        let deviceID = try guarded(account).deviceId
+        let body = try JSONEncoder().encode(AckPayload(deviceId: deviceID, cursor: cursor))
+        let _: (NoContent, ServerAddress) = try await call(
+            "PUT",
+            "sync/ack",
+            heldBy: account,
+            request: OutgoingRequest(body: body),
+        )
+    }
+
+    func deliver(
+        _ write: PersonalWrite,
+        operationID: UUID,
+        for account: CatalogAccount,
+        beforeSending: () -> Bool,
+    ) async throws -> WriteDelivery {
+        try guarded(account)
+        let request = write.request
+        do {
+            return try await withoutActuallyEscaping(beforeSending) { beforeSending in
+                // Sans `X-WaveFlow-Device-Id` (D22) : un appareil révoqué ferait
+                // répondre 422 à toutes les écritures, pour toujours.
+                let _: (NoContent, ServerAddress) = try await call(
+                    request.method,
+                    request.path,
+                    heldBy: account,
+                    request: OutgoingRequest(
+                        body: request.body.map { Data($0.utf8) },
+                        headers: ["X-WaveFlow-Operation-Id": operationID.uuidString.lowercased()],
+                        beforeSending: beforeSending,
+                    ),
+                )
+                return .delivered
+            }
+        } catch is OutgoingRequest.Withdrawn {
+            return .withdrawn
+        }
+    }
+
+    /// Lève `CancellationError` sans rien envoyer si la connexion n'est pas
+    /// celle de `account`, ou si la tâche est annulée.
+    @discardableResult
+    private func guarded(_ account: CatalogAccount) throws -> ServerSession {
+        try Task.checkCancellation()
+        guard let session = session(heldBy: account) else { throw CancellationError() }
+        return session
+    }
+}
+
+/// Le corps et les en-têtes d'une requête qui en porte, et ce qui passe juste
+/// avant chaque envoi.
+nonisolated struct OutgoingRequest {
+
+    var body: Data?
+    var headers: [String: String]
+
+    /// Appelé une fois la session obtenue, juste avant chaque envoi — le
+    /// rejeu d'après un 401 compris. `false` arrête tout sans rien envoyer,
+    /// en levant [Withdrawn].
+    var beforeSending: () -> Bool
+
+    init(body: Data? = nil, headers: [String: String] = [:], beforeSending: @escaping () -> Bool = { true }) {
+        self.body = body
+        self.headers = headers
+        self.beforeSending = beforeSending
+    }
+
+    /// L'appelant a retiré la requête avant son envoi.
+    struct Withdrawn: Error {}
+}
+
+/// Une réponse sans corps (204), que rien ne décode.
+nonisolated struct NoContent: Decodable {
+    init() {}
+}

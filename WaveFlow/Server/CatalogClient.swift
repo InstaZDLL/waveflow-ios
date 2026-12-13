@@ -107,11 +107,18 @@ final class CatalogClient: CatalogSource {
     /// - Parameter account: quand il est donné, la requête ne part que sous
     ///   lui : une session d'un autre compte lève `CancellationError` sans
     ///   rien envoyer.
-    private func call<Payload: Decodable>(
+    /// - Parameter request: le corps et les en-têtes d'une écriture, et ce
+    ///   qui doit passer juste avant chaque envoi (`SyncClient.swift`).
+    ///
+    /// Interne plutôt que privée : la synchronisation (`SyncClient.swift`)
+    /// passe par elle, pour suivre les mêmes règles de session sans les
+    /// recopier.
+    func call<Payload: Decodable>(
         _ method: String,
         _ path: String,
         query: [URLQueryItem] = [],
         heldBy account: CatalogAccount? = nil,
+        request: OutgoingRequest = OutgoingRequest(),
     ) async throws -> (payload: Payload, address: ServerAddress) {
         do {
             let answer: (payload: Payload, address: ServerAddress) = try await read(
@@ -119,6 +126,7 @@ final class CatalogClient: CatalogSource {
                 path,
                 query: query,
                 heldBy: account,
+                request: request,
             )
             // Une tâche annulée lève `CancellationError`, même si la réponse
             // est arrivée : l'écran qui l'attendait est parti, et le contrat
@@ -144,6 +152,7 @@ final class CatalogClient: CatalogSource {
         _ path: String,
         query: [URLQueryItem],
         heldBy account: CatalogAccount?,
+        request: OutgoingRequest,
     ) async throws -> (payload: Payload, address: ServerAddress) {
         let first = try await connection.validConnection()
         // `validConnection()` a pu attendre un rafraîchissement : la session
@@ -155,7 +164,7 @@ final class CatalogClient: CatalogSource {
         if let account, !Self.holds(first, account) { throw CancellationError() }
         let payload: Payload
         do {
-            payload = try await sendRenewing(method, path, query: query, from: first)
+            payload = try await sendRenewing(method, path, query: query, request: request, from: first)
         } catch is SessionRefused {
             // La connexion a bien changé — `ServerConnection` vient de
             // l'oublier —, mais c'est cette session-là que le serveur refuse :
@@ -184,10 +193,11 @@ final class CatalogClient: CatalogSource {
         _ method: String,
         _ path: String,
         query: [URLQueryItem],
+        request: OutgoingRequest,
         from first: StoredConnection,
     ) async throws -> Payload {
         do {
-            return try await send(method, path, query: query, with: first)
+            return try await send(method, path, query: query, request: request, with: first)
         } catch ServerError.unauthorized {
             // Un refus tardif, arrivé sous un autre compte ou après une
             // déconnexion, ne porte que sur la session d'avant : renouveler
@@ -212,7 +222,7 @@ final class CatalogClient: CatalogSource {
             // le fait échouer —, mais l'envoi n'a pas à en dépendre : garde
             // défensive, qu'aucun test ne peut atteindre.
             guard Self.sameHolder(renewed, first) else { throw CancellationError() }
-            return try await send(method, path, query: query, with: renewed)
+            return try await send(method, path, query: query, request: request, with: renewed)
         }
     }
 
@@ -231,6 +241,13 @@ final class CatalogClient: CatalogSource {
         lhs.address == rhs.address && lhs.session.userId == rhs.session.userId
     }
 
+    /// La session de la connexion si elle est celle de `account`, `nil`
+    /// sinon — autre serveur, autre compte, ou plus de connexion du tout.
+    func session(heldBy account: CatalogAccount) -> ServerSession? {
+        guard let current = connection.connection, Self.holds(current, account) else { return nil }
+        return current.session
+    }
+
     /// La connexion est-elle celle de `account` ? Les mêmes champs que ceux
     /// dont `RootView` tire le compte du catalogue.
     private static func holds(_ connection: StoredConnection, _ account: CatalogAccount) -> Bool {
@@ -241,6 +258,7 @@ final class CatalogClient: CatalogSource {
         _ method: String,
         _ path: String,
         query: [URLQueryItem],
+        request outgoing: OutgoingRequest,
         with connection: StoredConnection,
     ) async throws -> Payload {
         // `api(_:)` pose `/api/v2` une fois : l'adresse enregistrée est
@@ -259,6 +277,16 @@ final class CatalogClient: CatalogSource {
         request.httpMethod = method
         request.setValue("Bearer \(connection.session.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (field, value) in outgoing.headers {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        if let body = outgoing.body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        // Juste avant l'envoi, la session obtenue : rien ne part si l'appelant
+        // a changé d'avis — une écriture retirée de sa file entre-temps.
+        guard outgoing.beforeSending() else { throw OutgoingRequest.Withdrawn() }
 
         let (data, response): (Data, URLResponse)
         do {
@@ -272,6 +300,14 @@ final class CatalogClient: CatalogSource {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if let error = ServerError.from(status: status, body: data) { throw error }
 
+        // Une écriture redirigée — par un relais vers sa page de connexion —
+        // reviendrait en 200 depuis une autre adresse, et passerait pour
+        // remise : `URLSession` suit les redirections sans le dire.
+        if method != "GET", let answered = response.url, answered != request.url {
+            throw ServerError.redirected
+        }
+
+        if Payload.self == NoContent.self, let none = NoContent() as? Payload { return none }
         return try JSONDecoder().decode(Payload.self, from: data)
     }
 

@@ -39,6 +39,12 @@ nonisolated enum ServerError: Error, Equatable {
     /// 503 — réessayer avec un délai exponentiel borné.
     case unavailable
 
+    /// Une écriture dont la réponse vient d'une autre adresse que celle
+    /// demandée : un relais l'a redirigée — vers sa page de connexion, par
+    /// exemple — et `URLSession` a suivi. Rien ne dit que le serveur l'a
+    /// reçue ; jamais produit par [from(status:body:)].
+    case redirected
+
     /// Tout le reste, y compris un 409 portant un code inconnu : le contrat
     /// dit d'ignorer ce qu'on ne sait pas lire, pas de le deviner.
     case unexpected(status: Int, code: String?)

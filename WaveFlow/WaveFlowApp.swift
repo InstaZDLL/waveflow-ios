@@ -22,6 +22,7 @@ struct WaveFlowApp: App {
     @State private var serverConnection: ServerConnection
     @State private var catalogStore: CatalogStore
     @State private var serverArtwork: ServerArtworkLoader
+    @State private var personalData: PersonalDataStore
 
     /// Playlists et historique viennent de la même ouverture de la base locale
     /// ([LocalDatabase]) : un seul conteneur, et un seul avis s'il ne se relit
@@ -37,6 +38,15 @@ struct WaveFlowApp: App {
         // c'est le store qui, au changement de compte, écarte les réponses
         // demandées pour l'ancien.
         let connection = ServerConnection()
+        // Relue tout de suite : la relève des données personnelles part au
+        // démarrage, une fois la session relue (D10), et pas seulement quand
+        // un écran du serveur s'ouvre. Idempotent, comme les appels des
+        // écrans qui suivent.
+        #if DEBUG
+        if !SonicGallery.isRequested { connection.restore() }
+        #else
+        connection.restore()
+        #endif
         _serverConnection = State(initialValue: connection)
         _catalogStore = State(initialValue: CatalogStore { _ in CatalogClient(connection: connection) })
         // Les pochettes aussi : même session, et un seul chargeur pour que
@@ -46,6 +56,9 @@ struct WaveFlowApp: App {
         _serverArtwork = State(initialValue: artworkLoader)
         // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
         // Ses tickets de flux passent par la même connexion que le catalogue.
+        // Les données personnelles du compte, par le même client : mêmes
+        // règles de session, même rafraîchissement de jeton.
+        _personalData = State(initialValue: Self.makePersonalData(connection))
         _player = State(initialValue: PlaybackController(
             history: stores.history,
             streams: StreamResolver(source: Self.streamSource(connection)),
@@ -81,6 +94,22 @@ struct WaveFlowApp: App {
             .environment(serverConnection)
             .environment(catalogStore)
             .environment(\.serverArtwork, serverArtwork)
+            .environment(personalData)
+    }
+
+    /// Les données personnelles du compte : le serveur connecté et leur base
+    /// à part (`PersonalData.store`). La galerie n'ouvre ni l'un ni l'autre :
+    /// elle n'en lit rien de vrai, et n'a pas à écrire sous un compte réel.
+    private static func makePersonalData(_ connection: ServerConnection) -> PersonalDataStore {
+        #if DEBUG
+        if SonicGallery.isRequested {
+            return PersonalDataStore(
+                source: InMemoryPersonalDataSource(),
+                repository: InMemoryPersonalDataRepository(),
+            )
+        }
+        #endif
+        return PersonalDataStore(source: CatalogClient(connection: connection), repository: PersonalDatabase.open())
     }
 
     /// Où le lecteur demande ses tickets de flux : le serveur connecté, ou le

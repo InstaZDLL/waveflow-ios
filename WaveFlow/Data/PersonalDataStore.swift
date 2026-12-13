@@ -1,0 +1,576 @@
+import Foundation
+import Observation
+
+/// Les données personnelles du compte connecté — favoris, notes, historique
+/// et signets —, pour les écrans et le lecteur : ce qu'ils montrent
+/// ([state]) et ce qu'ils écrivent, mis en file sous le compte qui l'a fait.
+///
+/// Construit une fois par `WaveFlowApp`, posé dans l'environnement, et tenu
+/// au courant du compte de la session par `RootView` ([update(account:)]),
+/// comme `CatalogStore`. Les règles sont celles d'Android, D1 à D29 de
+/// `../waveflow-android/docs/donnees-personnelles.md` ; ce qu'iOS en adapte
+/// est dans `docs/donnees-personnelles-ios.md`.
+///
+/// Trois pièces, une seule boucle chacune :
+///
+/// - **la relève** ([refresh()]) : l'instantané si le compte n'a pas de
+///   curseur, puis le journal page à page, puis l'accusé (D2 à D13). Une
+///   seule à la fois ; les réveils reçus pendant l'une se fondent en une
+///   seule suivante ; un échec attend le réveil suivant, sans boucle de
+///   relance (D11) ;
+/// - **la file d'écritures** ([flushWrites()]) : chaque écriture entre sur
+///   disque avant son premier essai, part la plus ancienne d'abord, une à la
+///   fois, et le premier échec arrête la tournée, qui reprend après une
+///   attente de 30 s à 30 min (D14 à D21) ;
+/// - **l'effacement d'un compte** ([eraseData(of:openings:)], D8 bis).
+///
+/// Tout vit sur le main actor, le stockage compris : vérifier l'époque d'un
+/// compte puis écrire sa page se fait sans suspension entre les deux, ce que
+/// le verrou d'Android garantissait. Seules les requêtes suspendent, et tout
+/// ce qui suit une requête relit le stockage : une copie lue avant elle
+/// ressusciterait ce qu'un effacement a retiré pendant.
+///
+/// Sans SwiftUI ni SwiftData : il s'éprouve dans le harnais Linux, sur
+/// `InMemoryPersonalDataSource` et `InMemoryPersonalDataRepository` — les
+/// aperçus et la galerie aussi.
+@Observable
+@MainActor
+final class PersonalDataStore {
+
+    /// Ce que montrent les écrans pour le compte ouvert.
+    private(set) var state = PersonalDataState.loading
+
+    /// Le compte de la session, `nil` sans session.
+    private(set) var account: CatalogAccount?
+
+    /// Vrai pendant une relève, quel que soit son compte.
+    private(set) var isRefreshing = false
+
+    @ObservationIgnored private let source: any PersonalDataSource
+    @ObservationIgnored private let repository: any PersonalDataRepository
+    @ObservationIgnored private let retryPause: (Duration) async throws -> Void
+
+    /// Ce que garde le compte ouvert, tel qu'il est sur disque : l'écran le
+    /// relit à chaque changement sans repasser par le stockage.
+    @ObservationIgnored private var current: PersonalAccountData?
+
+    /// Vrai dès le premier [update(account:)] : avant lui, la session n'est
+    /// pas encore relue, et l'absence de compte ne dit pas « sans session ».
+    @ObservationIgnored private var knowsSession = false
+
+    /// L'époque de chaque compte : le nombre de ses effacements depuis le
+    /// démarrage (D8 bis). La mémoire suffit — le processus qui meurt emporte
+    /// le lecteur qui l'avait lue.
+    @ObservationIgnored private var epochs: [String: Int] = [:]
+
+    /// Le nombre d'ouvertures de chaque compte depuis le démarrage : la marque
+    /// d'une demande d'effacement (D8 bis).
+    @ObservationIgnored private var openingCounts: [String: Int] = [:]
+
+    // Les boucles en cours. Lues par les tests pour attendre leur fin sans
+    // compter les `yield`.
+    @ObservationIgnored private(set) var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var flushTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var flushAgain = false
+
+    /// L'attente après le prochain échec de la file (D19).
+    @ObservationIgnored private(set) var retryDelay = PersonalDataStore.minRetryDelay
+
+    /// D3 : la plus grande page que le serveur accepte.
+    static let pageSize = 500
+
+    /// D19 : l'attente après un échec de la file double de 30 s à 30 min.
+    static let minRetryDelay = Duration.seconds(30)
+    static let maxRetryDelay = Duration.seconds(30 * 60)
+
+    /// - Parameter retryPause: l'attente d'avant une nouvelle tournée de la
+    ///   file, après un échec. Elle doit lever `CancellationError` quand sa
+    ///   tâche est annulée, comme `Task.sleep` : un réveil l'interrompt.
+    init(
+        source: any PersonalDataSource,
+        repository: any PersonalDataRepository,
+        retryPause: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    ) {
+        self.source = source
+        self.repository = repository
+        self.retryPause = retryPause
+    }
+
+    // MARK: - Compte
+
+    /// Le compte de la session courante, ou `nil` sans session.
+    ///
+    /// Un autre compte montre ses propres données, et rien de celles d'avant
+    /// (D1) ; son ouverture relance une relève et une tournée de la file
+    /// (D10, D19). Le même compte ne fait rien : c'est ce qu'est un jeton
+    /// rafraîchi. Une déconnexion garde les données du compte (D8 bis) : la
+    /// reconnexion reprend à son curseur, et ses écritures en attente partent
+    /// alors (D18).
+    func update(account next: CatalogAccount?) {
+        guard !knowsSession || next != account else { return }
+        knowsSession = true
+        account = next
+        current = nil
+        guard let next else {
+            state = .signedOut
+            return
+        }
+        openingCounts[next.storageKey, default: 0] += 1
+        readOpenAccount()
+        refresh()
+        flushWrites()
+    }
+
+    // MARK: - Relève
+
+    /// Relance une relève (D10) : à l'ouverture de la pastille Favoris, au
+    /// retour au premier plan. Si la vue était illisible, sa lecture repart
+    /// aussi — c'est « Réessayer » (D26).
+    func refresh() {
+        if state == .unreadable { readOpenAccount() }
+        guard account != nil else { return }
+        if refreshTask != nil {
+            refreshAgain = true
+            return
+        }
+        refreshTask = Task { await runRefreshes() }
+    }
+
+    private func runRefreshes() async {
+        isRefreshing = true
+        repeat {
+            refreshAgain = false
+            await refreshOnce()
+        } while refreshAgain
+        isRefreshing = false
+        refreshTask = nil
+    }
+
+    /// Une relève du compte ouvert à son début. Elle écrit sous ce compte,
+    /// même si la session a changé depuis (D6) — mais le client ne rend
+    /// aucune réponse arrivée sous un autre titulaire : elle s'arrête alors,
+    /// et celle du nouveau compte part sur son propre réveil.
+    private func refreshOnce() async {
+        guard let account else { return }
+        let key = account.storageKey
+        // L'époque se lit avant la première requête : un effacement qui passe
+        // pendant l'une d'elles fait jeter sa réponse (D6).
+        let epoch = epochs[key, default: 0]
+        guard let start = try? stored(key) else { return }
+        // Avant toute lecture : ce que le serveur avait reçu jusque-là, cette
+        // relève le ramène (D16).
+        let deliveredThrough = start.writes.lastDeliveredID
+        var cursor = start.cursor
+        var lastWritten: Int64?
+        var snapshotTaken = false
+
+        do {
+            pages: while true {
+                guard let after = cursor else {
+                    // Une seule fois par relève : un serveur qui expirerait
+                    // aussitôt le curseur de son propre instantané ferait
+                    // tourner la boucle.
+                    guard !snapshotTaken else { break pages }
+                    snapshotTaken = true
+                    let snapshot = try await source.snapshot(for: account)
+                    let written = try write(key, epoch: epoch) { data in
+                        data.cursor = snapshot.cursor
+                        data.projection = PersonalProjection(snapshot: snapshot)
+                        if let deliveredThrough { data.writes.removeDelivered(through: deliveredThrough) }
+                    }
+                    guard written else { break pages }
+                    lastWritten = snapshot.cursor
+                    cursor = snapshot.cursor
+                    continue
+                }
+
+                let page: SyncChangesPage
+                do {
+                    page = try await source.changes(after: after, limit: Self.pageSize, for: account)
+                } catch ServerError.cursorExpired {
+                    // D5 : le journal ne remonte plus jusque-là. Jamais une
+                    // reprise au plus ancien gardé, qui sauterait en silence
+                    // ce que la purge a retiré : l'instantané remplace tout.
+                    cursor = nil
+                    continue
+                }
+
+                var changes: [PersonalProjection.Change] = []
+                var unreadable = false
+                for raw in page.changes {
+                    switch PersonalProjection.read(raw) {
+                    case .change(let change): changes.append(change)
+                    case .ignored: break
+                    case .unreadable: unreadable = true
+                    }
+                }
+                if unreadable {
+                    // D4 : un type connu illisible fait reprendre un
+                    // instantané, qui remplacera toute la projection.
+                    cursor = nil
+                    continue
+                }
+                // Un curseur qui n'avance pas, avec des pages annoncées
+                // encore, relirait la même page sans fin.
+                if page.hasMore, page.nextCursor <= after { break pages }
+
+                let written = try write(key, epoch: epoch) { data in
+                    data.projection.apply(changes)
+                    data.cursor = page.nextCursor
+                    // Les écritures remises quittent l'affichage avec la
+                    // dernière page seulement : avant, la projection ne les
+                    // porte peut-être pas encore (D16).
+                    if !page.hasMore, let deliveredThrough {
+                        data.writes.removeDelivered(through: deliveredThrough)
+                    }
+                }
+                guard written else { break pages }
+                lastWritten = page.nextCursor
+                cursor = page.nextCursor
+                if !page.hasMore { break pages }
+            }
+        } catch {
+            // Injoignable, panne, réponse illisible, base qui refuse : la
+            // projection d'avant reste, et la relève attend le réveil suivant
+            // (D11). Ce qu'elle a déjà écrit est accusé quand même (D13).
+        }
+
+        // L'accusé part après l'écriture durable, une fois, au mieux, pour le
+        // dernier curseur écrit (D13) ; son échec ne défait rien.
+        if let lastWritten, lastWritten != start.cursor {
+            try? await source.acknowledge(cursor: lastWritten, for: account)
+        }
+    }
+
+    // MARK: - Écritures
+
+    /// Pose ou retire le favori `entity`, sous `account` — le compte que
+    /// l'écran montrait au toucher.
+    ///
+    /// - Returns: `false` si `account` n'est plus le compte ouvert (l'action
+    ///   ne passe pas au compte suivant, D24), pour un identifiant que le
+    ///   serveur ne prendrait pas, ou si l'écriture n'a pas pu entrer en
+    ///   file : rien n'est écrit.
+    @discardableResult
+    func setFavorite(_ entity: ServerEntity, _ isFavorite: Bool, as account: CatalogAccount) -> Bool {
+        guard account == self.account, let write = PersonalWrite.favorite(entity, isFavorite) else { return false }
+        return enqueue(write, under: account.storageKey)
+    }
+
+    /// Inverse le favori `entity` tel que l'affichage le montre (D16).
+    @discardableResult
+    func toggleFavorite(_ entity: ServerEntity, as account: CatalogAccount) -> Bool {
+        guard account == self.account, let view = state.view else { return false }
+        return setFavorite(entity, !view.isFavorite(entity), as: account)
+    }
+
+    /// Pose la note `stars` sur `entity` (0 l'efface), sous `account`, refusée
+    /// comme [setFavorite(_:_:as:)] (D25).
+    @discardableResult
+    func rate(_ entity: ServerEntity, stars: Int, as account: CatalogAccount) -> Bool {
+        guard account == self.account, let write = PersonalWrite.rating(entity, stars: stars) else { return false }
+        return enqueue(write, under: account.storageKey)
+    }
+
+    /// L'époque de `account` : le lecteur la lit quand une piste commence, avec
+    /// son compte, et la rend à chaque écriture de signet (D8 bis, D29).
+    func epoch(of account: CatalogAccount) -> Int {
+        epochs[account.storageKey, default: 0]
+    }
+
+    /// Pose le signet de la piste sous `account`, le compte de la piste, si
+    /// ses données n'ont pas été effacées depuis `epoch` : une lecture
+    /// commencée avant l'effacement ne recrée rien (D8 bis).
+    ///
+    /// Le compte n'a pas à être ouvert : une simple déconnexion ne change pas
+    /// l'époque, et l'écriture attend la reconnexion du compte (D18).
+    @discardableResult
+    func setBookmark(trackID: String, at position: Duration, as account: CatalogAccount, epoch: Int) -> Bool {
+        guard epoch == self.epoch(of: account),
+              let write = PersonalWrite.bookmark(trackID: trackID, position: position)
+        else { return false }
+        return enqueue(write, under: account.storageKey)
+    }
+
+    /// Efface le signet de la piste, aux conditions de
+    /// [setBookmark(trackID:at:as:epoch:)].
+    @discardableResult
+    func removeBookmark(trackID: String, as account: CatalogAccount, epoch: Int) -> Bool {
+        guard epoch == self.epoch(of: account), let write = PersonalWrite.removeBookmark(trackID: trackID)
+        else { return false }
+        return enqueue(write, under: account.storageKey)
+    }
+
+    /// Le signet de la piste sous `account`, tel que l'affichage le montre ;
+    /// `nil` sans signet, ou si `account` n'est pas le compte ouvert.
+    func bookmark(trackID: String, under account: CatalogAccount) -> ServerBookmark? {
+        guard account == self.account else { return nil }
+        return state.view?.bookmark(trackID: trackID)
+    }
+
+    /// Met `write` en file sous `key`, sur disque avant tout essai (D14),
+    /// puis réveille la file.
+    private func enqueue(_ write: PersonalWrite, under key: String) -> Bool {
+        // D21 bis : une file que la sauvegarde de l'appareil emporterait ne
+        // prend rien — restaurée ailleurs, elle repartirait.
+        guard repository.canKeepWrites() else { return false }
+        do {
+            var data = try stored(key)
+            data.writes.enqueue(write)
+            try commit(data, for: key)
+        } catch {
+            return false
+        }
+        flushWrites()
+        return true
+    }
+
+    // MARK: - File d'écritures
+
+    /// Relance une tournée de la file sans attendre (D19) : une écriture
+    /// notée, une session ouverte, le retour au premier plan. Interrompt
+    /// l'attente qui suit un échec.
+    func flushWrites() {
+        retryTask?.cancel()
+        retryTask = nil
+        if flushTask != nil {
+            flushAgain = true
+            return
+        }
+        flushTask = Task { await runFlushes() }
+    }
+
+    /// Comment finit une tournée.
+    private enum FlushOutcome {
+
+        /// Plus rien à remettre pour le compte ouvert.
+        case emptied
+
+        /// Pas de session, ou la session refuse : on attend qu'elle change.
+        case blocked
+
+        /// Le serveur n'a pas pris l'écriture de tête : nouvelle tournée
+        /// après l'attente.
+        case failed
+    }
+
+    private func runFlushes() async {
+        var outcome = FlushOutcome.emptied
+        repeat {
+            flushAgain = false
+            outcome = await flushRound()
+        } while flushAgain
+        flushTask = nil
+        guard outcome == .failed else { return }
+        let delay = retryDelay
+        retryDelay = min(retryDelay * 2, Self.maxRetryDelay)
+        retryTask = Task { [retryPause] in
+            do {
+                try await retryPause(delay)
+            } catch {
+                return
+            }
+            self.retryTask = nil
+            self.flushWrites()
+        }
+    }
+
+    /// Remet les écritures du compte ouvert, la plus ancienne d'abord, jusqu'à
+    /// vider sa file ou au premier échec (D19) ; puis réveille la relève si
+    /// l'une d'elles a été remise (D10) — même si la marque de la remise a
+    /// échoué ensuite.
+    private func flushRound() async -> FlushOutcome {
+        var delivered = 0
+        defer { if delivered > 0 { refresh() } }
+
+        while true {
+            // Une écriture ne part que vers le compte qui l'a faite (D18) :
+            // celles des autres comptes attendent leur session.
+            guard let account else { return .blocked }
+            let key = account.storageKey
+            guard let data = try? stored(key) else { return .failed }
+            guard let pending = data.writes.next else { return .emptied }
+
+            var markRefused = false
+            let delivery: WriteDelivery
+            do {
+                delivery = try await source.deliver(pending.write, operationID: pending.operationID, for: account) {
+                    // Juste avant l'envoi, la session obtenue : le serveur a
+                    // pu l'appliquer même sans réponse, elle ne se remplace
+                    // plus (D17). Remplacée ou retirée depuis sa lecture, elle
+                    // ne part pas.
+                    do {
+                        return try self.modify(key) { $0.writes.markTried(pending.id) }
+                    } catch {
+                        markRefused = true
+                        return false
+                    }
+                }
+            } catch {
+                switch Self.outcome(of: error) {
+                case .stays:
+                    return .failed
+                case .blocked:
+                    return .blocked
+                case .abandoned:
+                    // D20 : 404 ou 422 ne changeront pas en renvoyant.
+                    // L'écriture quitte la file, et l'affichage revient à la
+                    // projection.
+                    guard (try? modify(key, { $0.writes.remove(pending.id) })) != nil else { return .failed }
+                    retryDelay = Self.minRetryDelay
+                    continue
+                case .conflict:
+                    _ = try? modify(key) { $0.writes.renewOperation(pending.id) }
+                    return .failed
+                case .counted:
+                    _ = try? modify(key) { $0.writes.countFailure(pending.id) }
+                    return .failed
+                }
+            }
+
+            switch delivery {
+            case .delivered:
+                delivered += 1
+                retryDelay = Self.minRetryDelay
+                // Elle reste sur l'affichage jusqu'à la relève qui la ramène
+                // (D16). Si la marque échoue, elle repartira avec son
+                // identifiant d'opération : le serveur la reconnaîtra (D15).
+                guard (try? modify(key, { $0.writes.markDelivered(pending.id) })) != nil else { return .failed }
+            case .withdrawn:
+                // Remplacée ou retirée entre sa lecture et sa marque : celle
+                // qui la suit passe ensuite. Une marque que la base refuse,
+                // elle, arrête la tournée — sans quoi elle tournerait sur
+                // place.
+                if markRefused { return .failed }
+            }
+        }
+    }
+
+    /// Ce qu'un échec d'envoi décide de l'écriture : le tableau de D20.
+    private enum FailureOutcome {
+
+        /// Elle reste, sans essai compté, et la tournée reprendra après
+        /// l'attente.
+        case stays
+
+        /// Elle reste, sans essai compté, jusqu'à ce que la session change.
+        case blocked
+
+        /// Elle sort de la file.
+        case abandoned
+
+        /// Un nouvel identifiant d'opération, et un essai compté.
+        case conflict
+
+        /// Elle reste, un essai compté.
+        case counted
+    }
+
+    private static func outcome(of error: any Error) -> FailureOutcome {
+        switch error {
+        // Une autre session, une déconnexion, un renouvellement refusé pour
+        // de bon, un second 401 : on attend que la session change (D18, D20).
+        case is CancellationError: .blocked
+        case ServerError.unauthorized, ServerError.forbidden: .blocked
+        case ServerError.notFound, ServerError.validation: .abandoned
+        // Jamais sur le 409 seul : `cursor_expired` n'a rien à faire ici, et
+        // tombe avec les échecs comptés.
+        case ServerError.operationConflict: .conflict
+        case let error as ServerError where error.isRetriable: .stays
+        // Une redirection n'est pas suivie : un relais vers sa page de
+        // connexion passerait sinon pour une écriture remise.
+        case ServerError.unexpected(let status, _) where (300..<400).contains(status): .stays
+        case is URLError: .stays
+        default: .counted
+        }
+    }
+
+    // MARK: - Effacement
+
+    /// Le nombre d'ouvertures de `account` depuis le démarrage : à lire au
+    /// moment de la demande d'effacement, avant la déconnexion.
+    func openings(of account: CatalogAccount) -> Int {
+        openingCounts[account.storageKey, default: 0]
+    }
+
+    /// Efface tout ce que `account` garde sur l'appareil — curseur,
+    /// projection et écritures en attente —, et lui seul (D8 bis).
+    ///
+    /// La demande vaut pour la session fermée quand le compte avait été
+    /// ouvert `openings` fois ([openings(of:)]). S'il est ouvert, ou s'est
+    /// rouvert depuis, elle est abandonnée : ses données sont de nouveau
+    /// celles d'une session, avec ses écritures pas encore envoyées.
+    ///
+    /// L'époque du compte avance d'abord, même si l'effacement échoue : une
+    /// relève en vol jette ce qu'elle a lu, et un signet d'une lecture
+    /// commencée avant n'entre plus en file.
+    func eraseData(of account: CatalogAccount, openings: Int) -> PersonalDataErasure {
+        let key = account.storageKey
+        guard account != self.account, openingCounts[key, default: 0] == openings else { return .abandoned }
+        epochs[key, default: 0] += 1
+        do {
+            try repository.erase(key)
+            return .erased
+        } catch {
+            return .failed
+        }
+    }
+
+    // MARK: - Stockage
+
+    /// Ce que garde `key`, tel qu'il est sur disque.
+    private func stored(_ key: String) throws -> PersonalAccountData {
+        if key == account?.storageKey, let current { return current }
+        return try repository.load(key)
+    }
+
+    /// Écrit une page ou un instantané de la relève sous `key`, si le compte
+    /// n'a pas été effacé depuis `epoch` (D6).
+    ///
+    /// - Returns: `false` si la réponse est jetée.
+    private func write(_ key: String, epoch: Int, _ change: (inout PersonalAccountData) -> Void) throws -> Bool {
+        guard epochs[key, default: 0] == epoch else { return false }
+        var data = try stored(key)
+        change(&data)
+        try commit(data, for: key)
+        return true
+    }
+
+    /// Relit `key`, le change et l'écrit s'il a changé.
+    ///
+    /// Relu à chaque fois : la copie d'avant une requête ressusciterait ce
+    /// qu'un effacement a retiré pendant.
+    @discardableResult
+    private func modify<Result>(_ key: String, _ change: (inout PersonalAccountData) -> Result) throws -> Result {
+        let before = try stored(key)
+        var data = before
+        let result = change(&data)
+        if data != before { try commit(data, for: key) }
+        return result
+    }
+
+    /// Sauvegarde `data`, puis le montre s'il est au compte ouvert.
+    private func commit(_ data: PersonalAccountData, for key: String) throws {
+        try repository.save(data, for: key)
+        guard let account, key == account.storageKey else { return }
+        current = data
+        state = .ready(data.projection.view(for: account, with: data.writes))
+    }
+
+    /// Lit ce que garde le compte ouvert, et le montre ; une base illisible
+    /// le dit (D26).
+    private func readOpenAccount() {
+        guard let account else { return }
+        state = .loading
+        do {
+            let data = try repository.load(account.storageKey)
+            current = data
+            state = .ready(data.projection.view(for: account, with: data.writes))
+        } catch {
+            current = nil
+            state = .unreadable
+        }
+    }
+}
