@@ -78,6 +78,31 @@ struct WriteQueueTests {
         #expect(queue.items.first?.id == 2)
     }
 
+    /// D21 : la tête essayée et pas encore remise ne sort pas par le
+    /// plafond — le serveur a pu l'appliquer — et n'y compte pas : la
+    /// suivante sort à sa place. Remise, elle sort comme les autres.
+    @Test func capacitySparesTheTriedHead() {
+        func favorite(_ index: Int) -> PersonalWrite {
+            .setFavorite(ServerEntity(.track, id: String(format: "00000000-0000-4000-8000-%012d", index)), isFavorite: true)
+        }
+        var queue = WriteQueue()
+        let head = queue.enqueue(favorite(0))
+        _ = queue.markTried(head.id)
+        for index in 1...(WriteQueue.capacity + 1) {
+            queue.enqueue(favorite(index))
+        }
+
+        #expect(queue.items.count == WriteQueue.capacity + 1)
+        #expect(queue.items.first?.id == head.id)
+        #expect(queue.items.dropFirst().first?.id == 3)
+
+        queue.markDelivered(head.id)
+        queue.enqueue(favorite(WriteQueue.capacity + 2))
+
+        #expect(queue.items.count == WriteQueue.capacity)
+        #expect(queue.items.first?.id == 4)
+    }
+
     /// D16 : la relève retire les remises jusqu'au rang noté, pas celles qui
     /// sont arrivées après, ni celles qui attendent encore.
     @Test func removesDeliveredWritesUpToTheNotedOne() throws {
