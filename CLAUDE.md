@@ -365,13 +365,15 @@ d'écrire), quand la file est vidée (la fin de file, elle, efface : la piste es
 forcée ne prévient pas) et à `willTerminate`, à 30 s au moins du début
 (la cible d'un saut encore en vol plutôt que la position d'avant, garde non éprouvée) ; à 60 s de
 la fin ou moins, ou au terme de la piste, il s'efface — et la piste finie ne le réécrit pas avant
-d'être relancée. Une file orpheline écrit encore, sous son compte et son époque : D18 la fait
+d'être relancée ; répétée, elle part du début sans relire son signet, même si la base a refusé de
+l'effacer. Une file orpheline écrit encore, sous son compte et son époque : D18 la fait
 attendre le retour de ce compte, D8 bis la refuse après un effacement. La reprise s'annonce
 (`resumeNotice`, `BookmarkNoticeBar`) au-dessus du mini-lecteur de chaque onglet et de l'écran
 serveur, et sous la barre du lecteur plein écran ; « Depuis le début »
 (`restartFromBeginning(_:)`) ne vaut que pour la lecture reprise, numérotée par
 `PlayerBookmarks`, ramène à 0:00 puis efface le signet, et un refus de la base se dit
-(`bookmarkRemovalFailure`, « Réessayer »). `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
+(`bookmarkRemovalFailure`, « Réessayer », tant qu'aucun signet ne s'est écrit depuis). Ces gestes ne
+valent que sous le compte ouvert : le compte quitté emporte les deux avis. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
 quitté finit son morceau — son ticket est scellé —, puis se vide, même si ce compte revient
@@ -512,7 +514,8 @@ plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pou
 `PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque). Celles
 des signets : `BookmarkRulesTests` (piste longue, seuils de reprise et d'écriture, effacement
 près de la fin) et `PlayerBookmarksTests` (reprise lue sous le compte ouvert, écriture à la
-position atteinte, rien pour un fichier ni une piste courte, piste finie non réécrite, époque,
+position atteinte, rien pour un fichier ni une piste courte, piste finie non réécrite ni reprise
+à sa répétition, époque,
 file orpheline, « Depuis le début » limité à la lecture reprise).
 
 Dix-neuf exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
@@ -529,7 +532,8 @@ chargement, une source à la fois, compte quitté, même revenu), `RemoteBookmar
 (AVFoundation, les signets au lecteur : reprise par le ticket, saut gardé jusqu'à l'item prêt et
 lié à sa piste, écriture à la pause, système
 comprise, au changement de piste, à la relance de la même, à l'arrêt et en quittant l'application — notifications d'arrière-plan et de fin
-postées par le test —, effacement au terme, « Depuis le début » et son échec),
+postées par le test —, effacement au terme, répétition depuis le début, « Depuis le début » et son
+échec, avis retirés au compte quitté, réessai caduc après une écriture),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
