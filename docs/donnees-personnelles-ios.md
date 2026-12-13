@@ -1,0 +1,173 @@
+# Les données personnelles du serveur, côté iOS
+
+La spec qui fait foi est celle d'Android :
+[`docs/donnees-personnelles.md`](https://github.com/InstaZDLL/waveflow-android/blob/main/docs/donnees-personnelles.md),
+règles D1 à D30. Ce document ne dit que ce qu'iOS en adapte, et pourquoi. Une
+règle qui n'y figure pas s'applique telle quelle.
+
+Ce lot (H1) est le socle, sans écran : le client des routes de RFC-003, la
+projection par compte, la relève, la file d'écritures et l'effacement d'un
+compte. Les cœurs, les étoiles, la pastille « Favoris » et la lecture de
+`starred_at` / `user_rating` dans le catalogue viennent avec H2 ; les signets
+au lecteur et « Depuis le début », avec H3.
+
+## Les pièces
+
+| Pièce | Fichier | Rôle |
+|---|---|---|
+| Types du domaine | `Model/PersonalData.swift` | ce que montrent les écrans (`PersonalDataView`, `PersonalDataState`) |
+| Contrat du serveur | `Model/PersonalDataSource.swift` | instantané, journal, accusé, écriture |
+| Écritures et file | `Model/PersonalWrites.swift` | `PersonalWrite`, `WriteQueue` (D14 à D21) |
+| Projection | `Model/PersonalProjection.swift` | instantané, lecture du journal, superposition de la file (D2 à D9, D16) |
+| Relève, file, effacement | `Data/PersonalDataStore.swift` | les trois boucles, sur le main actor |
+| Stockage | `Data/PersonalDataRepository.swift`, `Data/SwiftDataPersonalDataRepository.swift` | un enregistrement par compte |
+| Client | `Server/SyncClient.swift`, `Server/SyncPayload.swift` | les routes, par `CatalogClient` |
+| Faux serveur | `Data/InMemoryPersonalDataSource.swift` | tests, aperçus, galerie |
+
+Tout ce qui décide (projection, file, store) ne dépend que de Foundation et
+s'éprouve dans le harnais Linux. SwiftData ne fait que ranger.
+
+## Ce qu'iOS adapte
+
+### Un enregistrement par compte, et le main actor au lieu d'un verrou (D1, D2, D3, D6, D8 bis, D16)
+
+Android tient une table par sorte et ouvre ses transactions à la main, sous
+un verrou partagé avec l'effacement. iOS garde **un enregistrement par
+compte** (`PersonalAccountRecord`, clé `CatalogAccount.storageKey` : l'origine
+du serveur, « # », le nom d'utilisateur), qui porte en un bloc le curseur, la
+projection et la file d'écritures. Une seule sauvegarde est la transaction :
+l'instantané qui remplace tout (D2), la page écrite avec son curseur (D3), les
+écritures remises retirées avec la dernière page (D16), l'effacement (D8 bis).
+
+`PersonalDataStore` et son dépôt vivent sur le **main actor**, et le dépôt est
+synchrone : vérifier l'époque d'un compte puis écrire sa page se fait sans
+suspension entre les deux. C'est ce que le verrou d'Android garantissait. Seules
+les requêtes suspendent, et tout ce qui suit une requête relit le stockage.
+
+### Une session changée pendant une relève la jette (D6)
+
+Android range la réponse sous le compte du jeton qui l'a obtenue, même si la
+session a changé entre-temps. iOS passe par `CatalogClient`, dont la règle est
+plus stricte : une requête dont le serveur ou le compte change pendant qu'elle
+court devient une `CancellationError`, quelle qu'en soit l'issue. La relève
+s'arrête donc sans rien écrire, et la suivante de ce compte repart de son
+curseur : rien ne se perd, une relève est refaite.
+
+### 401 renouvelé, 403 non (D12, D20)
+
+`CatalogClient` renouvelle la session et rejoue **une** fois sur un `401`
+seulement ; un `403` remonte tel quel. Pour la file, un `401` refusé deux fois
+et un `403` ont le même effet qu'un refus chez Android : l'écriture reste,
+sans essai compté, et la tournée s'arrête jusqu'à ce que la session change
+(`update(account:)`) ou que l'application revienne au premier plan. Le
+catalogue, les pochettes et le flux suivent déjà cette règle ; la changer pour
+la seule file aurait fait deux politiques de session.
+
+### Une redirection n'est jamais une écriture remise (D20)
+
+`URLSession` suit les redirections sans le dire. Un relais qui renverrait une
+écriture vers sa page de connexion répondrait `200` depuis une autre adresse,
+et l'écriture passerait pour remise. `CatalogClient` compare donc l'adresse de
+la réponse à celle demandée pour toute méthode autre que `GET`, et lève
+`ServerError.redirected` ; la file traite ce cas comme un `3xx` d'Android :
+l'écriture reste, sans essai compté.
+
+### Pas de suivi du réseau (D19)
+
+Android relance une tournée au retour du réseau pendant l'attente qui suit un
+échec. iOS ne suit pas le réseau (pas de `NWPathMonitor`) : une tournée part
+quand une écriture est notée, à l'ouverture d'une session, au premier plan, et
+à la fin de l'attente de 30 s à 30 min. Le retour au premier plan relance aussi
+la relève et la file, ce qui couvre l'usage courant (couper le mode avion, puis
+revenir dans l'application).
+
+### Le plafond de la file est par compte (D21)
+
+Android plafonne la file à 1 000 écritures en tout ; iOS, à 1 000 **par
+compte**, puisque chaque compte a son enregistrement. Un compte n'évince pas
+les écritures d'un autre.
+
+### La base hors des sauvegardes, au lieu de la purge d'une file restaurée (D21 bis, D30)
+
+Android garde ses tables dans `waveflow.db`, qui suit la sauvegarde, et purge
+à l'ouverture la file d'une installation sans sa marque. iOS range les données
+personnelles dans **leur propre base**, `Application Support/PersonalData/PersonalData.store`
+— jamais dans `Playlists.store`, qui tient les playlists et l'historique
+local —, et pose `isExcludedFromBackup` sur le **dossier** avant le premier
+fichier. Une sauvegarde n'emporte donc ni la projection ni la file : une
+restauration repart d'un instantané (D2), et rien de restauré ne part ni ne
+s'affiche. L'effet de D21 bis, sans purge à l'ouverture.
+
+Le trousseau, lui, suit les sauvegardes chiffrées (`SessionStorage` est en
+`AfterFirstUnlock`, pas `ThisDeviceOnly`) : la session revient, la file non.
+
+Si l'exclusion ne se pose pas, la **file se ferme** : toute écriture est
+refusée (`canKeepWrites()`), et l'exclusion est retentée à l'écriture
+suivante. La projection, elle, reste lisible.
+
+Une base illisible est **effacée** et recréée (les fichiers `-wal` et `-shm`
+avec), là où les playlists sont écartées : ce n'est qu'une copie du serveur,
+que la relève suivante reconstruit ; seules les écritures pas encore remises
+s'y perdent, et une base qui ne se relit plus ne les aurait jamais rendues. Si
+la base recréée ne s'ouvre pas non plus, le lancement continue sur un dépôt en
+mémoire, que rien ne sauvegarde.
+
+Pas de migration (D30) : la base est neuve, son schéma n'a qu'une entité.
+
+### Pas d'appareil sur les écritures (D22)
+
+Comme Android : `X-WaveFlow-Device-Id` n'est jamais envoyé avec une écriture.
+Un appareil révoqué ferait répondre `422` à toutes les écritures, pour
+toujours. L'accusé de réception (`PUT /sync/ack`), lui, porte l'appareil de la
+session qui l'envoie, que le serveur exige.
+
+### La session relue au lancement (D10)
+
+La relève part « au démarrage, une fois la session relue ». Avant ce lot,
+`ServerConnection.restore()` n'était appelé que par l'écran du serveur et par
+les réglages ; `WaveFlowApp` l'appelle désormais à sa construction. `restore()`
+ne fait rien si une session est déjà là, et un trousseau illisible au
+lancement laisse les écrans la relire comme avant
+(`ServerConnectionTests.laterRestoreReadsAStorageUnreadableAtLaunch`). Effet de
+bord : en mode local, `CatalogStore` apprend le compte dès le lancement et
+charge ses premières pages, comme il le faisait jusque-là à la première
+ouverture des réglages.
+
+### L'effacement et l'époque (D8 bis)
+
+Les règles sont celles d'Android ; seule la forme change. `eraseData(of:openings:)`
+prend le compte et le nombre de ses ouvertures noté à la demande
+(`openings(of:)`), et rend `erased`, `abandoned` (le compte est ouvert, ou
+s'est rouvert depuis) ou `failed`. L'époque avance avant l'effacement, même
+s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
+
+### Ce qui reste à Android ou à plus tard
+
+- **Les fiches (D27)** : H2, avec la lecture du catalogue.
+- **Les playlists du serveur** : ce lot les ignore, comme les partages et la
+  file du serveur (D9), et fait avancer le curseur sans elles. Un futur lot qui
+  les garderait devra donc **effacer les curseurs** de tous les comptes, comme
+  la migration PL6 d'Android, pour que chaque compte reprenne un instantané.
+  L'avertissement est aussi en tête de `Model/PersonalData.swift`.
+
+## Ce qui n'est pas éprouvé
+
+- **Une vraie restauration de sauvegarde.** Le test
+  `SwiftDataPersonalDataRepositoryTests.directoryIsExcludedFromBackup` relit
+  `isExcludedFromBackup` sur le dossier, par une URL neuve : l'exclusion est
+  bien posée. Qu'iCloud ou une sauvegarde chiffrée par le Finder la respecte,
+  et qu'une restauration ramène la session sans la base, ne se teste pas.
+- **Un vrai serveur.** Le client est éprouvé contre `StubServer`
+  (`SyncClientTests`), la relève et la file contre `InMemoryPersonalDataSource`,
+  qui rejoue les règles du serveur lues dans son code (identifiant d'opération
+  reconnu avant l'entité, `cursor_expired` sous le plancher du journal,
+  validation d'`after` et de `limit`).
+- **La redirection d'un vrai relais.** `StubServer` simule une redirection
+  `307` vers une autre page du même hôte ; un `302` ou `303`, qu'`URLSession`
+  transforme en `GET`, n'est pas éprouvé, mais lève la même erreur.
+- **Les courses entre fils.** Tout est sur le main actor, sauf les requêtes :
+  un effacement pendant une relève est éprouvé
+  (`PersonalDataStoreTests.erasureDiscardsARefreshInFlight`), comme une
+  écriture remplacée avant son envoi ; une session changée entre la lecture
+  d'une écriture et son envoi repose sur `CatalogClient`, non éprouvée ici.
+- **Rien n'est vu à l'écran** : ce lot n'en a pas.

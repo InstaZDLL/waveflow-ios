@@ -28,8 +28,11 @@ le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses 
 catalogue et ses règles (`UI/Server/CatalogStore.swift`, qui importe `Observation` lui-même ;
 `UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), le cache
 disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
-`Server/SharedLoads.swift`), et le résolveur des tickets de flux du lecteur
-(`Playback/StreamResolver.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`Server/SharedLoads.swift`), le résolveur des tickets de flux du lecteur
+(`Playback/StreamResolver.swift`), et le socle des données personnelles du serveur
+(`Data/PersonalDataRepository.swift`, `Data/PersonalDataStore.swift`, qui importe `Observation`
+lui-même, `Data/InMemoryPersonalDataSource.swift`, `Server/SyncPayload.swift` ; ses types sont dans
+`Model/`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -58,7 +61,9 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Library/LibraryRules.swift WaveFlow/UI/Browse/CollectionRules.swift \
   WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift \
   WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift \
-  WaveFlow/Playback/StreamResolver.swift
+  WaveFlow/Playback/StreamResolver.swift \
+  WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
+  WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -335,6 +340,27 @@ lecture du serveur ne touchent pas le réseau : `PlaybackController` reçoit une
 d'items (`makeItem`), et la suite y met un item servi par un chargeur de ressources qui ne
 répond jamais.
 
+**Les données personnelles du compte** — favoris, notes, historique des écoutes terminées,
+signets — suivent les règles D1 à D30 d'Android (`../waveflow-android/docs/donnees-personnelles.md`) ;
+`docs/donnees-personnelles-ios.md` ne dit que ce qu'iOS adapte. `PersonalDataStore`, construit
+une fois par `WaveFlowApp` et posé dans l'environnement, tient trois boucles sur le main actor :
+la **relève** (`refresh()` : instantané sans curseur, journal par pages de 500, accusé après
+l'écriture durable ; une à la fois, réveils fondus, aucune relance sur échec), la **file
+d'écritures** (`flushWrites()` : chaque écriture entre sur disque avant son premier essai avec
+son identifiant d'opération, `X-WaveFlow-Operation-Id`, jamais d'appareil) et l'**effacement**
+d'un compte (`eraseData(of:openings:)`, dont l'écran viendra avec les cœurs). `RootView` lui
+passe le compte (`update(account:)`) avec le catalogue, et le relance au premier plan ;
+`WaveFlowApp` relit donc la session dès son lancement (`connection.restore()`), et plus
+seulement à l'ouverture d'un écran du serveur. Le client est `CatalogClient` lui-même
+(`Server/SyncClient.swift`), avec ses règles de session ; une écriture dont la réponse vient
+d'une autre adresse (redirection suivie) lève `ServerError.redirected`, jamais un succès.
+Chaque compte a **un enregistrement** (curseur, projection et file en un bloc : une sauvegarde
+est la transaction) dans sa propre base, `Application Support/PersonalData/PersonalData.store`,
+jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file refuse toute
+écriture tant que l'exclusion ne se pose pas. Les playlists, partages et file du serveur sont
+ignorés et le curseur avance sans eux : le lot qui gardera les playlists devra effacer les
+curseurs (PL6 d'Android).
+
 ## Design : Sonic Editorial
 
 La direction artistique est **Sonic Editorial**, commune à Android et iOS. La spec qui fait foi est
@@ -382,7 +408,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-cinq suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-neuf suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -418,9 +444,13 @@ une fois, tout vidé au changement de compte, requête oubliée hors de son serv
 doublons enchaînée et bornée, abandon de la source noté en échec réessayable). Celles des
 pochettes du serveur : `ArtworkDiskCacheTests` (empreintes acceptées et refusées, un dossier par
 serveur, nom borné à 255 octets sans toucher aux noms courts, fichier relu) et `SharedLoadsTests` (un chargement par clé, chaque attente libre de
-partir, le chargement annulé avec la dernière).
+partir, le chargement annulé avec la dernière). Celles des données personnelles :
+`PersonalProjectionTests` (instantané, lecture de chaque changement du journal, file posée
+par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, essais comptés,
+plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
+`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque).
 
-Quinze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Dix-sept exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -431,7 +461,10 @@ Quinze exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHar
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
 chargement, une source à la fois, compte quitté, même revenu),
-`AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests` et `ServerArtworkLoaderTests` (interception par `URLProtocol`, via le helper commun
+`SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
+dossier),
+`AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests` et
+`SyncClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests
