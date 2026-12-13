@@ -137,7 +137,12 @@ private struct FavoriteTrackRow: View {
                 )
             }
         }
-        .task(id: attempt) { await catalog.cards.load(row.entity) }
+        // Le compte fait partie de la clé : sous un autre compte qui a le même
+        // favori, la ligne peut survivre au changement (la vue du nouveau
+        // compte se lit dans le même rendu) et doit redemander sa fiche.
+        .task(id: CardRequest(account: catalog.account, attempt: attempt)) {
+            await catalog.cards.load(row.entity)
+        }
     }
 }
 
@@ -165,7 +170,12 @@ private struct FavoriteCollectionRow: View {
                 }
             }
         }
-        .task(id: attempt) { await catalog.cards.load(row.entity) }
+        // Le compte fait partie de la clé : sous un autre compte qui a le même
+        // favori, la ligne peut survivre au changement (la vue du nouveau
+        // compte se lit dans le même rendu) et doit redemander sa fiche.
+        .task(id: CardRequest(account: catalog.account, attempt: attempt)) {
+            await catalog.cards.load(row.entity)
+        }
     }
 
     private var artworkHash: String? {
@@ -188,4 +198,11 @@ private struct FavoriteCollectionRow: View {
         if case .artist(let artist) = row.card { return artist.albumCount.map(albumCountLabel) }
         return row.subtitle
     }
+}
+
+/// La clé de la tâche d'une ligne : un nouvel essai, ou un autre compte,
+/// relance sa demande.
+private struct CardRequest: Equatable {
+    let account: CatalogAccount?
+    let attempt: Int
 }

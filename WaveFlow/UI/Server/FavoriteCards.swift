@@ -112,7 +112,10 @@ final class FavoriteCards {
                 return Task.isCancelled ? nil : .failed
             }
         }
-        guard let lookup, generation == self.generation else { return }
+        // Une fiche rendue entre-temps par un détail ou une recherche
+        // ([remember(_:)]) est plus sûre qu'un échec ou un 404 tardifs : elle
+        // reste.
+        guard let lookup, generation == self.generation, lookups[entity] == nil else { return }
         lookups[entity] = lookup
     }
 

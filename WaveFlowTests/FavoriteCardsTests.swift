@@ -105,6 +105,24 @@ struct FavoriteCardsTests {
         #expect(cards.lookups[ServerEntity(.album, id: "a1")] == .loaded(.album(album)))
     }
 
+    /// Le détail d'un album, ouvert pendant que sa ligne attend sa fiche, la
+    /// rend : l'échec qui arrive ensuite ne la remplace pas.
+    @Test func cardRememberedDuringItsLoadOutlivesALateFailure() async {
+        let source = source()
+        let cards = cards(source)
+        let entity = ServerEntity(.album, id: "a1")
+        source.hold()
+
+        let load = Task { await cards.load(entity) }
+        await source.callsReceived(1)
+        cards.remember([.album(album)])
+        source.failure = URLError(.notConnectedToInternet)
+        source.releaseHeld()
+        await load.value
+
+        #expect(cards.lookups[entity] == .loaded(.album(album)))
+    }
+
     // MARK: - Pas de rafale
 
     /// Deux lignes de la même fiche n'en font qu'une requête.

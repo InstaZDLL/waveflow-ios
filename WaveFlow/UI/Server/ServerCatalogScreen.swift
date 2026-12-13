@@ -113,7 +113,9 @@ private struct CatalogHome: View {
                 }
             }
             // La pastille Favoris relance une relève à son ouverture (D10),
-            // comme au retour sur l'écran quand elle était ouverte.
+            // et à chaque apparition de l'écran serveur où elle est restée
+            // ouverte (retour du mode appareil) ; le retour d'une page
+            // poussée n'en relance pas.
             .onChange(of: view, initial: true) { _, view in
                 if view == .favorites { personalData.refresh() }
             }

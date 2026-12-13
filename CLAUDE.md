@@ -470,7 +470,8 @@ doublons enchaînée et bornée, abandon de la source noté en échec réessayab
 par un détail). Celles des favoris et des notes : `PersonalRulesTests` (quand le cœur et
 « Noter… » s'offrent, l'étoile qui efface, la feuille cachée ou fermée, la pastille Favoris et
 ses lignes) et `FavoriteCardsTests` (une fiche lue une fois, 404 gardé, échec redemandé, jamais
-deux fois à la fois, quatre requêtes au plus, attente annulée, rien sous un autre compte). Celles des
+deux fois à la fois, quatre requêtes au plus, attente annulée, rien sous un autre compte, fiche
+rendue par un détail gardée face à un échec tardif). Celles des
 pochettes du serveur : `ArtworkDiskCacheTests` (empreintes acceptées et refusées, un dossier par
 serveur, nom borné à 255 octets sans toucher aux noms courts, fichier relu) et `SharedLoadsTests` (un chargement par clé, chaque attente libre de
 partir, le chargement annulé avec la dernière). Celles des données personnelles :

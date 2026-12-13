@@ -77,7 +77,12 @@ struct ServerScreen: View {
             set: { if !$0 { failedErasure = nil } },
         )) {
             Button("Réessayer") {
-                if let request = failedErasure { erase(request) }
+                // Après la fermeture de l'alerte, qui remet `failedErasure` à
+                // nil : un nouvel échec, posé avant elle, serait effacé avec
+                // et ne se dirait plus.
+                guard let request = failedErasure else { return }
+                failedErasure = nil
+                Task { erase(request) }
             }
             Button("OK", role: .cancel) { failedErasure = nil }
         } message: {
