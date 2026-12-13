@@ -708,6 +708,30 @@ struct PersonalDataStoreTests {
         #expect(source.acknowledgements[first] == [0, 501])
     }
 
+    /// D6, D13 : effacé puis rouvert pendant que l'accusé obtenait sa
+    /// session — un 401 renouvelé, avant le rejeu —, le compte ne voit pas
+    /// partir l'accusé d'avant ; seul celui de sa nouvelle relève part.
+    @Test func erasureWhileTheAcknowledgementObtainsItsSessionSendsNothing() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        source.setFavorite(track, true, by: first)
+        let store = store(source)
+        var erased = false
+        source.obtainingAcknowledgementSession = { [first] in
+            guard !erased else { return }
+            erased = true
+            let openings = store.openings(of: first)
+            store.update(account: nil)
+            #expect(store.eraseData(of: first, openings: openings) == .erased)
+            store.update(account: first)
+        }
+
+        store.update(account: first)
+        await settle(store)
+
+        #expect(erased)
+        #expect(source.acknowledgements[first]?.count == 1)
+    }
+
     /// D8 bis : effacé pendant qu'une écriture obtenait sa session, le compte
     /// rouvert ne voit ni partir l'écriture d'avant, ni la sienne marquée à
     /// sa place — la nouvelle file reprend les mêmes rangs.

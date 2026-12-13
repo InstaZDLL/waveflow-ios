@@ -81,6 +81,28 @@ struct SyncClientTests {
         #expect(json["cursor"] as? Int == 42)
     }
 
+    /// Un 401 renouvelle et rejoue l'accusé, mais redemande d'abord : un
+    /// compte effacé pendant le renouvellement ne le voit pas repartir.
+    @Test func acknowledgementReplayAsksAgainBeforeSending() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case (_, "Bearer wfa_abc"): (204, Data())
+            default: (401, Data())
+            }
+        }
+        let asked = Counter()
+
+        try await make(stub).acknowledge(cursor: 42, for: account) {
+            asked.value += 1
+            return asked.value == 1
+        }
+
+        #expect(asked.value == 2)
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/sync/ack", "/api/v2/auth/refresh"])
+    }
+
     // MARK: - Écritures
 
     /// L'identifiant d'opération part dans son en-tête ; l'appareil, jamais

@@ -218,7 +218,10 @@ s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
 pas non plus les pages qu'elle avait écrites avant (D13 accuse le dernier
 curseur écrit, sans regarder l'époque). L'accusé ne borne que la purge du
 journal, et le compte effacé repart d'un instantané : il serait sans effet,
-mais il dirait au serveur ce que l'appareil n'a plus.
+mais il dirait au serveur ce que l'appareil n'a plus. L'époque se relit juste
+avant chaque envoi de l'accusé, le rejeu d'après un 401 compris : le compte a
+pu être effacé puis rouvert pendant le renouvellement, et `CatalogClient` ne
+voit que le titulaire, revenu le même.
 
 `erased` vaut pour la **base active**. Une copie écartée (`Damaged-…`) peut
 encore contenir le compte : illisible par l'application, jamais rouverte, hors

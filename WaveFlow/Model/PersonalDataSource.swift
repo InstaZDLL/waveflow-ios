@@ -28,7 +28,12 @@ protocol PersonalDataSource: AnyObject {
     func changes(after cursor: Int64, limit: Int, for account: CatalogAccount) async throws -> SyncChangesPage
 
     /// `PUT /api/v2/sync/ack`, avec l'appareil de la session (D13).
-    func acknowledge(cursor: Int64, for account: CatalogAccount) async throws
+    ///
+    /// - Parameter beforeSending: appelé juste avant chaque envoi — le rejeu
+    ///   après un 401 compris, que le renouvellement peut faire partir après
+    ///   un effacement du compte. `false` n'envoie rien, et rend la main
+    ///   sans erreur : l'accusé ne part qu'au mieux.
+    func acknowledge(cursor: Int64, for account: CatalogAccount, beforeSending: () -> Bool) async throws
 
     /// Envoie `write` avec `operationID` dans `X-WaveFlow-Operation-Id` (D15),
     /// sans `X-WaveFlow-Device-Id` (D22).
@@ -46,6 +51,14 @@ protocol PersonalDataSource: AnyObject {
         for account: CatalogAccount,
         beforeSending: () -> Bool,
     ) async throws -> WriteDelivery
+}
+
+extension PersonalDataSource {
+
+    /// L'accusé sans condition.
+    func acknowledge(cursor: Int64, for account: CatalogAccount) async throws {
+        try await acknowledge(cursor: cursor, for: account) { true }
+    }
 }
 
 /// Ce qu'est devenue une écriture envoyée.

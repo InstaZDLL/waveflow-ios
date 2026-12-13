@@ -70,6 +70,11 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     /// sans marque ni envoi, comme un renouvellement en échec.
     var obtainingSession: (() async throws -> Void)?
 
+    /// [obtainingSession] pour l'accusé : le temps d'un renouvellement avant
+    /// l'envoi, ou avant son rejeu après un 401, où le compte peut être
+    /// effacé et rouvert.
+    var obtainingAcknowledgementSession: (() async throws -> Void)?
+
     /// Les sortes d'appels, pour [fail(_:with:)].
     enum CallKind: Hashable, Sendable {
         case snapshot, changes, acknowledge, deliver
@@ -134,7 +139,13 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         )
     }
 
-    func acknowledge(cursor: Int64, for account: CatalogAccount) async throws {
+    func acknowledge(cursor: Int64, for account: CatalogAccount, beforeSending: () -> Bool) async throws {
+        try ensureHeld(by: account)
+        if let obtainingAcknowledgementSession {
+            try await obtainingAcknowledgementSession()
+            try ensureHeld(by: account)
+        }
+        guard beforeSending() else { return }
         try await answer(.acknowledge(cursor: cursor), kind: .acknowledge, for: account)
         acknowledgements[account, default: []].append(cursor)
     }

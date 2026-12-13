@@ -243,9 +243,14 @@ final class PersonalDataStore {
         // le processus. Ni pour un curseur qu'un effacement a retiré depuis
         // son écriture : le compte rouvert repart d'un instantané, et
         // l'appareil n'a plus ce qu'il accuserait.
+        // L'époque se relit aussi juste avant chaque envoi : un 401
+        // renouvelé rejoue l'accusé, et le compte a pu être effacé puis
+        // rouvert pendant le renouvellement.
         if repository.keepsDataDurably, epochs[key, default: 0] == epoch,
            let lastWritten, lastWritten != start.cursor {
-            try? await source.acknowledge(cursor: lastWritten, for: account)
+            try? await source.acknowledge(cursor: lastWritten, for: account) {
+                self.epochs[key, default: 0] == epoch
+            }
         }
     }
 

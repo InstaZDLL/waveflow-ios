@@ -35,18 +35,24 @@ extension CatalogClient: PersonalDataSource {
         return payload.page
     }
 
-    func acknowledge(cursor: Int64, for account: CatalogAccount) async throws {
+    func acknowledge(cursor: Int64, for account: CatalogAccount, beforeSending: () -> Bool) async throws {
         // L'appareil de la session du compte, celle qui enverra : `heldBy` le
         // garantit. Le serveur refuse (422) un appareil qui n'est pas au
         // compte, et l'accusé ne part qu'au mieux (D13).
         let deviceID = try guarded(account).deviceId
         let body = try JSONEncoder().encode(AckPayload(deviceId: deviceID, cursor: cursor))
-        let _: (NoContent, ServerAddress) = try await call(
-            "PUT",
-            "sync/ack",
-            heldBy: account,
-            request: OutgoingRequest(body: body),
-        )
+        do {
+            try await withoutActuallyEscaping(beforeSending) { beforeSending in
+                let _: (NoContent, ServerAddress) = try await call(
+                    "PUT",
+                    "sync/ack",
+                    heldBy: account,
+                    request: OutgoingRequest(body: body, beforeSending: beforeSending),
+                )
+            }
+        } catch is OutgoingRequest.Withdrawn {
+            // Retiré par l'appelant : rien n'est parti.
+        }
     }
 
     func deliver(
