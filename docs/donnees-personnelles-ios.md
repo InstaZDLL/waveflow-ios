@@ -228,6 +228,23 @@ encore contenir le compte : illisible par l'application, jamais rouverte, hors
 des sauvegardes, et elle tient aussi les autres comptes — l'effacer pour un
 seul leur ferait perdre leur file. L'écran ne doit pas promettre davantage.
 
+Deux défauts connus, comme sur Android :
+
+- **L'effacement inachevé.** La demande (le compte et ses ouvertures) ne vit
+  que dans l'écran serveur. Un refus de la base suivi d'un redémarrage, ou
+  l'application tuée entre la fermeture de la session et l'effacement, la
+  perdent : au lancement, rien ne distingue un effacement fait d'un
+  effacement à reprendre, et l'action ne s'offre plus sans session. Se
+  reconnecter rouvre le compte, garde donc ses données (la règle qui protège
+  un compte rouvert) et relance sa file, qui part au serveur. Une demande
+  durable, reprise au lancement avant que la session relue ne rouvre le
+  compte, est à faire à part ; Android la propose aussi à part.
+- **La révocation sans reprise.** Le `POST auth/logout` part après
+  l'effacement, sans être attendu ni repris : l'application tuée avant son
+  envoi, ou un serveur injoignable, laissent le jeton valide jusqu'à son
+  échéance. C'était déjà le cas de la simple déconnexion, et c'est le choix
+  d'Android (« le prix d'une déconnexion hors ligne »).
+
 ### Ce qui reste à Android ou à plus tard
 
 - **Les fiches (D27)** : H2, avec la lecture du catalogue.
