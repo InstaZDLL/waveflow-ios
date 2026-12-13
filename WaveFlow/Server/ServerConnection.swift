@@ -152,7 +152,18 @@ final class ServerConnection {
     /// demandé que cet appareil n'ait plus accès, et lui laisser des jetons
     /// parce que le réseau manquait serait le contraire.
     func signOut() async {
-        guard let connection else { return }
+        await signOutLocally()?()
+    }
+
+    /// Oublie la session tout de suite, sans rien attendre du réseau, et rend
+    /// sa révocation au serveur, à lancer — `nil` sans session.
+    ///
+    /// Ce qu'il faut à qui a quelque chose à faire *après* la fermeture et
+    /// qui ne doit pas dépendre du serveur : l'effacement des données du
+    /// compte (D8 bis) ne peut pas attendre un `POST auth/logout` qui ne
+    /// répond pas — l'app peut être tuée avant.
+    func signOutLocally() -> (@MainActor () async -> Void)? {
+        guard let connection else { return nil }
         self.connection = nil
         generation += 1
         signInAttempt += 1
@@ -160,7 +171,8 @@ final class ServerConnection {
         refreshing = nil
         forgetStoredConnection()
 
-        await makeClient(connection.address).logout(connection.session)
+        let client = makeClient(connection.address)
+        return { await client.logout(connection.session) }
     }
 
     // MARK: - Usage

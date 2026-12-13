@@ -31,7 +31,7 @@ struct ServerScreen: View {
     @State private var titleHeight = 48.0
     /// La demande d'effacement que la base a refusée, gardée pour
     /// « Réessayer » : le compte et ses ouvertures au moment de la demande.
-    @State private var failedErasure: ErasureRequest?
+    @State private var failedErasure: AccountErasure.Request?
 
     var body: some View {
         @Bindable var connection = connection
@@ -172,28 +172,27 @@ struct ServerScreen: View {
         }
     }
 
-    /// « Se déconnecter et effacer ses données » (D8 bis) : la session se
-    /// ferme, puis tout ce que le compte garde sur l'appareil — favoris, notes,
-    /// historique, signets et écritures pas encore envoyées.
-    ///
-    /// La demande vaut pour la session qu'elle ferme : ses ouvertures se
-    /// lisent avant la déconnexion, et un compte rouvert depuis garde ses
-    /// données (`eraseData` l'abandonne alors).
+    /// « Se déconnecter et effacer ses données » (D8 bis), dans l'ordre
+    /// d'`AccountErasure` : l'effacement est fait, et son échec dit, avant
+    /// que la révocation parte au serveur.
     private func signOutErasingData(_ account: CatalogAccount) async {
-        let request = ErasureRequest(account: account, openings: personalData.openings(of: account))
-        await connection.signOut()
-        // Le store apprend la fermeture tout de suite, plutôt qu'au prochain
-        // passage de `RootView`, qui la lui redira sans effet : tant qu'il
-        // croit le compte ouvert, il abandonne l'effacement. Rien si une
-        // autre session s'est ouverte pendant la révocation.
-        if connection.connection == nil { personalData.update(account: nil) }
-        erase(request)
+        let (request, erasure) = await AccountErasure.signOutErasingData(
+            of: account,
+            connection: connection,
+            personalData: personalData,
+        )
+        show(erasure, of: request)
     }
 
-    /// Efface les données de la demande ; un refus de la base se dit, avec
-    /// « Réessayer », sans rouvrir la session.
-    private func erase(_ request: ErasureRequest) {
-        switch personalData.eraseData(of: request.account, openings: request.openings) {
+    /// Rejoue l'effacement ; un nouveau refus de la base se dit encore.
+    private func erase(_ request: AccountErasure.Request) {
+        show(AccountErasure.erase(request, in: personalData), of: request)
+    }
+
+    /// Un refus de la base se dit, avec « Réessayer », sans rouvrir la
+    /// session.
+    private func show(_ erasure: PersonalDataErasure, of request: AccountErasure.Request) {
+        switch erasure {
         case .erased, .abandoned: failedErasure = nil
         case .failed: failedErasure = request
         }
@@ -204,13 +203,6 @@ struct ServerScreen: View {
     private var deviceName: String {
         UIDevice.current.name
     }
-}
-
-/// Une demande d'effacement des données d'un compte : le compte, et le
-/// nombre de ses ouvertures quand elle a été faite (D8 bis).
-private struct ErasureRequest: Equatable {
-    let account: CatalogAccount
-    let openings: Int
 }
 
 /// Le compte du serveur : où l'on est connecté, sous quel nom, et la
