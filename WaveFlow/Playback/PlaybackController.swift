@@ -167,6 +167,21 @@ final class PlaybackController {
     /// aussi, par toute nouvelle lecture.
     private(set) var bookmarkRemovalFailure: BookmarkResume?
 
+    /// La cible du dernier saut direct demandé à `AVPlayer`, tant qu'il ne
+    /// s'est pas achevé. Jusque-là, `position` dit encore l'endroit d'avant —
+    /// et un tic de l'ancien endroit peut l'y reposer — : une pause ou un
+    /// « suivant » juste après « Depuis le début », ou après un glissement
+    /// de la barre, écrirait sinon le signet d'une position quittée.
+    ///
+    /// Garde non éprouvée : les items des tests ne chargent jamais, et
+    /// `AVPlayer` y achève le saut sur-le-champ — un test passerait aussi
+    /// sans elle. C'est sur un vrai flux que le saut reste en vol.
+    @ObservationIgnored private var pendingSeekTarget: TimeInterval?
+
+    /// Où la piste en est pour son signet : la cible d'un saut encore en
+    /// vol, sinon la position.
+    private var bookmarkPosition: TimeInterval { pendingSeekTarget ?? position }
+
     /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
     /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
     /// échoue : sans quoi l'état de l'item dépendrait du réseau de la machine.
@@ -385,6 +400,7 @@ final class PlaybackController {
             // lisible — reposerait sa cible sur celle-ci, et la reprise
             // repartirait de là.
             listening.abandonPendingSeek()
+            pendingSeekTarget = nil
             if resolving != nil {
                 resolvedStart = clamped
             } else if showsPlayingNow {
@@ -400,6 +416,7 @@ final class PlaybackController {
         }
 
         let jump = listening.seekRequested(to: clamped)
+        pendingSeekTarget = clamped
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600)) { [weak self] _ in
             MainActor.assumeIsolated { self?.didSeek(jump, to: clamped) }
         }
@@ -416,6 +433,7 @@ final class PlaybackController {
     private func didSeek(_ jump: ListeningTally.Seek, to seconds: TimeInterval) {
         let reached = player.currentTime().seconds
         guard listening.seekFinished(jump, at: reached.isFinite ? reached : seconds) else { return }
+        pendingSeekTarget = nil
         position = seconds
         updateNowPlayingPlaybackState()
     }
@@ -471,7 +489,8 @@ final class PlaybackController {
         // La piste d'avant est quittée pour celle-ci — fût-ce la même,
         // relancée — : son signet suit la position qu'elle avait atteinte,
         // avant que `position` ne revienne à 0.
-        bookmarks.trackLeft(at: position)
+        bookmarks.trackLeft(at: bookmarkPosition)
+        pendingSeekTarget = nil
         cancelResolving()
         retriedFailure = false
         end.loaded()
@@ -665,7 +684,7 @@ final class PlaybackController {
     private func pausePlayback() {
         // La pause garde la position atteinte d'une piste longue (D29) — pendant
         // un ticket en route, l'endroit où elle reprendra.
-        bookmarks.trackLeft(at: position)
+        bookmarks.trackLeft(at: bookmarkPosition)
         if resolving != nil {
             playsWhenResolved = false
             refreshPlayingState()
@@ -686,7 +705,8 @@ final class PlaybackController {
     private func clearQueue() {
         // L'arrêt du lecteur : la piste en cours garde sa position, et plus
         // aucun avis de reprise ne vaut.
-        bookmarks.stopped(at: position)
+        bookmarks.stopped(at: bookmarkPosition)
+        pendingSeekTarget = nil
         resumeNotice = nil
         bookmarkRemovalFailure = nil
         cancelResolving()
@@ -847,7 +867,7 @@ final class PlaybackController {
 
     /// Exposé pour les tests, qui ne peuvent pas arrêter l'application.
     func applicationWillTerminate() {
-        bookmarks.trackLeft(at: position)
+        bookmarks.trackLeft(at: bookmarkPosition)
     }
 
     /// Les pauses que le système impose sans passer par [pausePlayback()] :
@@ -885,7 +905,7 @@ final class PlaybackController {
     /// Le système a mis la lecture en pause : la position atteinte devient le
     /// signet d'une piste longue.
     private func systemPaused() {
-        bookmarks.trackLeft(at: position)
+        bookmarks.trackLeft(at: bookmarkPosition)
     }
 
     private func tick(at time: CMTime) {
