@@ -297,15 +297,18 @@ final class CatalogClient: CatalogSource {
             throw CancellationError()
         }
 
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if let error = ServerError.from(status: status, body: data) { throw error }
-
         // Une écriture redirigée — par un relais vers sa page de connexion —
         // reviendrait en 200 depuis une autre adresse, et passerait pour
-        // remise : `URLSession` suit les redirections sans le dire.
+        // remise : `URLSession` suit les redirections sans le dire. Lue avant
+        // le statut : le 404 ou le 401 de cette page n'est pas celui de l'API,
+        // et ferait abandonner l'écriture ou renouveler une session que
+        // personne n'a refusée.
         if method != "GET", let answered = response.url, answered != request.url {
             throw ServerError.redirected
         }
+
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if let error = ServerError.from(status: status, body: data) { throw error }
 
         if Payload.self == NoContent.self, let none = NoContent() as? Payload { return none }
         return try JSONDecoder().decode(Payload.self, from: data)

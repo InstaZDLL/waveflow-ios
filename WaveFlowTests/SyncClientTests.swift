@@ -191,18 +191,21 @@ struct SyncClientTests {
         }
     }
 
-    /// Un relais qui renvoie vers sa page de connexion : `URLSession` suit,
-    /// la page répond 200, et l'écriture passerait pour remise.
+    /// Un relais qui renvoie vers sa page de connexion : `URLSession` suit.
+    /// Que la page réponde 200 — l'écriture passerait pour remise — ou 404 —
+    /// elle serait abandonnée —, rien ne dit que l'API l'a reçue.
     @Test func redirectedWriteIsNotDelivered() async throws {
-        let stub = StubServer()
-        stub.redirect(path: "/api/v2/favorites/track/\(trackID)", to: URL(string: "https://music.example.com/login")!)
-        stub.respond(status: 200)
         let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+        for status in [200, 404] {
+            let stub = StubServer()
+            stub.redirect(path: "/api/v2/favorites/track/\(trackID)", to: URL(string: "https://music.example.com/login")!)
+            stub.respond(status: status)
 
-        await #expect(throws: ServerError.redirected) {
-            try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+            await #expect(throws: ServerError.redirected, "\(status)") {
+                try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+            }
+            #expect(stub.served.map { $0.url?.path() } == ["/login"])
         }
-        #expect(stub.served.map { $0.url?.path() } == ["/login"])
     }
 
     // MARK: - Outils
