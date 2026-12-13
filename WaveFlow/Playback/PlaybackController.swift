@@ -18,7 +18,8 @@ import UIKit
 /// ([QueueTrack]), jamais les deux : chaque commande de lecture construit une
 /// file d'une seule source et remplace l'autre. Un morceau du serveur se lit
 /// par l'URL d'un ticket, demandée à son chargement ([StreamResolver]) ; il ne
-/// compte jamais d'écoute.
+/// compte jamais d'écoute. Long, il reprend à son signet et le tient à jour
+/// ([PlayerBookmarks], D29).
 @Observable
 @MainActor
 final class PlaybackController {
@@ -149,6 +150,23 @@ final class PlaybackController {
     /// s'y écraseraient.
     @ObservationIgnored private(set) var nowPlayingArtwork: URL?
 
+    // MARK: Signets
+
+    /// Les signets des pistes longues du serveur : lus quand une piste
+    /// commence, écrits quand on la laisse (D29).
+    @ObservationIgnored private let bookmarks: PlayerBookmarks
+
+    /// La reprise au signet de la lecture en cours, que l'écran annonce
+    /// (« Repris à 1:23:45 ») avec « Depuis le début » ; `nil` quand la
+    /// lecture n'a pas repris, ou quand l'avis a été écarté. Toute nouvelle
+    /// lecture l'efface : l'avis d'une lecture passée ne vaut plus.
+    private(set) var resumeNotice: BookmarkResume?
+
+    /// « Depuis le début » a ramené la piste au début, mais la base a refusé
+    /// d'effacer son signet : l'écran le dit, avec « Réessayer ». Effacé, lui
+    /// aussi, par toute nouvelle lecture.
+    private(set) var bookmarkRemovalFailure: BookmarkResume?
+
     /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
     /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
     /// échoue : sans quoi l'état de l'item dépendrait du réseau de la machine.
@@ -165,19 +183,27 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
     @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var terminationObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var systemPauseObservers: [NSObjectProtocol] = []
 
+    /// - Parameter personalData: où lire et écrire les signets ; `nil` pour
+    ///   un lecteur sans signets, celui des tests qui n'en parlent pas.
     init(
         history: PlayHistoryStore,
         streams: StreamResolver,
         artwork: (any ServerArtworkSource)? = nil,
+        personalData: PersonalDataStore? = nil,
         makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
     ) {
         self.history = history
         self.streams = streams
         self.artwork = artwork
+        self.bookmarks = PlayerBookmarks(store: personalData)
         self.makeItem = makeItem
         configureAudioSession()
         observePlayer()
+        observeTermination()
+        observeSystemPauses()
         configureRemoteCommands()
     }
 
@@ -186,6 +212,8 @@ final class PlaybackController {
         // d'être défaits depuis n'importe quel thread.
         statusObservations.forEach { $0.invalidate() }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }
+        systemPauseObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     // MARK: - Commandes
@@ -416,8 +444,12 @@ final class PlaybackController {
             loadCurrent(autoplay: true)
 
         case .restart:
+            // Une répétition est une nouvelle lecture, comme la transition
+            // `REPEAT` de Media3 : son signet, effacé par la fin qui la
+            // précède, ne la fait pas reprendre.
             seek(to: 0)
             startPlayback()
+            beginReading(at: 0)
 
         case .rewind:
             seek(to: 0)
@@ -436,6 +468,10 @@ final class PlaybackController {
     private func loadCurrent(autoplay: Bool) {
         guard let track = currentTrack else { return }
 
+        // La piste d'avant est quittée pour celle-ci — fût-ce la même,
+        // relancée — : son signet suit la position qu'elle avait atteinte,
+        // avant que `position` ne revienne à 0.
+        bookmarks.trackLeft(at: position)
         cancelResolving()
         retriedFailure = false
         end.loaded()
@@ -458,7 +494,64 @@ final class PlaybackController {
         case .remote(let remote):
             resolve(remote, at: 0, autoplay: autoplay)
         }
+        beginReading(at: 0)
         updateNowPlayingInfo(for: track)
+    }
+
+    // MARK: - Signets
+
+    /// Une nouvelle lecture du morceau courant commence à `start` : une
+    /// piste longue du serveur y reprend à son signet, si les seuils de D29
+    /// le disent, et l'écran l'annonce.
+    ///
+    /// Le saut passe par [seek(to:)], le seul chemin des sauts : il prévient
+    /// le compte d'écoute, et suit les règles du ticket de flux — juste après
+    /// le chargement, le ticket est en route, et le saut devient l'endroit où
+    /// le morceau commencera.
+    private func beginReading(at start: TimeInterval) {
+        resumeNotice = nil
+        bookmarkRemovalFailure = nil
+        guard let resume = bookmarks.trackStarted(currentTrack, at: start) else { return }
+        seek(to: resume.position)
+        resumeNotice = resume
+    }
+
+    /// « Depuis le début », touché sur l'avis de `resume` : la piste revient
+    /// à 0:00 et son signet s'efface — la prochaine fois, elle part du début.
+    ///
+    /// Seulement si la lecture reprise est encore en cours : l'avis d'une
+    /// autre piste, ou du même titre relancé depuis, ne ramène rien au début
+    /// et n'efface rien. Le signet ne s'efface qu'une fois le saut demandé ;
+    /// si la base le refuse, [bookmarkRemovalFailure] le dit.
+    func restartFromBeginning(_ resume: BookmarkResume) {
+        dismissResumeNotice(resume)
+        guard bookmarks.isCurrent(resume) else { return }
+        seek(to: 0)
+        removeBookmark(of: resume)
+    }
+
+    /// « Réessayer » après un effacement refusé ; sans effet, et l'avis
+    /// retiré, si la lecture reprise n'est plus en cours.
+    func retryBookmarkRemoval(_ resume: BookmarkResume) {
+        removeBookmark(of: resume)
+    }
+
+    private func removeBookmark(of resume: BookmarkResume) {
+        guard bookmarks.isCurrent(resume) else {
+            if bookmarkRemovalFailure == resume { bookmarkRemovalFailure = nil }
+            return
+        }
+        bookmarkRemovalFailure = bookmarks.removeBookmark(of: resume) ? nil : resume
+    }
+
+    /// L'avis de reprise a fait son temps, ou on l'a écarté.
+    func dismissResumeNotice(_ resume: BookmarkResume) {
+        if resumeNotice == resume { resumeNotice = nil }
+    }
+
+    /// L'avis d'échec de l'effacement a été écarté sans réessayer.
+    func dismissBookmarkRemovalFailure(_ resume: BookmarkResume) {
+        if bookmarkRemovalFailure == resume { bookmarkRemovalFailure = nil }
     }
 
     // MARK: - Morceaux du serveur
@@ -551,6 +644,7 @@ final class PlaybackController {
     /// encore valoir, et le morceau en cours va au bout. S'il ne vaut plus,
     /// l'item échoue et la file se vide ([retryFailedRemoteItem]).
     private func startPlayback() {
+        bookmarks.playbackResumed()
         if resolving != nil {
             playsWhenResolved = true
             refreshPlayingState()
@@ -569,6 +663,9 @@ final class PlaybackController {
     }
 
     private func pausePlayback() {
+        // La pause garde la position atteinte d'une piste longue (D29) — pendant
+        // un ticket en route, l'endroit où elle reprendra.
+        bookmarks.trackLeft(at: position)
         if resolving != nil {
             playsWhenResolved = false
             refreshPlayingState()
@@ -587,6 +684,11 @@ final class PlaybackController {
     /// mini-lecteur n'ont plus rien à montrer. L'aléatoire et la répétition
     /// restent réglés.
     private func clearQueue() {
+        // L'arrêt du lecteur : la piste en cours garde sa position, et plus
+        // aucun avis de reprise ne vaut.
+        bookmarks.stopped(at: position)
+        resumeNotice = nil
+        bookmarkRemovalFailure = nil
         cancelResolving()
         streams.forget()
         player.pause()
@@ -715,12 +817,75 @@ final class PlaybackController {
                 guard let self, let current = self.player.currentItem,
                       finished == ObjectIdentifier(current)
                 else { return }
+                // Allé à son terme, même pour rejouer en boucle : écouté, son
+                // signet s'efface (D29) — orphelin compris, sous son compte.
+                self.bookmarks.trackFinished()
                 // Le morceau d'une file orpheline est allé au bout : c'était
                 // le dernier qu'elle pouvait jouer.
                 guard !self.isOrphaned else { return self.clearQueue() }
                 self.apply(self.playbackQueue.next(userInitiated: false), from: .naturalEnd)
             }
         }
+    }
+
+    /// L'application va s'arrêter : la piste en cours garde sa position,
+    /// comme à l'arrêt du service d'Android (D29).
+    ///
+    /// iOS ne prévient que d'un arrêt qu'il décide pendant que l'application
+    /// tourne — en lecture, l'arrière-plan audio la fait tourner. Une
+    /// application suspendue, en pause, est tuée sans un mot : sa pause a
+    /// déjà écrit. Non éprouvé sur appareil.
+    private func observeTermination() {
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil,
+            queue: .main,
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applicationWillTerminate() }
+        }
+    }
+
+    /// Exposé pour les tests, qui ne peuvent pas arrêter l'application.
+    func applicationWillTerminate() {
+        bookmarks.trackLeft(at: position)
+    }
+
+    /// Les pauses que le système impose sans passer par [pausePlayback()] :
+    /// une interruption (un appel, une alarme) et la sortie audio qui
+    /// disparaît (un casque débranché). `AVPlayer` s'arrête de lui-même ;
+    /// le signet suit, comme le `playWhenReady` qui tombe chez Android.
+    ///
+    /// La fin d'une interruption ne relance rien : l'application ne reprend
+    /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas.
+    private func observeSystemPauses() {
+        let center = NotificationCenter.default
+        let interruption = center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main,
+        ) { [weak self] notification in
+            let began = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                == AVAudioSession.InterruptionType.began.rawValue
+            guard began else { return }
+            MainActor.assumeIsolated { self?.systemPaused() }
+        }
+        let route = center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main,
+        ) { [weak self] notification in
+            let lost = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            guard lost else { return }
+            MainActor.assumeIsolated { self?.systemPaused() }
+        }
+        systemPauseObservers = [interruption, route]
+    }
+
+    /// Le système a mis la lecture en pause : la position atteinte devient le
+    /// signet d'une piste longue.
+    private func systemPaused() {
+        bookmarks.trackLeft(at: position)
     }
 
     private func tick(at time: CMTime) {

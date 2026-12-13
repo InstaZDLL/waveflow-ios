@@ -74,6 +74,7 @@ let package = Package(
                 "PlaybackStatusTests.swift",
                 "PlaybackEndTests.swift",
                 "RemotePlaybackTests.swift",
+                "RemoteBookmarkTests.swift",
                 "SyncClientTests.swift",
                 "SwiftDataPersonalDataRepositoryTests.swift",
             ],

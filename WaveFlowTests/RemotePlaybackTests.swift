@@ -621,7 +621,7 @@ struct RemotePlaybackTests {
 /// jamais : l'item reste en chargement, sans réseau ni échec. Le schéma est à
 /// lui — AVFoundation ne consulte le délégué que pour un schéma qu'il ne sait
 /// pas servir.
-private nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, Sendable {
+nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, Sendable {
 
     /// Le délégué d'un `AVAssetResourceLoader` est faible : celui-ci vit
     /// autant que la suite.

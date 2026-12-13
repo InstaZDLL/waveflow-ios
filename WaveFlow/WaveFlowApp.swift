@@ -57,12 +57,16 @@ struct WaveFlowApp: App {
         // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
         // Ses tickets de flux passent par la même connexion que le catalogue.
         // Les données personnelles du compte, par le même client : mêmes
-        // règles de session, même rafraîchissement de jeton.
-        _personalData = State(initialValue: Self.makePersonalData(connection))
+        // règles de session, même rafraîchissement de jeton. Le lecteur y lit
+        // et y écrit les signets (D29) : le même store que les écrans, pour
+        // que la pastille Favoris montre aussitôt ce qu'une pause a posé.
+        let personalData = Self.makePersonalData(connection)
+        _personalData = State(initialValue: personalData)
         _player = State(initialValue: PlaybackController(
             history: stores.history,
             streams: StreamResolver(source: Self.streamSource(connection)),
             artwork: Self.artworkSource(artworkLoader),
+            personalData: personalData,
         ))
     }
 
@@ -74,8 +78,9 @@ struct WaveFlowApp: App {
             if SonicGallery.isRequested {
                 SonicGallery(pages: SonicGallery.requestedPages)
                     .environment(player)
-                    // Le lecteur lit les favoris : sans compte ouvert, il
-                    // n'en montre aucun. L'écran serveur pose les siens.
+                    // Le lecteur lit les favoris et les signets : sans compte
+                    // ouvert, il n'en montre aucun. L'écran serveur et le mot
+                    // `resume` l'ouvrent sur le compte d'essai.
                     .environment(personalData)
             } else {
                 root
@@ -103,14 +108,11 @@ struct WaveFlowApp: App {
     /// Les données personnelles du compte : le serveur connecté et leur base
     /// à part (`PersonalData.store`). La galerie n'ouvre ni l'un ni l'autre :
     /// elle n'en lit rien de vrai, et n'a pas à écrire sous un compte réel.
+    /// Elle prend celles de son compte d'essai, que son écran serveur ouvre :
+    /// le lecteur, qui les reçoit aussi, y trouve ses signets.
     private static func makePersonalData(_ connection: ServerConnection) -> PersonalDataStore {
         #if DEBUG
-        if SonicGallery.isRequested {
-            return PersonalDataStore(
-                source: InMemoryPersonalDataSource(),
-                repository: InMemoryPersonalDataRepository(),
-            )
-        }
+        if SonicGallery.isRequested { return ServerGalleryPage.personalData() }
         #endif
         return PersonalDataStore(source: CatalogClient(connection: connection), repository: PersonalDatabase.open())
     }
