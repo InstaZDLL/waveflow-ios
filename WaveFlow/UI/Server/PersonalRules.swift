@@ -1,6 +1,7 @@
 import Foundation
 
-// Les règles des favoris et des notes qui ne dessinent rien (D23 à D27 de
+// Les règles des favoris, des notes, de l'historique et des signets qui ne
+// dessinent rien (D23 à D29 de
 // `../waveflow-android/docs/donnees-personnelles.md`) : quand le cœur et
 // « Noter… » s'offrent, ce qu'ils disent, ce que fait le toucher d'une
 // étoile, et ce que montre la pastille Favoris. Le portage de
@@ -157,7 +158,19 @@ nonisolated struct FavoriteRow: Identifiable, Equatable, Sendable {
     let entity: ServerEntity
     let lookup: CardLookup?
 
-    var id: ServerEntity { entity }
+    /// Unique dans sa section : une piste revient plusieurs fois dans
+    /// l'historique (D28), chaque écoute y fait une ligne.
+    let id: String
+
+    /// La position du signet, pour une ligne de « Reprendre » (D29).
+    let bookmarkPosition: Duration?
+
+    init(entity: ServerEntity, lookup: CardLookup?, id: String? = nil, bookmarkPosition: Duration? = nil) {
+        self.entity = entity
+        self.lookup = lookup
+        self.id = id ?? entity.id
+        self.bookmarkPosition = bookmarkPosition
+    }
 
     /// La fiche, quand elle est lue.
     var card: RemoteCard? {
@@ -193,30 +206,65 @@ nonisolated struct FavoriteRow: Identifiable, Equatable, Sendable {
     /// piste indisponible ce que fait le toucher. Une ligne d'album ou
     /// d'artiste indisponible ouvre sa page, qui se charge d'elle-même : elle
     /// n'a rien à promettre de plus.
+    ///
+    /// Une ligne de « Reprendre » dit où elle reprendra, à la place de
+    /// l'artiste, dès avant sa fiche — comme Android.
     var subtitle: String? {
-        switch card {
+        if isUnavailable, entity.kind == .track { return "Touche pour réessayer" }
+        if let bookmarkPosition {
+            return "Reprendre à \(formatDuration(TimeInterval(bookmarkPosition.wholeMilliseconds) / 1000))"
+        }
+        return switch card {
         case .track(let song): song.artist.orUnknownArtist
         case .album(let album): album.artist.orUnknownArtist
         case .artist: nil
-        case nil: isUnavailable && entity.kind == .track ? "Touche pour réessayer" : nil
+        case nil: nil
         }
     }
 }
 
-/// Les favoris par sorte, chacune dans l'ordre de la vue : ceux posés sur
-/// l'appareil et pas encore remis en tête, puis le plus récent d'abord (D26).
+/// Les sections de la pastille Favoris, dans leur ordre, comme Android :
+/// « Reprendre » (les signets, D29), les titres, les albums et les artistes
+/// favoris, chacun dans l'ordre de la vue — ceux posés sur l'appareil et pas
+/// encore remis en tête, puis le plus récent d'abord (D26) —, puis
+/// « Écouté récemment sur le serveur » (D28).
 nonisolated struct FavoriteSections: Equatable, Sendable {
 
+    let resume: [FavoriteRow]
     let tracks: [FavoriteRow]
     let albums: [FavoriteRow]
     let artists: [FavoriteRow]
+    let history: [FavoriteRow]
 
-    var isEmpty: Bool { tracks.isEmpty && albums.isEmpty && artists.isEmpty }
+    init(
+        resume: [FavoriteRow] = [],
+        tracks: [FavoriteRow],
+        albums: [FavoriteRow],
+        artists: [FavoriteRow],
+        history: [FavoriteRow] = [],
+    ) {
+        self.resume = resume
+        self.tracks = tracks
+        self.albums = albums
+        self.artists = artists
+        self.history = history
+    }
+
+    var isEmpty: Bool {
+        resume.isEmpty && tracks.isEmpty && albums.isEmpty && artists.isEmpty && history.isEmpty
+    }
 
     /// Les pistes dont la fiche est lue, dans l'ordre : la file qu'une ligne
     /// de titre lance, à partir d'elle — comme une page d'album du serveur.
-    var playableTracks: [RemoteSong] {
-        tracks.compactMap { row in
+    var playableTracks: [RemoteSong] { Self.playable(tracks) }
+
+    /// La file de « Reprendre », faite de la même façon : chaque piste y
+    /// reprend à son signet, par la règle du lecteur. Une écoute de
+    /// l'historique, elle, se lit seule — l'historique n'est pas une file.
+    var resumableTracks: [RemoteSong] { Self.playable(resume) }
+
+    private static func playable(_ rows: [FavoriteRow]) -> [RemoteSong] {
+        rows.compactMap { row in
             if case .track(let song) = row.card { song } else { nil }
         }
     }
@@ -242,6 +290,10 @@ nonisolated enum FavoritesBody: Equatable, Sendable {
 }
 
 extension PersonalRules {
+
+    /// Les écoutes que montre « Écouté récemment sur le serveur » (D28) : la
+    /// vue en garde 500, la page en montre les 50 plus récentes.
+    static let historyLimit = 50
 
     /// La pastille Favoris de `state`, devant le compte que l'écran montre
     /// et les fiches lues sous lui (D26, D27).
@@ -274,7 +326,33 @@ extension PersonalRules {
                     .map { FavoriteRow(entity: $0.entity, lookup: cards[$0.entity]) }
                     .filter { $0.lookup != .absent }
             }
-            let sections = FavoriteSections(tracks: rows(.track), albums: rows(.album), artists: rows(.artist))
+            let resume = view.bookmarks
+                .map { bookmark in
+                    let entity = ServerEntity(.track, id: bookmark.trackID)
+                    return FavoriteRow(entity: entity, lookup: cards[entity], bookmarkPosition: bookmark.position)
+                }
+                .filter { $0.lookup != .absent }
+            // Les 50 dernières écoutes d'abord, puis celles que le serveur ne
+            // connaît plus retirées : la section en montre moins plutôt que
+            // d'aller chercher plus loin, comme Android, dont la requête
+            // s'arrête à 50.
+            let history = view.history.prefix(historyLimit)
+                .map { listen in
+                    let entity = ServerEntity(.track, id: listen.trackID)
+                    return FavoriteRow(
+                        entity: entity,
+                        lookup: cards[entity],
+                        id: "\(listen.trackID)@\(listen.playedAt.timeIntervalSince1970)",
+                    )
+                }
+                .filter { $0.lookup != .absent }
+            let sections = FavoriteSections(
+                resume: resume,
+                tracks: rows(.track),
+                albums: rows(.album),
+                artists: rows(.artist),
+                history: Array(history),
+            )
             return sections.isEmpty ? .empty : .sections(sections)
         }
     }

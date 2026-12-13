@@ -20,12 +20,26 @@ struct PersonalRulesTests {
         of account: CatalogAccount? = nil,
         favorites: [ServerEntity] = [],
         ratings: [ServerEntity: Int] = [:],
+        bookmarks: [ServerBookmark] = [],
+        history: [ServerListen] = [],
     ) -> PersonalDataView {
         PersonalDataView(
             account: account ?? open,
             favorites: favorites.map { ServerFavorite(entity: $0, starredAt: nil, isPending: false) },
             ratings: ratings,
+            bookmarks: bookmarks,
+            history: history,
         )
+    }
+
+    private func bookmark(_ trackID: String, at positionMs: Int64) -> ServerBookmark {
+        ServerBookmark(trackID: trackID, positionMs: positionMs, comment: nil, updatedAt: nil, isPending: false)
+    }
+
+    private func sections(_ state: PersonalDataState, cards: [ServerEntity: CardLookup] = [:]) -> FavoriteSections? {
+        guard case .sections(let sections) = PersonalRules.favoritesBody(state: state, shownAccount: open, cards: cards)
+        else { return nil }
+        return sections
     }
 
     private func playing(_ songID: String, under account: CatalogAccount) -> QueueTrack {
@@ -207,6 +221,76 @@ struct PersonalRulesTests {
         let sections = FavoriteSections(tracks: rows, albums: [], artists: [])
 
         #expect(sections.playableTracks.map(\.id) == ["t1", "t3"])
+    }
+
+    // MARK: - « Reprendre » et l'historique
+
+    /// D29 : les signets de la vue, dans son ordre, avant les favoris ; la
+    /// ligne dit où elle reprendra, dès avant sa fiche, et la piste lue y
+    /// forme la file.
+    @Test func resumeListsTheBookmarksFirst() throws {
+        let ids = ["t1", "t2", "t3"]
+        let state = PersonalDataState.ready(view(
+            favorites: [album],
+            bookmarks: [bookmark(ids[0], at: 5_025_000), bookmark(ids[1], at: 754_000), bookmark(ids[2], at: 60_000)],
+        ))
+        let cards: [ServerEntity: CardLookup] = [
+            ServerEntity(.track, id: ids[0]): .loaded(.track(Fixture.song(ids[0], title: "Mix"))),
+            ServerEntity(.track, id: ids[1]): .absent,
+        ]
+
+        let sections = try #require(sections(state, cards: cards))
+
+        #expect(sections.resume.map(\.entity.id) == ["t1", "t3"])
+        #expect(sections.resume.map(\.subtitle) == ["Reprendre à 1:23:45", "Reprendre à 1:00"])
+        #expect(sections.resume.map(\.title) == ["Mix", "Chargement…"])
+        #expect(sections.resumableTracks.map(\.id) == ["t1"])
+        #expect(sections.albums.map(\.entity) == [album])
+        #expect(sections.history.isEmpty)
+    }
+
+    /// D28 : les 50 écoutes les plus récentes, chacune sa ligne — la même
+    /// piste écoutée deux fois en fait deux —, celles que le serveur ne
+    /// connaît plus retirées après le compte.
+    @Test func historyShowsTheFiftyLatestListens() throws {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let listens = (0..<60).map { index in
+            ServerListen(trackID: index == 1 ? "t0" : "t\(index)", playedAt: start.addingTimeInterval(-Double(index)))
+        }
+        let cards: [ServerEntity: CardLookup] = [ServerEntity(.track, id: "t2"): .absent]
+        let state = PersonalDataState.ready(view(history: listens))
+
+        let sections = try #require(sections(state, cards: cards))
+
+        #expect(PersonalRules.historyLimit == 50)
+        #expect(sections.history.count == 49)
+        #expect(sections.history.map(\.entity.id) == ["t0", "t0"] + (3..<50).map { "t\($0)" })
+        #expect(Set(sections.history.map(\.id)).count == 49)
+        // Une écoute n'est pas un signet : la ligne dit l'artiste.
+        #expect(sections.history.allSatisfy { $0.bookmarkPosition == nil })
+    }
+
+    /// Un historique ou un signet seul suffit à remplir la page.
+    @Test func historyOrBookmarksAloneAreNotAnEmptyPage() {
+        let listened = PersonalDataState.ready(view(history: [ServerListen(trackID: "t1", playedAt: .now)]))
+        let marked = PersonalDataState.ready(view(bookmarks: [bookmark("t1", at: 60_000)]))
+
+        #expect(sections(listened)?.history.count == 1)
+        #expect(sections(marked)?.resume.count == 1)
+        #expect(PersonalRules.favoritesBody(
+            state: listened,
+            shownAccount: open,
+            cards: [ServerEntity(.track, id: "t1"): .absent],
+        ) == .empty)
+    }
+
+    /// Une ligne indisponible dit qu'on peut réessayer, même dans
+    /// « Reprendre ».
+    @Test func unavailableResumeRowOffersToRetry() {
+        let row = FavoriteRow(entity: track, lookup: .failed, bookmarkPosition: .seconds(90))
+
+        #expect(row.subtitle == "Touche pour réessayer")
+        #expect(FavoriteRow(entity: track, lookup: nil, bookmarkPosition: .seconds(90)).subtitle == "Reprendre à 1:30")
     }
 
     @Test func settledLookupsAreNotAskedAgain() {

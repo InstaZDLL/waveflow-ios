@@ -27,7 +27,9 @@ struct SonicGallery: View {
         /// pont. `player` démarre sur un morceau à pochette, `bare` sur un
         /// morceau sans pochette, `queue` ouvre la feuille de la file par-dessus,
         /// `mini` montre le mini-lecteur dans une vraie barre d'onglets. Ajouter
-        /// `paused` après la page met la lecture en pause.
+        /// `paused` après la page met la lecture en pause ; `resume` lance à la
+        /// place les mixes du serveur d'essai (`album-6`), dont le premier
+        /// reprend à son signet : l'avis « Repris à 1:23:45 » paraît.
         case player, bare, queue, mini
         /// L'accueil, seul et en plein écran, sur une bibliothèque fixe :
         /// `home` avec une reprise, la suggestion du jour et les deux
@@ -457,6 +459,7 @@ private struct PlayerPage: View {
     let paused: Bool
 
     @Environment(PlaybackController.self) private var player
+    @Environment(PersonalDataStore.self) private var personalData
     @State private var showsQueue = false
     @State private var showsPlayer = false
 
@@ -474,6 +477,9 @@ private struct PlayerPage: View {
                             .navigationTitle("Titres")
                             .sonicPage()
                         }
+                        // Comme dans `RootView` : dans l'onglet, au-dessus du
+                        // mini-lecteur.
+                        .bookmarkNotices()
                     }
                     Tab("Recherche", systemImage: "magnifyingglass", role: .search) { Color.sonicCanvas }
                 }
@@ -485,7 +491,12 @@ private struct PlayerPage: View {
                     .sheet(isPresented: $showsQueue) { QueueSheet() }
             }
         }
+        .announcesBookmarkNotices()
         .task {
+            if ProcessInfo.processInfo.arguments.contains("resume") {
+                await ServerGalleryPage.playResumableMix(on: player, with: personalData)
+                return
+            }
             let start = page == .bare ? 3 : 0
             player.play(GallerySamples.songs(), startIndex: start)
             if page == .queue {

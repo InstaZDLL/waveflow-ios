@@ -20,6 +20,11 @@ import SwiftUI
 /// la place de « Plus » reste vide, pour que le contexte de lecture reste au
 /// centre.
 ///
+/// Une piste longue du serveur reprise à son signet le dit sous la barre
+/// (« Repris à 1:23:45 », avec « Depuis le début ») : l'avis se pose sur le
+/// lecteur plutôt que sur l'écran qu'il recouvre, comme sur Android (D29,
+/// `BookmarkNoticeBar`).
+///
 /// **Ce qui n'est pas affiché, faute d'exister sur iOS** : ni paroles, ni
 /// vitesse, ni minuterie, ni boucle A-B. Pas de bouton « Paroles », ni de
 /// pastilles d'état.
@@ -109,6 +114,9 @@ struct NowPlayingScreen: View {
                     onOpenQueue: { showsQueue = true },
                 )
             }
+            // Les avis des signets se posent sur le lecteur, sous sa barre :
+            // sur la pochette, jamais sur les commandes du pont.
+            .bookmarkNotices(at: .top)
         }
     }
 }

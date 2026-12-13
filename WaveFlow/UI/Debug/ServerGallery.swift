@@ -50,7 +50,9 @@ struct ServerGalleryPage: View {
 
     @Environment(PlaybackController.self) private var player
     @State private var catalog: CatalogStore
-    @State private var personalData = GalleryPersonalData.store()
+    /// Celles du lecteur aussi : `WaveFlowApp` les tient de
+    /// [personalData()], pour que la reprise au signet se voie.
+    @Environment(PersonalDataStore.self) private var personalData
     @State private var path: [RemoteRoute] = []
     @State private var view = CatalogView.albums
     @State private var showsPlayer = false
@@ -62,10 +64,11 @@ struct ServerGalleryPage: View {
 
     var body: some View {
         screen
+        .bookmarkNotices()
         .floatingMiniPlayer(isEnabled: player.currentTrack != nil) { showsPlayer = true }
+        .announcesBookmarkNotices()
         .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
         .environment(catalog)
-        .environment(personalData)
         .environment(\.serverArtwork, GalleryArtwork.shared)
         .environment(\.catalogAccount, GalleryCatalog.account)
         .task {
@@ -75,6 +78,9 @@ struct ServerGalleryPage: View {
             // favoris… », et ni cœur ni « Noter… ».
             if !ProcessInfo.processInfo.arguments.contains("personalloading") {
                 personalData.update(account: GalleryCatalog.account)
+                // Les signets viennent de la relève : une file lancée avant
+                // elle ne reprendrait pas.
+                await personalData.refreshTask?.value
             }
             if playing { player.play(GallerySamples.songs(), startIndex: 0) }
             openRequested()
@@ -108,6 +114,21 @@ extension ServerGalleryPage {
                 ),
             )
         }
+    }
+
+    /// Les données personnelles de l'app quand la galerie est ouverte : celles
+    /// du compte d'essai, que l'écran serveur ouvre, et que le lecteur lit.
+    static func personalData() -> PersonalDataStore { GalleryPersonalData.store() }
+
+    /// `resume` sur une page du lecteur : les mixes d'`album-6` lancés sous le
+    /// compte d'essai, une fois ses données relevées — le premier reprend à
+    /// son signet.
+    static func playResumableMix(on player: PlaybackController, with personalData: PersonalDataStore) async {
+        player.serverAccountChanged(to: GalleryCatalog.account)
+        personalData.update(account: GalleryCatalog.account)
+        await personalData.refreshTask?.value
+        guard let detail = try? await GalleryCatalog.source(.full).album(id: GalleryID.album(6)) else { return }
+        player.play(detail.songs, startIndex: 0, account: GalleryCatalog.account)
     }
 
     /// Les tickets de flux du lecteur de l'app quand la galerie est ouverte :
@@ -206,9 +227,12 @@ private enum GalleryID {
 /// Les données personnelles du compte de la galerie, sur le faux serveur et un
 /// dépôt en mémoire : huit favoris posés « par un autre appareil » — trois
 /// titres, deux albums, deux artistes et une piste que le catalogue ne
-/// connaît pas, qui ne s'affiche pas — et quatre étoiles sur `album-4`.
+/// connaît pas, qui ne s'affiche pas —, quatre étoiles sur `album-4`, deux
+/// signets et six écoutes.
 ///
-/// Des mots changent ce qu'on voit : `nofavorites` (aucun favori),
+/// Des mots changent ce qu'on voit : `nofavorites` (aucun favori, signet ni
+/// écoute), `onlyresume` (les signets et les écoutes, sans favori : «
+/// Reprendre » et « Écouté récemment sur le serveur » sur un écran),
 /// `unreadable` (la base refuse la lecture : « Réessayer »), `cardsfail`
 /// (toute fiche échoue), `personalloading` (la vue ne s'ouvre jamais),
 /// `writefail` (la file ne prend rien, comme sur la base de repli : le cœur et
@@ -231,8 +255,25 @@ private enum GalleryPersonalData {
                 ServerEntity(.track, id: GalleryID.song(9, 4)),
                 ServerEntity(.track, id: GalleryID.song(1, 2)),
             ]
-            for favorite in favorites { source.setFavorite(favorite, true, by: account) }
+            if !arguments.contains("onlyresume") {
+                for favorite in favorites { source.setFavorite(favorite, true, by: account) }
+            }
             source.setRating(ServerEntity(.album, id: GalleryID.album(4)), stars: 4, by: account)
+            // Deux signets sur les mixes d'`album-6` : le premier reprend à
+            // 1:23:45 quand l'album se lance (`remote:album-6`).
+            source.setBookmark(trackID: GalleryID.song(6, 2), positionMs: 754_000, by: account)
+            source.setBookmark(trackID: GalleryID.song(6, 1), positionMs: 5_025_000, by: account)
+            // Des écoutes, la plus ancienne d'abord : une piste écoutée deux
+            // fois, et une que le catalogue ne connaît pas, qui ne s'affiche
+            // pas.
+            let listens = [
+                GalleryID.song(2, 3), GalleryID.song(4, 1), "00000000-0000-4000-8000-999999999998",
+                GalleryID.song(8, 2), GalleryID.song(4, 1), GalleryID.song(6, 1),
+            ]
+            for (index, trackID) in listens.enumerated() {
+                let date = Date(timeIntervalSince1970: 1_765_000_000 + Double(index) * 900)
+                source.recordListen(trackID: trackID, at: date, by: account)
+            }
         }
         let repository = InMemoryPersonalDataRepository()
         if arguments.contains("unreadable") { repository.readFailure = CocoaError(.fileReadCorruptFile) }
@@ -368,7 +409,11 @@ private enum GalleryCatalog {
                 year: nil,
                 trackNumber: track + 1,
                 discNumber: nil,
-                durationMs: 150_000 + (index * 7 + track * 13) % 170 * 1000,
+                // `album-6` est un album de mixes d'une heure et demie à
+                // cinquante minutes : des pistes longues, qui ont un signet.
+                durationMs: index == 6
+                    ? 5_400_000 - track * 300_000
+                    : 150_000 + (index * 7 + track * 13) % 170 * 1000,
                 artworkHash: artworkHash,
             )
         }
