@@ -271,6 +271,24 @@ struct PlayerBookmarksTests {
         #expect(store.bookmark(trackID: longID, under: ana) == nil)
     }
 
+    /// Une répétition part du début, même si la base a refusé d'effacer le
+    /// signet à la fin : la piste est écoutée. La lecture suivante de la
+    /// même piste, elle, reprend.
+    @Test func repeatAfterARefusedRemovalStartsFromTheBeginning() {
+        let repository = InMemoryPersonalDataRepository()
+        let store = makeStore(nil, repository)
+        store.setBookmark(trackID: longID, at: .seconds(600), as: ana, epoch: 0)
+        let bookmarks = PlayerBookmarks(store: store)
+        #expect(bookmarks.trackStarted(remote(longID), at: 0) != nil)
+
+        repository.keepsWrites = false
+        bookmarks.trackFinished()
+        #expect(store.bookmark(trackID: longID, under: ana)?.positionMs == 600_000)
+
+        #expect(bookmarks.trackStarted(remote(longID), at: 0) == nil)
+        #expect(bookmarks.trackStarted(remote(longID), at: 0) != nil)
+    }
+
     /// La base refuse l'effacement : l'écran le dit, avec « Réessayer ».
     @Test func refusedRemovalIsReported() throws {
         let repository = InMemoryPersonalDataRepository()

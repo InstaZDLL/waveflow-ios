@@ -338,7 +338,13 @@ final class PlaybackController {
     /// file se vide tout de suite.
     func serverAccountChanged(to account: CatalogAccount?) {
         serverAccount = account
-        if let track = currentTrack?.remoteTrack, track.account != account { queueLeftItsAccount = true }
+        if let track = currentTrack?.remoteTrack, track.account != account {
+            queueLeftItsAccount = true
+            // Les avis du signet parlent du compte quitté : ils ne restent pas
+            // dans la session d'un autre, même si le morceau finit.
+            resumeNotice = nil
+            bookmarkRemovalFailure = nil
+        }
         guard isOrphaned else { return }
         if resolving != nil || player.currentItem == nil || player.currentItem?.status == .failed || end.reached {
             return clearQueue()
@@ -463,11 +469,13 @@ final class PlaybackController {
 
         case .restart:
             // Une répétition est une nouvelle lecture, comme la transition
-            // `REPEAT` de Media3 : son signet, effacé par la fin qui la
-            // précède, ne la fait pas reprendre.
+            // `REPEAT` de Media3 : la piste est allée au bout, elle repart du
+            // début — même si la base a refusé d'effacer son signet. La
+            // lecture commence avant la reprise du lecteur, qui ferait sinon
+            // oublier à `PlayerBookmarks` que la piste vient de finir.
             seek(to: 0)
-            startPlayback()
             beginReading(at: 0)
+            startPlayback()
 
         case .rewind:
             seek(to: 0)
@@ -544,14 +552,19 @@ final class PlaybackController {
     /// si la base le refuse, [bookmarkRemovalFailure] le dit.
     func restartFromBeginning(_ resume: BookmarkResume) {
         dismissResumeNotice(resume)
-        guard bookmarks.isCurrent(resume) else { return }
+        // Un geste de l'écran, pas une écriture de la lecture : il ne vaut
+        // que sous le compte ouvert, jamais pour une file orpheline.
+        guard bookmarks.isCurrent(resume), resume.account == serverAccount else { return }
         seek(to: 0)
         removeBookmark(of: resume)
     }
 
     /// « Réessayer » après un effacement refusé ; sans effet, et l'avis
-    /// retiré, si la lecture reprise n'est plus en cours.
+    /// retiré, si la lecture reprise n'est plus en cours. Seulement tant que
+    /// l'échec est affiché : un signet écrit depuis, ou le compte quitté, le
+    /// retirent, et un toucher en route n'efface plus rien.
     func retryBookmarkRemoval(_ resume: BookmarkResume) {
+        guard bookmarkRemovalFailure == resume else { return }
         removeBookmark(of: resume)
     }
 
@@ -684,7 +697,7 @@ final class PlaybackController {
     private func pausePlayback() {
         // La pause garde la position atteinte d'une piste longue (D29) — pendant
         // un ticket en route, l'endroit où elle reprendra.
-        bookmarks.trackLeft(at: bookmarkPosition)
+        keepBookmarkPosition()
         if resolving != nil {
             playsWhenResolved = false
             refreshPlayingState()
@@ -870,9 +883,10 @@ final class PlaybackController {
     }
 
     /// La position atteinte devient le signet d'une piste longue, sans rien
-    /// arrêter.
+    /// arrêter. Une écriture que la base prend rend caduc l'échec d'un
+    /// effacement : « Réessayer » effacerait sinon la nouvelle progression.
     private func keepBookmarkPosition() {
-        bookmarks.trackLeft(at: bookmarkPosition)
+        if bookmarks.trackLeft(at: bookmarkPosition) { bookmarkRemovalFailure = nil }
     }
 
     /// Les pauses que le système impose sans passer par [pausePlayback()] :
@@ -910,7 +924,7 @@ final class PlaybackController {
     /// Le système a mis la lecture en pause : la position atteinte devient le
     /// signet d'une piste longue.
     private func systemPaused() {
-        bookmarks.trackLeft(at: bookmarkPosition)
+        keepBookmarkPosition()
     }
 
     private func tick(at time: CMTime) {
