@@ -8,8 +8,9 @@ règle qui n'y figure pas s'applique telle quelle.
 Ce lot (H1) est le socle, sans écran : le client des routes de RFC-003, la
 projection par compte, la relève, la file d'écritures et l'effacement d'un
 compte. Les cœurs, les étoiles, la pastille « Favoris » et la lecture de
-`starred_at` / `user_rating` dans le catalogue viennent avec H2 ; les signets
-au lecteur et « Depuis le début », avec H3.
+`starred_at` / `user_rating` dans le catalogue sont venus avec H2 ;
+l'historique du serveur, les signets au lecteur et « Depuis le début », avec
+H3 (voir « L'historique et les signets »).
 
 ## Les pièces
 
@@ -245,6 +246,80 @@ Deux défauts connus, comme sur Android :
   échéance. C'était déjà le cas de la simple déconnexion, et c'est le choix
   d'Android (« le prix d'une déconnexion hors ligne »).
 
+### L'historique et les signets (D28, D29)
+
+**L'historique se lit, il ne s'écrit pas.** iOS n'envoie aucune écoute au
+serveur : `ListeningTally` ne compte que les fichiers de l'appareil, et la
+section « Écouté récemment sur le serveur », en bas de la pastille Favoris,
+ne montre que ce que les autres clients ont envoyé. Une ligne par écoute (la
+clé est la piste et sa date, une même piste peut revenir), les 50 premières
+de la vue (`PersonalRules.historyLimit`), fiches de D27 et 404 masqué
+compris. Une ligne se lit **seule**, comme sur Android : l'historique n'est
+pas une file.
+
+**« Reprendre »** ouvre la pastille : les signets du compte, sous-titrés
+« Reprendre à 1:23:45 ». Une ligne lance la file des pistes de la section
+déjà lues, à partir d'elle, et la piste reprend par la règle de D29 : la
+section ne fait rien d'autre que lancer.
+
+**La reprise se décide sur la vue du compte ouvert, d'un trait.**
+`PlayerBookmarks` lit le signet quand la piste commence (chargement d'un item
+ou répétition), dans `PersonalDataStore.bookmark(trackID:under:)`, sur le main
+actor, sans suspension : pas d'attente d'une relève. Tant que la vue du compte
+n'est pas prête (première relève d'une session neuve), rien ne reprend, et la
+piste écrira son signet à la pause comme une autre. Une écriture encore en
+file compte : la vue la superpose (D16), donc une piste relancée juste après
+sa pause reprend là où elle s'est arrêtée.
+
+**Le saut passe par `seek(to:)`, et il est fait avant l'avis.** Au
+chargement, le ticket du morceau est en route : le saut ne touche pas
+`AVPlayer`, il pose la position où l'item partira (règles des tickets
+inchangées). Le saut est demandé d'un trait avec l'apparition de l'avis, sur
+le main actor : « Depuis le début » vient donc toujours après. Il vérifie
+encore la lecture (`PlayerBookmarks.isCurrent`), puis demande le retour à
+0:00 et efface le signet **dans le même tour du main actor** : la fenêtre
+qu'Android décrit — une autre lecture du même titre entre la vérification et
+l'effacement — n'existe pas ici. Comme sur Android, « fait » veut dire
+demandé.
+
+**L'avis n'est pas un snackbar.** iOS n'en a pas : c'est une bande de Sonic
+(`BookmarkNoticeBar`, fond `sonicFloating`, filet, action en accent),
+posée au-dessus du mini-lecteur de chaque onglet et de l'écran serveur, et
+sous la barre du lecteur plein écran. Elle part seule après 10 s, comme le
+`SnackbarDuration.Long` d'Android, sauf sous VoiceOver, où elle reste jusqu'à
+ce qu'on la ferme (action d'accessibilité « Fermer ») ; son message est
+annoncé. Le refus de l'effacement prend sa place (« Le signet n'a pas pu être
+effacé. », « Réessayer »), et le réessai ne vaut que pour la lecture reprise.
+
+**Ce qu'est l'arrêt.** Il n'y a pas de service à arrêter : le signet s'écrit
+quand la file se vide (`clearQueue`, fin de file comprise) et à
+`willTerminate`. Une application suspendue puis tuée par le système ne reçoit
+rien, mais elle n'est suspendue qu'une fois le son arrêté (`UIBackgroundModes:
+audio`) : la pause qui a précédé a écrit. Les pauses que le système impose —
+une interruption (appel, alarme) et la sortie audio perdue (écouteurs
+débranchés) — écrivent comme une pause demandée : `AVPlayer` s'y arrête sans
+passer par le lecteur.
+
+**Une piste finie n'est pas réécrite.** Au terme d'une piste, son signet
+s'efface, puis le chargement de la suivante écrirait la position de la piste
+quittée — encore celle du terme, ou une position périmée. `PlayerBookmarks`
+retient que la piste est finie, et n'écrit plus pour elle jusqu'à sa relance
+(nouvelle lecture, ou reprise de la lecture).
+
+**Une file orpheline écrit encore, sous son compte.** Quand la session
+change, la file d'un compte quitté finit son morceau, puis se vide
+(`serverAccountChanged(to:)`). Ses signets partent sous le compte et l'époque notés quand la
+piste a commencé, comme le veut N3 d'Android : D18 les fait attendre le
+retour de ce compte, sans jamais les envoyer sous un autre, et D8 bis les
+refuse si ce compte a été effacé depuis. Ne rien écrire aurait perdu la
+position d'un mix écouté jusqu'au bout de la session ; écrire sous le compte
+ouvert l'aurait donnée à un autre. Éprouvé par
+`PlayerBookmarksTests.orphanedQueueStillWritesUnderItsOwnAccount` et
+`RemoteBookmarkTests.orphanedQueueWritesUnderItsOwnAccount`.
+
+Pas de radio ni d'épisode : iOS n'en joue pas. Un fichier de l'appareil n'a
+jamais de signet.
+
 ### Ce qui reste à Android ou à plus tard
 
 - **Les fiches (D27)** : H2, avec la lecture du catalogue.
@@ -280,4 +355,12 @@ Deux défauts connus, comme sur Android :
   avant son envoi (`writeReplacedWhileItsSessionIsObtainedDoesNotLeave`). Une
   session changée entre la lecture d'une écriture et son envoi repose sur
   `CatalogClient`, non éprouvée ici.
-- **Rien n'est vu à l'écran** : ce lot n'en a pas.
+- **Rien n'est vu à l'écran** pour le socle : il n'en a pas. Les
+  sections de H3 et l'avis sont vus dans la galerie Debug, sur le faux
+  serveur, pas sur une vraie session.
+- **Les signets sur un appareil.** Les seuils et leur suivi s'éprouvent dans
+  le harnais (`BookmarkRulesTests`, `PlayerBookmarksTests`), le câblage au
+  lecteur sous Xcode (`RemoteBookmarkTests`), avec des items qui ne chargent
+  jamais et des notifications postées par le test. Une vraie interruption
+  audio, des écouteurs débranchés, `willTerminate` d'un vrai arrêt et le
+  saut appliqué par `AVPlayer` dans un vrai flux ne le sont pas.

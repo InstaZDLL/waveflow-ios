@@ -27,11 +27,13 @@ le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses 
 (`Server/CatalogPayload.swift`, avec `ServerError` dont il dépend), le store de l'écran du
 catalogue et ses règles (`UI/Server/CatalogStore.swift`, qui importe `Observation` lui-même ;
 `UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), les règles
-des favoris et des notes (`UI/Server/PersonalRules.swift`) et les fiches des favoris
+des favoris, des notes, de « Reprendre » et de l'historique du serveur
+(`UI/Server/PersonalRules.swift`) et les fiches des favoris
 (`UI/Server/FavoriteCards.swift`), le cache
 disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
 `Server/SharedLoads.swift`), le résolveur des tickets de flux du lecteur
-(`Playback/StreamResolver.swift`), et le socle des données personnelles du serveur
+(`Playback/StreamResolver.swift`), le suivi des signets au lecteur
+(`Playback/PlayerBookmarks.swift`, ses seuils dans `Model/BookmarkRules.swift`), et le socle des données personnelles du serveur
 (`Data/PersonalDataRepository.swift`, `Data/PersonalDataStore.swift`, qui importe `Observation`
 lui-même, `Data/InMemoryPersonalDataSource.swift`, `Server/SyncPayload.swift` ; ses types sont dans
 `Model/`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
@@ -64,7 +66,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift \
   WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift \
   WaveFlow/UI/Server/PersonalRules.swift WaveFlow/UI/Server/FavoriteCards.swift \
-  WaveFlow/Playback/StreamResolver.swift \
+  WaveFlow/Playback/StreamResolver.swift WaveFlow/Playback/PlayerBookmarks.swift \
   WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
   WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift
 ```
@@ -328,7 +330,12 @@ relance une relève à son ouverture et demande la fiche de chaque ligne quand e
 404 masqué, un échec « Fiche indisponible » qu'on touche pour réessayer, rien sous un autre
 compte), par `CatalogSource.card(of:for:)`. Les fiches ne vivent qu'en mémoire, le temps de la
 session ; Android les range sur disque. Les albums et artistes des listes, ce qu'ouvre un
-détail et les résultats d'une recherche y entrent sans requête. « Se déconnecter et effacer ses
+détail et les résultats d'une recherche y entrent sans requête. La pastille ouvre sur
+« **Reprendre** », les signets du compte (« Reprendre à 1:23:45 » sous le titre), dont les pistes
+lues forment la file, et finit par « **Écouté récemment sur le serveur** », les 50 dernières
+écoutes terminées (`PersonalRules.historyLimit`, D28), une ligne par écoute, chacune lue seule ;
+leurs fiches sont celles des favoris, 404 masqué compris. iOS n'envoie aucune écoute au serveur :
+l'historique ne fait que se lire. « Se déconnecter et effacer ses
 données », sur la page Compte (`AccountErasure`), lit les ouvertures du compte, ferme la session
 sur l'appareil (`ServerConnection.signOutLocally()`), efface, et seulement ensuite lance la
 révocation au serveur, sans l'attendre : un logout qui ne répond pas ne retarde jamais
@@ -346,7 +353,22 @@ redemander sans fin) ; au-delà, une reprise ou un saut en redemande un et recha
 en pause attend la reprise), et un item en échec est réessayé **une** fois avec un ticket neuf.
 Aucun `format` : l'original, sans transcodage ; un original illisible (Opus dans Ogg) s'arrête
 comme un fichier local manquant. Rien n'est écrit sur disque, et aucune écoute distante n'est
-comptée. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
+comptée. Une **piste longue** (10 min au moins) a un **signet** (D29) : `PlaybackController`
+reçoit le `PersonalDataStore` de `WaveFlowApp` et le confie à `PlayerBookmarks`, qui note le
+compte et l'époque de la piste quand elle commence (chargement, répétition) et lit son signet
+dans la vue du compte ouvert ; s'il est à 30 s au moins du début et à plus de 60 s de la fin, la
+piste y reprend **par `seek(to:)`** — juste après le chargement, le ticket est en route, et le
+saut devient l'endroit où elle part. Le signet s'écrit à la pause — celles qu'impose le système
+compris (interruption audio, sortie perdue), où `AVPlayer` s'arrête sans passer par le lecteur —,
+quand on quitte la piste (`loadCurrent`), quand la file se vide et à `willTerminate`, à 30 s au moins du début ; à 60 s de
+la fin ou moins, ou au terme de la piste, il s'efface — et la piste finie ne le réécrit pas avant
+d'être relancée. Une file orpheline écrit encore, sous son compte et son époque : D18 la fait
+attendre le retour de ce compte, D8 bis la refuse après un effacement. La reprise s'annonce
+(`resumeNotice`, `BookmarkNoticeBar`) au-dessus du mini-lecteur de chaque onglet et de l'écran
+serveur, et sous la barre du lecteur plein écran ; « Depuis le début »
+(`restartFromBeginning(_:)`) ne vaut que pour la lecture reprise, numérotée par
+`PlayerBookmarks`, ramène à 0:00 puis efface le signet, et un refus de la base se dit
+(`bookmarkRemovalFailure`, « Réessayer »). `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
 quitté finit son morceau — son ticket est scellé —, puis se vide, même si ce compte revient
@@ -375,7 +397,7 @@ la **relève** (`refresh()` : instantané sans curseur, journal par pages de 500
 l'écriture durable ; une à la fois, réveils fondus, aucune relance sur échec), la **file
 d'écritures** (`flushWrites()` : chaque écriture entre sur disque avant son premier essai avec
 son identifiant d'opération, `X-WaveFlow-Operation-Id`, jamais d'appareil) et l'**effacement**
-d'un compte (`eraseData(of:openings:)`, dont l'écran viendra avec les cœurs). `RootView` lui
+d'un compte (`eraseData(of:openings:)`, sur la page Compte). `RootView` lui
 passe le compte (`update(account:)`) avec le catalogue, et le relance au premier plan ;
 `WaveFlowApp` relit donc la session dès son lancement (`connection.restore()`), et plus
 seulement à l'ouverture d'un écran du serveur. Le client est `CatalogClient` lui-même
@@ -438,7 +460,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante et une suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante-trois suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -474,7 +496,7 @@ une fois, tout vidé au changement de compte, requête oubliée hors de son serv
 doublons enchaînée et bornée, abandon de la source noté en échec réessayable, fiches rendues
 par un détail et par les pages des listes). Celles des favoris et des notes : `PersonalRulesTests` (quand le cœur et
 « Noter… » s'offrent, l'étoile qui efface, la feuille cachée ou fermée, la pastille Favoris et
-ses lignes) et `FavoriteCardsTests` (une fiche lue une fois, 404 gardé, échec redemandé, jamais
+ses lignes, « Reprendre » et les 50 écoutes de l'historique) et `FavoriteCardsTests` (une fiche lue une fois, 404 gardé, échec redemandé, jamais
 deux fois à la fois, quatre requêtes au plus, attente annulée, rien sous un autre compte, fiche
 rendue par un détail gardée face à un échec tardif, fiche d'une autre entité jamais posée sur la
 ligne demandée). Celles des
@@ -484,9 +506,13 @@ partir, le chargement annulé avec la dernière). Celles des données personnell
 `PersonalProjectionTests` (instantané, lecture de chaque changement du journal, file posée
 par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, essais comptés,
 plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
-`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque).
+`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque). Celles
+des signets : `BookmarkRulesTests` (piste longue, seuils de reprise et d'écriture, effacement
+près de la fin) et `PlayerBookmarksTests` (reprise lue sous le compte ouvert, écriture à la
+position atteinte, rien pour un fichier ni une piste courte, piste finie non réécrite, époque,
+file orpheline, « Depuis le début » limité à la lecture reprise).
 
-Dix-huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Dix-neuf exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -496,7 +522,9 @@ Dix-huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxH
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
-chargement, une source à la fois, compte quitté, même revenu),
+chargement, une source à la fois, compte quitté, même revenu), `RemoteBookmarkTests`
+(AVFoundation, les signets au lecteur : reprise par le ticket, écriture à la pause, système
+comprise, au changement de piste et à l'arrêt, effacement au terme, « Depuis le début » et son échec),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
