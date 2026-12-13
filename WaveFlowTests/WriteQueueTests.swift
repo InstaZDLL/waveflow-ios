@@ -115,6 +115,7 @@ struct WriteQueueTests {
         #expect(PersonalWrite.rating(album, stars: -1) == nil)
         #expect(PersonalWrite.rating(album, stars: 6) == nil)
         #expect(PersonalWrite.bookmark(trackID: trackID, position: .milliseconds(-1)) == nil)
+        #expect(PersonalWrite.bookmark(trackID: trackID, position: .microseconds(-500)) == nil)
         #expect(PersonalWrite.bookmark(trackID: trackID, position: .milliseconds(1_500))
             == .setBookmark(trackID: trackID, positionMs: 1_500))
         #expect(PersonalWrite.removeBookmark(trackID: "pas-un-uuid") == nil)

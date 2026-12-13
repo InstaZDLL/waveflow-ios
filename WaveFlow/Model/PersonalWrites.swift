@@ -37,9 +37,10 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
     /// Pose le signet de la piste, sans commentaire ; `nil` pour une position
     /// négative.
     static func bookmark(trackID: String, position: Duration) -> PersonalWrite? {
-        let positionMs = position.wholeMilliseconds
-        guard isServerID(trackID), positionMs >= 0 else { return nil }
-        return .setBookmark(trackID: trackID, positionMs: positionMs)
+        // Le signe avant la conversion : tronquée vers zéro, une position de
+        // -0,5 ms deviendrait un 0 valide.
+        guard isServerID(trackID), position >= .zero else { return nil }
+        return .setBookmark(trackID: trackID, positionMs: position.wholeMilliseconds)
     }
 
     /// Efface le signet de la piste ; le serveur répond 204 même sans signet.

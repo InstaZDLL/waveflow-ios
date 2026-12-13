@@ -125,6 +125,8 @@ struct PersonalProjectionTests {
         #expect(applied(page, to: once) == once)
         #expect(once.favorites.map(\.entity) == [album, track])
         #expect(once.history.count == 1)
+        #expect(once.bookmarks.map(\.trackID) == [trackID])
+        #expect(once.bookmarks.map(\.positionMs) == [1])
     }
 
     /// D7 : l'historique garde les 500 écoutes les plus récentes, dans
