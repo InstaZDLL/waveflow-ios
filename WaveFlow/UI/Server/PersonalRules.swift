@@ -169,11 +169,23 @@ nonisolated struct FavoriteRow: Identifiable, Equatable, Sendable {
 
     /// Le titre de la ligne : celui de la fiche, ou ce qu'on en sait.
     var title: String {
+        title(of: card) ?? (isUnavailable ? "Fiche indisponible" : "Chargement…")
+    }
+
+    /// Le nom d'où la vignette tire sa teinte et ses initiales : celui de la
+    /// fiche, jamais le libellé d'attente — « Fiche indisponible » ferait
+    /// passer « FI » pour les initiales d'un artiste. Sans fiche, rien : le
+    /// disque montre « ? », comme pour un artiste sans nom.
+    var pictureName: String {
+        title(of: card) ?? ""
+    }
+
+    private func title(of card: RemoteCard?) -> String? {
         switch card {
         case .track(let song): song.title
         case .album(let album): album.title
         case .artist(let artist): artist.name
-        case nil: isUnavailable ? "Fiche indisponible" : "Chargement…"
+        case nil: nil
         }
     }
 

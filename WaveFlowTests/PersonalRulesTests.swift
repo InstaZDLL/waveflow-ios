@@ -180,6 +180,10 @@ struct PersonalRulesTests {
         #expect(failed.title == "Fiche indisponible")
         #expect(failed.subtitle == "Touche pour réessayer")
         #expect(failed.isUnavailable)
+        // La vignette ne prend pas le libellé d'attente pour un nom.
+        #expect(failed.pictureName == "")
+        #expect(waiting.pictureName == "")
+        #expect(loaded.pictureName == "Onde")
 
         // Une ligne d'album ouvre sa page, qui se charge d'elle-même : rien à
         // promettre de plus.

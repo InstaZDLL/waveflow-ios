@@ -13,11 +13,16 @@ import SwiftUI
 /// L'écran honore l'apparence du système : la nappe est sombre en sombre et
 /// pâle en clair, les encres sont celles de Sonic.
 ///
+/// Pour un morceau du serveur du compte ouvert, le cœur à droite du titre, et
+/// « Noter… » dans « Plus », à droite de la barre — les options de Now
+/// Playing d'Android (D24, D25). Ailleurs — un fichier de l'appareil, un
+/// morceau d'un autre compte, une file orpheline —, ni l'un ni l'autre, et
+/// la place de « Plus » reste vide, pour que le contexte de lecture reste au
+/// centre.
+///
 /// **Ce qui n'est pas affiché, faute d'exister sur iOS** : ni paroles, ni
-/// vitesse, ni minuterie, ni boucle A-B, ni favori. Pas de bouton
-/// « Paroles », pas de pastilles d'état, et pas de « Plus » : il n'aurait
-/// rien à offrir. Sa place reste vide, pour que le contexte de lecture reste
-/// au centre.
+/// vitesse, ni minuterie, ni boucle A-B. Pas de bouton « Paroles », ni de
+/// pastilles d'état.
 struct NowPlayingScreen: View {
 
     @Environment(PlaybackController.self) private var player
@@ -58,6 +63,9 @@ struct NowPlayingScreen: View {
         // Le geste d'échappement de VoiceOver (le Z à deux doigts) referme le
         // lecteur, comme le chevron.
         .accessibilityAction(.escape) { dismiss() }
+        // La feuille « Noter… » du lecteur : celle de la pile du serveur reste
+        // sous la couverture plein écran.
+        .ratingSheetHost()
     }
 
     private func screen(artworkURL: URL?) -> some View {
@@ -197,11 +205,14 @@ private struct AtmosphereLayer: View {
 // MARK: - La barre
 
 /// Trois éléments : réduire, le contexte de lecture au centre — le symbole,
-/// « EN LECTURE » et où l'on en est —, et une place vide à droite, celle de
-/// « Plus » sur Android, qui n'aurait rien à offrir ici.
+/// « EN LECTURE » et où l'on en est —, et « Plus » à droite, quand il a
+/// quelque chose à offrir : « Noter… », pour un morceau du serveur du compte
+/// ouvert. Sinon, sa place reste vide, et centre toujours le contexte.
 private struct NowPlayingTopBar: View {
 
     @Environment(PlaybackController.self) private var player
+    @Environment(PersonalDataStore.self) private var personalData
+    @Environment(\.openRating) private var openRating
 
     let song: QueueTrack
     let onCollapse: () -> Void
@@ -247,9 +258,29 @@ private struct NowPlayingTopBar: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            Color.clear
-                .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
-                .accessibilityHidden(true)
+            if let marks = PersonalRules.marks(
+                ofPlaying: song,
+                queueLeftItsAccount: player.queueLeftItsAccount,
+                in: personalData.state,
+            ) {
+                Menu {
+                    Button("Noter…", systemImage: "star") {
+                        openRating(RatingTarget(entity: marks.entity, title: song.title, account: marks.account))
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.title3.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .foregroundStyle(Color.sonicInk2)
+                        .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Plus d'options de lecture")
+            } else {
+                Color.clear
+                    .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 4)
         .frame(minHeight: 56)
@@ -499,19 +530,35 @@ private struct TitleBlock: View {
 
     let song: QueueTrack
 
+    @Environment(PlaybackController.self) private var player
+    @Environment(PersonalDataStore.self) private var personalData
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(song.title)
-                .sonicFont(.feature)
-                .foregroundStyle(Color.sonicInk)
-                .sonicLineLimit(2)
-            Text([song.displayArtist, song.album?.nonBlank].compactMap(\.self).joined(separator: " · "))
-                .sonicFont(.body)
-                .foregroundStyle(Color.sonicInk2)
-                .sonicLineLimit()
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(song.title)
+                    .sonicFont(.feature)
+                    .foregroundStyle(Color.sonicInk)
+                    .sonicLineLimit(2)
+                Text([song.displayArtist, song.album?.nonBlank].compactMap(\.self).joined(separator: " · "))
+                    .sonicFont(.body)
+                    .foregroundStyle(Color.sonicInk2)
+                    .sonicLineLimit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            // À droite du titre, comme sur Android (D24) : un geste sur le
+            // morceau, pas une commande de lecture — sa place n'est pas dans
+            // le pont.
+            if let marks = PersonalRules.marks(
+                ofPlaying: song,
+                queueLeftItsAccount: player.queueLeftItsAccount,
+                in: personalData.state,
+            ) {
+                FavoriteButton(marks: marks)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 

@@ -10,7 +10,8 @@ import SwiftUI
 /// section restent ceux du système, comme dans les réglages.
 ///
 /// Connecté, le catalogue (`ServerCatalogScreen`), dont le compte et la
-/// déconnexion sont une page.
+/// déconnexion sont une page. L'échec d'un effacement des données se dit ici,
+/// et non sur cette page : la déconnexion l'a déjà refermée (D8 bis).
 struct ServerScreen: View {
 
     /// La pile et la pastille du catalogue, détenues par `RootView` — voir le
@@ -19,6 +20,7 @@ struct ServerScreen: View {
     @Binding var catalogView: CatalogView
 
     @Environment(ServerConnection.self) private var connection
+    @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.webAuthenticationSession) private var webAuthentication
 
     @State private var typedAddress = ""
@@ -27,6 +29,9 @@ struct ServerScreen: View {
     /// Le repli du titre d'écran (`FormScreenTitle`), comme aux Réglages.
     @State private var scroll = ScrollCollapse()
     @State private var titleHeight = 48.0
+    /// La demande d'effacement que la base a refusée, gardée pour
+    /// « Réessayer » : le compte et ses ouvertures au moment de la demande.
+    @State private var failedErasure: ErasureRequest?
 
     var body: some View {
         @Bindable var connection = connection
@@ -40,6 +45,11 @@ struct ServerScreen: View {
                         server: current.address.origin.host() ?? "",
                         username: current.session.username,
                         signOut: { await connection.signOut() },
+                        signOutErasingData: {
+                            await signOutErasingData(
+                                CatalogAccount(server: current.address.origin, username: current.session.username),
+                            )
+                        },
                     ),
                 )
             } else {
@@ -61,6 +71,17 @@ struct ServerScreen: View {
             Button("OK") { connection.dismissFailure() }
         } message: {
             Text(connection.failure ?? "")
+        }
+        .alert("Effacement", isPresented: Binding(
+            get: { failedErasure != nil },
+            set: { if !$0 { failedErasure = nil } },
+        )) {
+            Button("Réessayer") {
+                if let request = failedErasure { erase(request) }
+            }
+            Button("OK", role: .cancel) { failedErasure = nil }
+        } message: {
+            Text("Déconnecté, mais les données du compte n'ont pas pu être effacées.")
         }
         .task { connection.restore() }
     }
@@ -146,6 +167,33 @@ struct ServerScreen: View {
         }
     }
 
+    /// « Se déconnecter et effacer ses données » (D8 bis) : la session se
+    /// ferme, puis tout ce que le compte garde sur l'appareil — favoris, notes,
+    /// historique, signets et écritures pas encore envoyées.
+    ///
+    /// La demande vaut pour la session qu'elle ferme : ses ouvertures se
+    /// lisent avant la déconnexion, et un compte rouvert depuis garde ses
+    /// données (`eraseData` l'abandonne alors).
+    private func signOutErasingData(_ account: CatalogAccount) async {
+        let request = ErasureRequest(account: account, openings: personalData.openings(of: account))
+        await connection.signOut()
+        // Le store apprend la fermeture tout de suite, plutôt qu'au prochain
+        // passage de `RootView`, qui la lui redira sans effet : tant qu'il
+        // croit le compte ouvert, il abandonne l'effacement. Rien si une
+        // autre session s'est ouverte pendant la révocation.
+        if connection.connection == nil { personalData.update(account: nil) }
+        erase(request)
+    }
+
+    /// Efface les données de la demande ; un refus de la base se dit, avec
+    /// « Réessayer », sans rouvrir la session.
+    private func erase(_ request: ErasureRequest) {
+        switch personalData.eraseData(of: request.account, openings: request.openings) {
+        case .erased, .abandoned: failedErasure = nil
+        case .failed: failedErasure = request
+        }
+    }
+
     /// Le nom que le serveur retiendra pour cet appareil, visible dans sa liste
     /// des sessions.
     private var deviceName: String {
@@ -153,15 +201,24 @@ struct ServerScreen: View {
     }
 }
 
+/// Une demande d'effacement des données d'un compte : le compte, et le
+/// nombre de ses ouvertures quand elle a été faite (D8 bis).
+private struct ErasureRequest: Equatable {
+    let account: CatalogAccount
+    let openings: Int
+}
+
 /// Le compte du serveur : où l'on est connecté, sous quel nom, et la
-/// déconnexion. Une page de la pile du catalogue, ouverte par la barre — la
-/// page de compte d'Android.
+/// déconnexion — qui garde les données du compte sur l'appareil, ou les
+/// efface après confirmation (D8 bis). Une page de la pile du catalogue,
+/// ouverte par la barre — la page de compte d'Android.
 struct ServerAccountPage: View {
 
     let account: ServerAccount
 
     @State private var scroll = ScrollCollapse()
     @State private var titleHeight = 48.0
+    @State private var confirmsErasure = false
 
     var body: some View {
         Form {
@@ -180,7 +237,25 @@ struct ServerAccountPage: View {
                     Text("Se déconnecter")
                         .sonicFont(.trackTitle)
                 }
+                Button(role: .destructive) {
+                    confirmsErasure = true
+                } label: {
+                    Text("Se déconnecter et effacer ses données")
+                        .sonicFont(.trackTitle)
+                }
             }
+        }
+        .confirmationDialog(
+            "Effacer les données du compte",
+            isPresented: $confirmsErasure,
+            titleVisibility: .visible,
+        ) {
+            Button("Effacer", role: .destructive) {
+                Task { await account.signOutErasingData() }
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Les favoris, les notes, l'historique et les signets de \(account.username) quittent l'appareil, avec les changements pas encore envoyés, qui sont perdus. Ce que le serveur a déjà reçu y reste.")
         }
         .trackCollapse(scroll, over: titleHeight)
         .sonicFormPage()

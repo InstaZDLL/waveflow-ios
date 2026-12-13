@@ -194,8 +194,8 @@ struct CatalogRulesTests {
         #expect(catalogFailureMessage(CocoaError(.fileReadCorruptFile)) == "Une erreur inattendue est survenue.")
     }
 
-    @Test func offersAlbumsThenArtists() {
-        #expect(CatalogView.allCases == [.albums, .artists])
-        #expect(CatalogView.allCases.map(\.label) == ["Albums", "Artistes"])
+    @Test func offersAlbumsThenArtistsThenFavorites() {
+        #expect(CatalogView.allCases == [.albums, .artists, .favorites])
+        #expect(CatalogView.allCases.map(\.label) == ["Albums", "Artistes", "Favoris"])
     }
 }

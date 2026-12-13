@@ -23,20 +23,23 @@ extension EnvironmentValues {
 }
 
 /// Le compte affiché sur sa page : où l'on est connecté, sous quel nom, et de
-/// quoi se déconnecter. Des valeurs plutôt que `ServerConnection` : la
-/// galerie montre l'écran sans ouvrir le trousseau.
+/// quoi se déconnecter — en gardant ses données sur l'appareil, ou en les
+/// effaçant (D8 bis). Des valeurs plutôt que `ServerConnection` : la galerie
+/// montre l'écran sans ouvrir le trousseau.
 struct ServerAccount {
     let server: String
     let username: String
     let signOut: @MainActor () async -> Void
+    let signOutErasingData: @MainActor () async -> Void
 }
 
 /// L'écran serveur une fois connecté : le catalogue distant dans la grammaire
 /// de Sonic Editorial (spec Android, « Bibliothèque », vue Serveur).
 ///
 /// Le titre d'écran, le champ qui cherche **sur le serveur**, les pastilles
-/// Albums · Artistes ; dessous, les albums en grille ou les artistes en
-/// lignes, page par page. Une recherche remplace la liste par ses résultats :
+/// Albums · Artistes · Favoris ; dessous, les albums en grille ou les
+/// artistes en lignes, page par page, ou les favoris du compte
+/// (`FavoritesList`). Une recherche remplace la liste par ses résultats :
 /// titres, albums, artistes. Le compte est une page de la pile, ouverte par
 /// la barre — l'icône de compte d'Android.
 ///
@@ -61,8 +64,9 @@ struct ServerCatalogScreen: View {
                 }
         }
         // Sur la pile, pas sur sa racine : les pages poussées héritent de
-        // l'environnement de la pile.
+        // l'environnement de la pile — `openRating` compris.
         .environment(\.openRemoteRoute, RouteAction { path.append($0) })
+        .ratingSheetHost()
     }
 }
 
@@ -73,6 +77,7 @@ private struct CatalogHome: View {
 
     @Environment(CatalogStore.self) private var catalog
     @Environment(PlaybackController.self) private var player
+    @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRemoteRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -107,6 +112,11 @@ private struct CatalogHome: View {
                     Button("Compte", systemImage: "person.crop.circle") { openRoute(.account) }
                 }
             }
+            // La pastille Favoris relance une relève à son ouverture (D10),
+            // comme au retour sur l'écran quand elle était ouverte.
+            .onChange(of: view, initial: true) { _, view in
+                if view == .favorites { personalData.refresh() }
+            }
     }
 
     private var gutter: CGFloat { SonicSpacing.gutter(forWidth: width) }
@@ -133,6 +143,7 @@ private struct CatalogHome: View {
                     switch view {
                     case .albums: albumsContent
                     case .artists: artistsContent
+                    case .favorites: FavoritesList(gutter: gutter)
                     }
                 }
             }
@@ -291,10 +302,10 @@ private struct CatalogHome: View {
             sectionTitle("Titres")
             ForEach(results.songs) { song in
                 RemoteArtwork(hash: song.artworkHash) { artwork in
-                    TrackRow(
-                        title: song.title,
+                    RemoteTrackRow(
+                        song: song,
+                        shownAccount: catalog.account,
                         subtitle: song.artist.orUnknownArtist,
-                        duration: song.duration,
                         isCurrent: player.currentTrack?.isRemote(song.id, under: catalog.account) == true,
                         artwork: (url: artwork, seed: song.album?.nonBlank ?? song.title),
                         action: catalog.account.map { account in
