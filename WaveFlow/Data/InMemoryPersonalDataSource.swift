@@ -106,9 +106,15 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             ratings: state.ratings.map {
                 .init(entityType: $0.key.kind.rawValue, entityID: $0.key.id, rating: $0.value)
             }.sorted { $0.entityID < $1.entityID },
-            history: state.history.prefix(PersonalProjection.historyLimit).map {
-                .init(trackID: $0.trackID, submission: $0.submission, playedAtMs: $0.at)
-            },
+            // Comme la requête du serveur (`ORDER BY played_at DESC, id
+            // DESC LIMIT 500`) : les plus récentes par leur date, pas par
+            // leur arrivée, la dernière notée d'abord à égalité. Les signaux
+            // « en cours » comptent dans le plafond, comme là-bas : c'est la
+            // projection qui les écarte.
+            history: state.history.enumerated()
+                .sorted { $0.element.at != $1.element.at ? $0.element.at > $1.element.at : $0.offset < $1.offset }
+                .prefix(PersonalProjection.historyLimit)
+                .map { .init(trackID: $0.element.trackID, submission: $0.element.submission, playedAtMs: $0.element.at) },
             bookmarks: state.bookmarks.map {
                 .init(trackID: $0.trackID, positionMs: $0.positionMs, comment: $0.comment, updatedAtMs: $0.at)
             },

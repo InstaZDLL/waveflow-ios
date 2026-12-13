@@ -186,6 +186,26 @@ struct PersonalDataStoreTests {
         #expect(store.state.view?.history.count == 500)
     }
 
+    /// L'instantané rend les écoutes les plus récentes par leur date, comme
+    /// le serveur, et non les dernières arrivées : une écoute ancienne notée
+    /// en retard — un appareil resté hors ligne — n'en chasse pas une plus
+    /// récente.
+    @Test func snapshotKeepsTheMostRecentListensWhateverTheirArrival() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        for index in 1...PersonalProjection.historyLimit {
+            source.recordListen(trackID: "piste-\(index)", at: Date(timeIntervalSince1970: Double(index)), by: first)
+        }
+        source.recordListen(trackID: "en-retard", at: Date(timeIntervalSince1970: 0), by: first)
+        let store = store(source)
+
+        store.update(account: first)
+        await settle(store)
+
+        let history = store.state.view?.history ?? []
+        #expect(history.count == PersonalProjection.historyLimit)
+        #expect(!history.contains { $0.trackID == "en-retard" })
+    }
+
     /// D13 : une relève qui n'a rien écrit n'accuse rien.
     @Test func acknowledgesNothingWhenNothingWasWritten() async {
         let source = InMemoryPersonalDataSource(holder: first)
