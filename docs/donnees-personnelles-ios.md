@@ -59,7 +59,9 @@ curseur : rien ne se perd, une relève est refaite.
 seulement ; un `403` remonte tel quel. Pour la file, un `401` refusé deux fois
 et un `403` ont le même effet qu'un refus chez Android : l'écriture reste,
 sans essai compté, et la tournée s'arrête jusqu'à ce que la session change
-(`update(account:)`) ou que l'application revienne au premier plan. Le
+(`update(account:)`), qu'une écriture soit notée ou que l'application revienne
+au premier plan. Un jeton renouvelé par un autre appel, sur le même compte, ne
+relance pas la file comme sur Android : `RootView` ne voit pas le jeton. Le
 catalogue, les pochettes et le flux suivent déjà cette règle ; la changer pour
 la seule file aurait fait deux politiques de session.
 
@@ -69,8 +71,10 @@ la seule file aurait fait deux politiques de session.
 écriture vers sa page de connexion répondrait `200` depuis une autre adresse,
 et l'écriture passerait pour remise. `CatalogClient` compare donc l'adresse de
 la réponse à celle demandée pour toute méthode autre que `GET`, et lève
-`ServerError.redirected` ; la file traite ce cas comme un `3xx` d'Android :
-l'écriture reste, sans essai compté.
+`ServerError.redirected`, **avant** de lire le statut : le `404` ou le `401` de
+la page d'arrivée n'est pas celui de l'API, et ferait abandonner l'écriture ou
+renouveler une session que personne n'a refusée. La file traite ce cas comme un
+`3xx` d'Android : l'écriture reste, sans essai compté.
 
 ### Pas de suivi du réseau (D19)
 
@@ -105,12 +109,14 @@ Si l'exclusion ne se pose pas, la **file se ferme** : toute écriture est
 refusée (`canKeepWrites()`), et l'exclusion est retentée à l'écriture
 suivante. La projection, elle, reste lisible.
 
-Une base illisible est **effacée** et recréée (les fichiers `-wal` et `-shm`
-avec), là où les playlists sont écartées : ce n'est qu'une copie du serveur,
-que la relève suivante reconstruit ; seules les écritures pas encore remises
-s'y perdent, et une base qui ne se relit plus ne les aurait jamais rendues. Si
-la base recréée ne s'ouvre pas non plus, le lancement continue sur un dépôt en
-mémoire, que rien ne sauvegarde.
+Une base qui ne s'ouvre pas est **écartée**, comme celle des playlists, puis
+recréée : ses fichiers, journal `-wal` compris, vont dans
+`PersonalData/Damaged-<horodatage>-<tirage>/`. La projection se reconstruit à
+la relève suivante ; la file d'écritures, elle, n'est pas relue — l'application
+ne sait pas si l'échec était passager (un disque plein) —, mais rien n'est
+détruit. Si la base recréée ne s'ouvre pas non plus, le lancement continue sur
+un dépôt en mémoire qui **refuse toute écriture** : l'utilisateur la croirait
+en file, et elle se perdrait avec le processus (D14).
 
 Pas de migration (D30) : la base est neuve, son schéma n'a qu'une entité.
 
@@ -156,7 +162,9 @@ s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
   `SwiftDataPersonalDataRepositoryTests.directoryIsExcludedFromBackup` relit
   `isExcludedFromBackup` sur le dossier, par une URL neuve : l'exclusion est
   bien posée. Qu'iCloud ou une sauvegarde chiffrée par le Finder la respecte,
-  et qu'une restauration ramène la session sans la base, ne se teste pas.
+  et qu'une restauration ramène la session sans la base, ne se teste pas. Un
+  transfert direct d'un appareil à l'autre n'est pas couvert non plus : s'il
+  emportait la base avec la session, la file restaurée partirait.
 - **Un vrai serveur.** Le client est éprouvé contre `StubServer`
   (`SyncClientTests`), la relève et la file contre `InMemoryPersonalDataSource`,
   qui rejoue les règles du serveur lues dans son code (identifiant d'opération
@@ -165,9 +173,12 @@ s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
 - **La redirection d'un vrai relais.** `StubServer` simule une redirection
   `307` vers une autre page du même hôte ; un `302` ou `303`, qu'`URLSession`
   transforme en `GET`, n'est pas éprouvé, mais lève la même erreur.
-- **Les courses entre fils.** Tout est sur le main actor, sauf les requêtes :
-  un effacement pendant une relève est éprouvé
-  (`PersonalDataStoreTests.erasureDiscardsARefreshInFlight`), comme une
-  écriture remplacée avant son envoi ; une session changée entre la lecture
-  d'une écriture et son envoi repose sur `CatalogClient`, non éprouvée ici.
+- **Les courses entre fils.** Tout est sur le main actor, sauf les requêtes.
+  Sont éprouvés, sur le faux serveur : un effacement pendant une relève
+  (`erasureDiscardsARefreshInFlight`), pendant qu'une écriture obtient sa
+  session ou pendant sa requête (`erasureDuringASendLeavesTheNewQueueAlone`,
+  `erasureDuringTheRequestLeavesTheNewQueueAlone`), et une écriture remplacée
+  avant son envoi (`writeReplacedWhileItsSessionIsObtainedDoesNotLeave`). Une
+  session changée entre la lecture d'une écriture et son envoi repose sur
+  `CatalogClient`, non éprouvée ici.
 - **Rien n'est vu à l'écran** : ce lot n'en a pas.
