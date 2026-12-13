@@ -363,4 +363,7 @@ jamais de signet.
   lecteur sous Xcode (`RemoteBookmarkTests`), avec des items qui ne chargent
   jamais et des notifications postées par le test. Une vraie interruption
   audio, des écouteurs débranchés, `willTerminate` d'un vrai arrêt et le
-  saut appliqué par `AVPlayer` dans un vrai flux ne le sont pas.
+  saut appliqué par `AVPlayer` dans un vrai flux ne le sont pas — ni, donc,
+  la garde qui fait écrire la cible d'un saut encore en vol plutôt que la
+  position d'avant (`pendingSeekTarget`) : avec les items des tests, le saut
+  s'achève sur-le-champ.
