@@ -176,8 +176,15 @@ struct PersonalProjectionTests {
 
     /// D16 : un cœur touché hors ligne reste plein, en tête, même si le
     /// serveur dit autre chose ; une note effacée en attente l'efface.
-    @Test func pendingWritesShowOverTheProjection() {
-        let projection = applied([favorite("upsert", album), favorite("upsert", track)])
+    @Test func pendingWritesShowOverTheProjection() throws {
+        let projection = applied([
+            favorite("upsert", album),
+            favorite("upsert", track),
+            change("rating", "upsert", id: album.id, [
+                "entity_type": .string("album"), "entity_id": .string(album.id), "rating": .number(4),
+            ]),
+        ])
+        try #require(projection.ratings[album] == 4)
         var writes = WriteQueue()
         writes.enqueue(.setFavorite(track, isFavorite: false))
         writes.enqueue(.setFavorite(album, isFavorite: true))

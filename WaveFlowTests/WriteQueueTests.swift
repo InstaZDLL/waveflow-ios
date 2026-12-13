@@ -80,7 +80,7 @@ struct WriteQueueTests {
 
     /// D16 : la relève retire les remises jusqu'au rang noté, pas celles qui
     /// sont arrivées après, ni celles qui attendent encore.
-    @Test func removesDeliveredWritesUpToTheNotedOne() {
+    @Test func removesDeliveredWritesUpToTheNotedOne() throws {
         var queue = WriteQueue()
         let early = queue.enqueue(.setFavorite(track, isFavorite: true))
         let waiting = queue.enqueue(.setFavorite(album, isFavorite: true))
@@ -89,7 +89,7 @@ struct WriteQueueTests {
         let late = queue.enqueue(.setRating(album, stars: 1))
         queue.markDelivered(late.id)
 
-        queue.removeDelivered(through: try! #require(noted))
+        queue.removeDelivered(through: try #require(noted))
 
         #expect(queue.items.map(\.id) == [waiting.id, late.id])
     }
@@ -116,6 +116,9 @@ struct WriteQueueTests {
         #expect(PersonalWrite.rating(album, stars: 6) == nil)
         #expect(PersonalWrite.bookmark(trackID: trackID, position: .milliseconds(-1)) == nil)
         #expect(PersonalWrite.bookmark(trackID: trackID, position: .microseconds(-500)) == nil)
+        #expect(PersonalWrite.bookmark(trackID: trackID, position: .seconds(Int64.max)) == nil)
+        #expect(PersonalWrite.bookmark(trackID: trackID, position: .milliseconds(Int64.max - 1))
+            == .setBookmark(trackID: trackID, positionMs: Int64.max - 1))
         #expect(PersonalWrite.bookmark(trackID: trackID, position: .milliseconds(1_500))
             == .setBookmark(trackID: trackID, positionMs: 1_500))
         #expect(PersonalWrite.removeBookmark(trackID: "pas-un-uuid") == nil)

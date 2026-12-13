@@ -39,9 +39,15 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
     static func bookmark(trackID: String, position: Duration) -> PersonalWrite? {
         // Le signe avant la conversion : tronquée vers zéro, une position de
         // -0,5 ms deviendrait un 0 valide.
-        guard isServerID(trackID), position >= .zero else { return nil }
+        // Bornée aussi en haut : au-delà d'`Int64.max` millisecondes, la
+        // conversion déborderait et arrêterait l'application.
+        guard isServerID(trackID), position >= .zero, position < maxPosition else { return nil }
         return .setBookmark(trackID: trackID, positionMs: position.wholeMilliseconds)
     }
+
+    /// `Int64.max` millisecondes : en dessous, `wholeMilliseconds` ne déborde
+    /// pas.
+    private static let maxPosition = Duration.milliseconds(Int64.max)
 
     /// Efface le signet de la piste ; le serveur répond 204 même sans signet.
     static func removeBookmark(trackID: String) -> PersonalWrite? {
