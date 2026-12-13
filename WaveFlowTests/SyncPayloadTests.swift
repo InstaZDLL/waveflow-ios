@@ -74,7 +74,9 @@ struct SyncPayloadTests {
 
         #expect(page.nextCursor == 9)
         #expect(page.hasMore)
-        #expect(page.changes.map(\.entityType) == ["favorite", "bookmark", "rating"])
+        // Arrêté ici plutôt qu'aux indices suivants, qui feraient tomber tout
+        // le processus de test.
+        try #require(page.changes.map(\.entityType) == ["favorite", "bookmark", "rating"])
         #expect(page.changes[0].payload == [
             "entity_type": .string("album"), "entity_id": .string("a1"), "starred": .bool(true),
         ])
