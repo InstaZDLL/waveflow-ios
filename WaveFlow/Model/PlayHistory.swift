@@ -179,6 +179,15 @@ nonisolated struct ListeningTally: Sendable {
         return true
     }
 
+    /// Le saut en cours ne dira plus où est le lecteur : un saut différé —
+    /// celui d'un morceau du serveur dont le ticket ne vaut plus, qui retire
+    /// ou recharge l'item — prend sa place. Son achèvement, abandonné ou non,
+    /// est alors refusé par [seekFinished(_:at:)], sans qu'un nouveau saut
+    /// soit ouvert ni que le compte reste suspendu.
+    mutating func abandonPendingSeek() {
+        pendingSeek = nil
+    }
+
     /// Ce qu'un déplacement dans la file fait au compte, hors chargement d'un
     /// item, que `PlaybackController` signale lui-même par [start] : tout
     /// item neuf est une nouvelle écoute.

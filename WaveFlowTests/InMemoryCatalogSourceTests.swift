@@ -254,4 +254,85 @@ struct InMemoryCatalogSourceTests {
 
         await #expect(throws: CancellationError.self) { try await page.value }
     }
+
+    // MARK: - Ticket de flux
+
+    private static let account = CatalogAccount(server: URL(string: "https://music.example.com")!, username: "ana")
+    private static let other = CatalogAccount(server: URL(string: "https://music.example.com")!, username: "bea")
+
+    private func ticketSource(now: @escaping () -> Date = Date.init) -> InMemoryCatalogSource {
+        InMemoryCatalogSource(
+            albums: [Fixture.detail(Fixture.album("a"), songs: 2)],
+            holder: Self.account,
+            now: now,
+        )
+    }
+
+    /// Un ticket par appel, sur l'origine du compte, valable une heure selon
+    /// l'horloge du faux.
+    @Test func issuesAStreamTicketOnTheAccountOriginForAnHour() async throws {
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_000))
+        let source = ticketSource(now: clock.read)
+
+        let first = try await source.streamTicket(trackID: "a-1", for: Self.account)
+        let second = try await source.streamTicket(trackID: "a-1", for: Self.account)
+
+        #expect(first.url.host() == "music.example.com")
+        #expect(first.url.path().hasPrefix("/api/v2/stream/"))
+        #expect(first.url != second.url)
+        #expect(first.expiresAt == Date(timeIntervalSince1970: 1_000 + 3600))
+        #expect(source.calls == [.streamTicket(trackID: "a-1"), .streamTicket(trackID: "a-1")])
+    }
+
+    @Test func refusesATicketForAnUnknownTrack() async {
+        let source = ticketSource()
+
+        await #expect(throws: ServerError.notFound) {
+            try await source.streamTicket(trackID: "absent", for: Self.account)
+        }
+    }
+
+    /// Comme le client réel : sous un autre compte que la connexion, rien ne
+    /// part — aucun appel noté — et l'issue est une annulation, pas un refus.
+    @Test func sendsNothingForAnAccountThatIsNotConnected() async {
+        let source = ticketSource()
+
+        await #expect(throws: CancellationError.self) {
+            try await source.streamTicket(trackID: "a-1", for: Self.other)
+        }
+        source.holder = nil
+        await #expect(throws: CancellationError.self) {
+            try await source.streamTicket(trackID: "a-1", for: Self.account)
+        }
+        #expect(source.calls.isEmpty)
+    }
+
+    /// Le compte change pendant que l'appel attend : la réponse n'est plus à
+    /// personne.
+    @Test func cancelsATicketWhoseAccountChangesDuringTheCall() async {
+        let source = ticketSource()
+        source.hold()
+
+        let ticket = Task { try await source.streamTicket(trackID: "a-1", for: Self.account) }
+        await source.callReceived()
+        source.holder = Self.other
+        source.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await ticket.value }
+    }
+
+    /// Même un refus : celui d'un serveur quitté ne dit rien du compte
+    /// courant.
+    @Test func cancelsARefusalThatArrivesUnderAnotherAccount() async {
+        let source = ticketSource()
+        source.hold()
+
+        let ticket = Task { try await source.streamTicket(trackID: "a-1", for: Self.account) }
+        await source.callReceived()
+        source.failure = ServerError.unauthorized
+        source.holder = nil
+        source.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await ticket.value }
+    }
 }

@@ -13,6 +13,12 @@ import UIKit
 /// L'ordre de traversée n'est pas confié à un `AVQueuePlayer`, qui ne l'expose
 /// pas : il vit dans [PlaybackQueue], du domaine pur, et cette classe se limite
 /// à exécuter les intentions qu'elle rend.
+///
+/// La file porte des fichiers de l'appareil **ou** des morceaux du serveur
+/// ([QueueTrack]), jamais les deux : chaque commande de lecture construit une
+/// file d'une seule source et remplace l'autre. Un morceau du serveur se lit
+/// par l'URL d'un ticket, demandée à son chargement ([StreamResolver]) ; il ne
+/// compte jamais d'écoute.
 @Observable
 @MainActor
 final class PlaybackController {
@@ -36,21 +42,29 @@ final class PlaybackController {
     /// Toute la décision de file — ordre, aléatoire, répétition — est déléguée
     /// ici. Les propriétés ci-dessous ne font que la relayer aux vues, qui
     /// n'ont pas à connaître ce type.
-    private var playbackQueue = PlaybackQueue()
+    private var playbackQueue = PlaybackQueue<QueueTrack>()
 
-    var queue: [Song] { playbackQueue.songs }
+    var queue: [QueueTrack] { playbackQueue.songs }
     var shuffleEnabled: Bool { playbackQueue.shuffleEnabled }
     var repeatMode: RepeatMode { playbackQueue.repeatMode }
-    var currentSong: Song? { playbackQueue.current }
+
+    /// Ce que joue le lecteur, de l'appareil ou du serveur : ce que montrent
+    /// le lecteur, le mini-lecteur et l'écran verrouillé.
+    var currentTrack: QueueTrack? { playbackQueue.current }
+
+    /// Le fichier de l'appareil en cours, `nil` pendant un morceau du
+    /// serveur : ce que lisent l'accueil, la bibliothèque et l'historique, qui
+    /// ne doivent jamais voir un morceau distant.
+    var currentSong: Song? { currentTrack?.localSong }
 
     // L'ordre de traversée, aléatoire et répétition compris : ce que le
     // lecteur annonce (« Piste 2 sur 7 », « Ensuite · titre ») et ce que la
     // feuille de la file liste. Relayé tel quel, voir [PlaybackQueue].
     var currentPosition: Int? { playbackQueue.currentPosition }
-    var nextUp: Song? { playbackQueue.nextUp }
-    var upcoming: [Song] { playbackQueue.upcoming }
+    var nextUp: QueueTrack? { playbackQueue.nextUp }
+    var upcoming: [QueueTrack] { playbackQueue.upcoming }
     var upcomingCount: Int { playbackQueue.upcomingCount }
-    var previousInOrder: [Song] { playbackQueue.previousInOrder }
+    var previousInOrder: [QueueTrack] { playbackQueue.previousInOrder }
 
     /// Avancement dans le morceau, entre 0 et 1 (0 si la durée est inconnue).
     var progress: Double {
@@ -79,6 +93,67 @@ final class PlaybackController {
     /// position et prévenu de chaque saut.
     @ObservationIgnored private var listening = ListeningTally()
 
+    // MARK: Morceaux du serveur
+
+    /// Les tickets de flux : demandés au chargement d'un morceau du serveur,
+    /// et redemandés quand le sien ne vaut plus — périmé, ou refusé par le
+    /// serveur.
+    @ObservationIgnored private let streams: StreamResolver
+
+    /// Le compte connecté au serveur, tenu à jour par `RootView` comme celui
+    /// du catalogue. Une file du serveur lancée sous un autre est orpheline :
+    /// voir [isOrphaned].
+    @ObservationIgnored private var serverAccount: CatalogAccount?
+
+    /// Le compte de la file a été quitté depuis son lancement. Ne se lève pas
+    /// au retour de ce compte : le morceau en cours va au bout, puis la file
+    /// se vide, même après une reconnexion au même compte. Seul un nouveau
+    /// lancement ([startQueue]) le remet à zéro.
+    ///
+    /// Observable : les vues du lecteur le lisent (`TrackArtwork`) pour que
+    /// le morceau finisse sans sa pochette, comme à l'écran verrouillé.
+    private(set) var queueLeftItsAccount = false
+
+    /// Le ticket du morceau courant en route : le lecteur n'a pas encore
+    /// d'item. Exposé pour les tests, qui l'attendent comme `AVPlayer`
+    /// attendrait sa réponse.
+    @ObservationIgnored private(set) var resolving: Task<Void, Never>?
+
+    /// Pendant [resolving], ce que l'utilisateur veut : jouer dès que l'item
+    /// arrive, ou non. Le lecteur n'a rien à mettre en pause entre-temps ;
+    /// c'est cette intention que le bouton bascule et que l'écran montre.
+    @ObservationIgnored private var playsWhenResolved = false
+
+    /// Où reprendre le morceau quand son ticket arrive : 0 au chargement, la
+    /// position du moment après un ticket périmé, la cible d'un saut demandé
+    /// pendant l'attente.
+    @ObservationIgnored private var resolvedStart: TimeInterval = 0
+
+    /// L'échec de l'item courant a déjà été réessayé avec un ticket neuf : un
+    /// original qu'`AVPlayer` ne sait pas lire (Opus dans Ogg) échouerait
+    /// encore, et sans borne on redemanderait sans fin.
+    @ObservationIgnored private var retriedFailure = false
+
+    /// D'où viennent les pochettes des morceaux du serveur à l'écran
+    /// verrouillé : le chargeur des écrans du serveur, pour qu'une même
+    /// empreinte ne se télécharge qu'une fois.
+    @ObservationIgnored private let artwork: (any ServerArtworkSource)?
+
+    /// Le chargement en cours de la pochette d'un morceau du serveur, annulé
+    /// au morceau suivant. Exposé pour les tests, qui l'attendent.
+    @ObservationIgnored private(set) var artworkLoad: Task<Void, Never>?
+
+    /// Le fichier de la pochette posée à l'écran verrouillé, `nil` sans
+    /// pochette. Exposé pour les tests : `MPNowPlayingInfoCenter` est commun
+    /// à tous les lecteurs du processus, et des suites qui tournent ensemble
+    /// s'y écraseraient.
+    @ObservationIgnored private(set) var nowPlayingArtwork: URL?
+
+    /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
+    /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
+    /// échoue : sans quoi l'état de l'item dépendrait du réseau de la machine.
+    @ObservationIgnored private let makeItem: (URL) -> AVPlayerItem
+
     // Plomberie, pas de l'état d'affichage : `@ObservationIgnored` leur évite
     // d'invalider les vues, et les laisse stockées — `@Observable` transforme
     // sinon toute propriété mutable en propriété calculée, à laquelle
@@ -91,8 +166,16 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
 
-    init(history: PlayHistoryStore) {
+    init(
+        history: PlayHistoryStore,
+        streams: StreamResolver,
+        artwork: (any ServerArtworkSource)? = nil,
+        makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
+    ) {
         self.history = history
+        self.streams = streams
+        self.artwork = artwork
+        self.makeItem = makeItem
         configureAudioSession()
         observePlayer()
         configureRemoteCommands()
@@ -109,15 +192,38 @@ final class PlaybackController {
 
     /// Charge [songs] comme file d'attente et démarre à [startIndex].
     func play(_ songs: [Song], startIndex: Int) {
-        guard playbackQueue.load(songs, startingAt: startIndex) else { return }
-        loadCurrent(autoplay: true)
+        guard playbackQueue.load(songs.map(QueueTrack.local), startingAt: startIndex) else { return }
+        startQueue()
     }
 
     /// Démarre [song] avec [songs] comme file — la bibliothèque entière depuis
     /// l'onglet Titres, l'album ou l'artiste depuis leur écran.
     func play(_ song: Song, in songs: [Song]) {
-        guard playbackQueue.load(songs, startingAt: song) else { return }
-        loadCurrent(autoplay: true)
+        guard playbackQueue.load(songs.map(QueueTrack.local), startingAt: .local(song)) else { return }
+        startQueue()
+    }
+
+    /// Charge des morceaux du serveur comme file et démarre à [startIndex] —
+    /// une page d'album, ou un résultat de recherche seul, comme Android.
+    ///
+    /// Aucun ticket n'est demandé ici : seul le morceau de départ en demande
+    /// un, à son chargement, et chacun des suivants au sien.
+    ///
+    /// - Parameter account: le compte sous lequel la page a été lue ; sans
+    ///   effet s'il n'est plus celui de la connexion — la page se ferme alors.
+    func play(_ songs: [RemoteSong], startIndex: Int, account: CatalogAccount) {
+        guard account == serverAccount else { return }
+        let tracks = songs.map { QueueTrack.remote(RemoteTrack(song: $0, account: account)) }
+        guard playbackQueue.load(tracks, startingAt: startIndex) else { return }
+        startQueue()
+    }
+
+    /// [playShuffled(_:)] pour des morceaux du serveur.
+    func playShuffled(_ songs: [RemoteSong], account: CatalogAccount) {
+        guard account == serverAccount, !songs.isEmpty else { return }
+        let tracks = songs.map { QueueTrack.remote(RemoteTrack(song: $0, account: account)) }
+        guard playbackQueue.loadShuffled(tracks, startingAt: Int.random(in: tracks.indices)) else { return }
+        startQueue()
     }
 
     /// Démarre [songs] par son premier morceau. Sans effet si la file est vide.
@@ -131,33 +237,91 @@ final class PlaybackController {
     /// le hasard ne vit qu'au bord.
     func playShuffled(_ songs: [Song]) {
         guard !songs.isEmpty,
-              playbackQueue.loadShuffled(songs, startingAt: Int.random(in: songs.indices))
+              playbackQueue.loadShuffled(songs.map(QueueTrack.local), startingAt: Int.random(in: songs.indices))
         else { return }
 
+        startQueue()
+    }
+
+    /// Démarre une file qu'on vient de charger : un nouveau lancement, qui
+    /// n'hérite pas du compte quitté par la file d'avant.
+    private func startQueue() {
+        queueLeftItsAccount = false
         loadCurrent(autoplay: true)
     }
 
     func togglePlayPause() {
-        guard currentSong != nil else { return }
+        guard currentTrack != nil else { return }
         // Même règle que l'affichage : un appui pendant un chargement met en
         // pause, au lieu de redemander une lecture déjà demandée.
-        if playerShowsPlaying {
-            player.pause()
+        if showsPlayingNow {
+            pausePlayback()
         } else {
-            activateSession()
-            player.play()
+            startPlayback()
         }
         updateNowPlayingPlaybackState()
     }
 
-    func skipNext() { apply(playbackQueue.next(userInitiated: true), from: .gesture) }
+    // Une file du serveur devenue orpheline ne passe à aucun autre morceau :
+    // « suivant », « précédent » ou un appui dans la file la vident, sans
+    // demander de ticket sous un compte qui n'est plus le sien.
 
-    func skipPrevious() { apply(playbackQueue.previous(elapsed: position), from: .gesture) }
+    func skipNext() {
+        guard !isOrphaned else { return clearQueue() }
+        apply(playbackQueue.next(userInitiated: true), from: .gesture)
+    }
+
+    func skipPrevious() {
+        guard !isOrphaned else { return clearQueue() }
+        apply(playbackQueue.previous(elapsed: position), from: .gesture)
+    }
 
     /// Joue le morceau placé à [position] dans l'ordre de traversée (à partir
     /// de 1) — un appui dans la feuille de la file.
     func jump(toPosition position: Int) {
+        guard !isOrphaned else { return clearQueue() }
         apply(playbackQueue.jump(toPosition: position), from: .gesture)
+    }
+
+    /// Le compte du serveur a changé : connexion, déconnexion, autre compte
+    /// ou autre serveur. Appelé par `RootView` au même moment que le
+    /// catalogue.
+    ///
+    /// Une file du serveur lancée sous un autre compte devient orpheline. Son
+    /// morceau en cours va au bout — son ticket est déjà scellé, il se lit
+    /// sans session —, puis la lecture s'arrête et la file se vide ; aucun
+    /// ticket ne part sous le nouveau compte. Sans morceau qui puisse aller
+    /// au bout — ticket encore en route, item illisible, file déjà finie —, la
+    /// file se vide tout de suite.
+    func serverAccountChanged(to account: CatalogAccount?) {
+        serverAccount = account
+        if let track = currentTrack?.remoteTrack, track.account != account { queueLeftItsAccount = true }
+        guard isOrphaned else { return }
+        if resolving != nil || player.currentItem == nil || player.currentItem?.status == .failed || end.reached {
+            return clearQueue()
+        }
+        dropNowPlayingArtwork()
+    }
+
+    /// Le morceau d'une file orpheline finit sans sa pochette, à l'écran
+    /// verrouillé comme dans l'app (`TrackArtwork`) : la pochette publiée est
+    /// retirée, le reste — titre, durée, position — gardé, et un chargement
+    /// en cours abandonné.
+    private func dropNowPlayingArtwork() {
+        artworkLoad?.cancel()
+        artworkLoad = nil
+        guard nowPlayingArtwork != nil else { return }
+        nowPlayingArtwork = nil
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        info[MPMediaItemPropertyArtwork] = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// La file vient du serveur, sous un compte qui n'est plus connecté — ou
+    /// qui l'a été de nouveau après l'avoir quitté ([queueLeftItsAccount]).
+    private var isOrphaned: Bool {
+        guard let track = currentTrack?.remoteTrack else { return false }
+        return queueLeftItsAccount || track.account != serverAccount
     }
 
     /// Le seul chemin des sauts — barre de progression, « précédent » qui
@@ -175,6 +339,38 @@ final class PlaybackController {
     private func seek(to seconds: TimeInterval, keepingEnd: Bool) {
         if !keepingEnd { end.seeked() }
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
+
+        // Un morceau du serveur sans URL valable : son ticket est en route,
+        // ou trop près de son échéance pour qu'on lui confie la plage visée —
+        // le serveur répondrait 404 et l'item échouerait. Le saut devient
+        // l'endroit où reprendre, avec un ticket neuf.
+        //
+        // Sauf dans une file orpheline, qui ne redemande aucun ticket : le
+        // saut se fait dans l'item qu'elle a, que son ticket vaille encore ou
+        // non ; s'il ne vaut plus, l'item échoue et la file se vide
+        // ([retryFailedRemoteItem]).
+        if let remote = currentTrack?.remoteTrack, !isOrphaned,
+           resolving != nil || streams.needsTicket(for: remote) {
+            position = clamped
+            // Un saut direct encore en vol ne dit plus où est le lecteur : son
+            // achèvement — abandonné quand l'item est retiré, sans position
+            // lisible — reposerait sa cible sur celle-ci, et la reprise
+            // repartirait de là.
+            listening.abandonPendingSeek()
+            if resolving != nil {
+                resolvedStart = clamped
+            } else if showsPlayingNow {
+                resolve(remote, at: clamped, autoplay: true)
+            } else {
+                // En pause, rien ne presse : la reprise demandera le ticket
+                // (voir [needsFreshStream]), et un saut de plus ne coûtera
+                // rien au serveur.
+                player.replaceCurrentItem(with: nil)
+            }
+            updateNowPlayingPlaybackState()
+            return
+        }
+
         let jump = listening.seekRequested(to: clamped)
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600)) { [weak self] _ in
             MainActor.assumeIsolated { self?.didSeek(jump, to: clamped) }
@@ -221,7 +417,7 @@ final class PlaybackController {
 
         case .restart:
             seek(to: 0)
-            player.play()
+            startPlayback()
 
         case .rewind:
             seek(to: 0)
@@ -229,7 +425,7 @@ final class PlaybackController {
         case .stop:
             // Le retour au début fait partie de l'arrêt : il garde ce que
             // [QueueEnd] vient de décider.
-            player.pause()
+            pausePlayback()
             seek(to: 0, keepingEnd: true)
 
         case nil:
@@ -238,22 +434,173 @@ final class PlaybackController {
     }
 
     private func loadCurrent(autoplay: Bool) {
-        guard let song = currentSong else { return }
+        guard let track = currentTrack else { return }
 
-        player.replaceCurrentItem(with: AVPlayerItem(url: song.url))
+        cancelResolving()
+        retriedFailure = false
         end.loaded()
         position = 0
-        duration = song.duration
+        duration = track.duration
         // Un item neuf est une nouvelle écoute, même s'il porte le morceau
         // d'avant. Un fichier illisible ne fait jamais avancer la position :
-        // il ne compte pas.
-        listening.start(songID: song.id)
+        // il ne compte pas. Un morceau du serveur ne compte jamais : sans
+        // identifiant local, le compte d'écoute n'a rien à rapporter.
+        listening.start(songID: track.listeningID)
 
-        if autoplay {
-            activateSession()
-            player.play()
+        switch track {
+        case .local(let song):
+            streams.forget()
+            player.replaceCurrentItem(with: makeItem(song.url))
+            if autoplay {
+                activateSession()
+                player.play()
+            }
+        case .remote(let remote):
+            resolve(remote, at: 0, autoplay: autoplay)
         }
-        updateNowPlayingInfo(for: song)
+        updateNowPlayingInfo(for: track)
+    }
+
+    // MARK: - Morceaux du serveur
+
+    /// Demande l'URL de `track` et la charge à `start`, en lecture si
+    /// `autoplay`.
+    ///
+    /// Le lecteur reste sans item pendant l'attente ; l'écran montre
+    /// l'intention ([playsWhenResolved]), comme il montre un chargement local
+    /// en lecture. Une réponse arrivée après un autre chargement — la tâche
+    /// est alors annulée — est jetée.
+    private func resolve(_ track: RemoteTrack, at start: TimeInterval, autoplay: Bool) {
+        // Une file orpheline ne demande plus de ticket, même revenue au compte
+        // de la file : son morceau finit sur l'item qu'il a — la reprise et le
+        // saut le gardent. Filet si un chemin de plus arrivait ici : sans
+        // morceau qui puisse aller au bout, la file se vide.
+        guard !isOrphaned else { return clearQueue() }
+        cancelResolving()
+        // Le morceau d'avant se tait pendant que le ticket arrive — sans quoi
+        // « suivant » laisserait jouer l'ancien une seconde de plus —, et
+        // l'item au ticket périmé ne demande plus rien au serveur.
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        playsWhenResolved = autoplay
+        resolvedStart = start
+        let id = QueueTrack.remote(track).id
+
+        resolving = Task { [weak self] in
+            guard let self else { return }
+            let url: URL
+            do {
+                url = try await streams.url(for: track)
+            } catch {
+                guard !Task.isCancelled else { return }
+                resolving = nil
+                resolutionFailed(error)
+                return
+            }
+            // Garde non éprouvée : un autre chargement annule la tâche avant
+            // de changer de morceau, et la vérification ci-dessus suffit
+            // donc ; celle-ci ne coûte rien.
+            guard !Task.isCancelled, currentTrack?.id == id else { return }
+            resolving = nil
+            player.replaceCurrentItem(with: makeItem(url))
+            // Par `seek(to:)`, le seul chemin des sauts ; le ticket est neuf,
+            // il ne fait que poser la position.
+            if resolvedStart > 0 { seek(to: resolvedStart) }
+            if playsWhenResolved {
+                activateSession()
+                player.play()
+            }
+            playsWhenResolved = false
+            refreshPlayingState()
+        }
+        refreshPlayingState()
+    }
+
+    /// Le ticket du morceau courant n'est pas venu.
+    ///
+    /// Une annulation qui n'est pas celle de la tâche dit que la connexion
+    /// n'est plus au compte de la file — aucune demande n'est partie : la
+    /// file, orpheline, se vide. Tout autre échec — morceau retiré, réseau,
+    /// réponse illisible — laisse le morceau illisible, comme un fichier
+    /// local qui manque : à l'arrêt, la file en place, « suivant » ou la
+    /// reprise pour réessayer.
+    private func resolutionFailed(_ error: any Error) {
+        if error is CancellationError { return clearQueue() }
+        playsWhenResolved = false
+        refreshPlayingState()
+    }
+
+    private func cancelResolving() {
+        resolving?.cancel()
+        resolving = nil
+        playsWhenResolved = false
+    }
+
+    /// Le morceau du serveur doit-il redemander son URL avant de jouer ? Sans
+    /// item — ticket refusé, ou retiré par un saut en pause —, avec un item en
+    /// échec, ou avec un ticket près de son échéance.
+    private func needsFreshStream(_ track: RemoteTrack) -> Bool {
+        player.currentItem == nil || player.currentItem?.status == .failed || streams.needsTicket(for: track)
+    }
+
+    /// Jouer, quelle que soit la source : le ticket en route jouera à son
+    /// arrivée, un morceau du serveur sans URL valable en redemande une.
+    ///
+    /// Une file orpheline reprend l'item qu'elle a, sans redemander de
+    /// ticket : son ticket, entré dans la marge de renouvellement, peut
+    /// encore valoir, et le morceau en cours va au bout. S'il ne vaut plus,
+    /// l'item échoue et la file se vide ([retryFailedRemoteItem]).
+    private func startPlayback() {
+        if resolving != nil {
+            playsWhenResolved = true
+            refreshPlayingState()
+            return
+        }
+        if let remote = currentTrack?.remoteTrack, !isOrphaned, needsFreshStream(remote) {
+            // Un item en échec a pu l'être par un ticket révoqué avant son
+            // échéance : celui qu'on retient n'ouvrirait rien.
+            if player.currentItem?.status == .failed { streams.forget() }
+            retriedFailure = false
+            resolve(remote, at: position, autoplay: true)
+            return
+        }
+        activateSession()
+        player.play()
+    }
+
+    private func pausePlayback() {
+        if resolving != nil {
+            playsWhenResolved = false
+            refreshPlayingState()
+            return
+        }
+        player.pause()
+        // La pause est une intention, posée tout de suite : `isPlaying` ne
+        // suivrait le lecteur qu'à la prochaine notification KVO, et si
+        // celle-ci constatait un item en échec, sa relance
+        // (`retryFailedRemoteItem`) reprendrait la lecture malgré la pause.
+        // Course non éprouvée par un test.
+        isPlaying = false
+    }
+
+    /// Vide la file et arrête tout : le lecteur, l'écran verrouillé et le
+    /// mini-lecteur n'ont plus rien à montrer. L'aléatoire et la répétition
+    /// restent réglés.
+    private func clearQueue() {
+        cancelResolving()
+        streams.forget()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        playbackQueue.clear()
+        end.loaded()
+        position = 0
+        duration = 0
+        listening.start(songID: nil)
+        artworkLoad?.cancel()
+        artworkLoad = nil
+        nowPlayingArtwork = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        refreshPlayingState()
     }
 
     // MARK: - Session audio et observation
@@ -293,6 +640,14 @@ final class PlaybackController {
         case .paused: false
         @unknown default: false
         }
+    }
+
+    /// Ce que l'écran montre et que le bouton bascule, lu à l'instant plutôt
+    /// que dans [isPlaying], que les notifications KVO mettent à jour un peu
+    /// après. Pendant un ticket en route, le lecteur n'a pas d'item :
+    /// l'intention fait foi, comme pour un chargement local.
+    private var showsPlayingNow: Bool {
+        resolving != nil ? playsWhenResolved : playerShowsPlaying
     }
 
     /// [showsPlaying(_:waitingReason:itemFailed:)] appliqué à l'état réel du
@@ -360,12 +715,23 @@ final class PlaybackController {
                 guard let self, let current = self.player.currentItem,
                       finished == ObjectIdentifier(current)
                 else { return }
+                // Le morceau d'une file orpheline est allé au bout : c'était
+                // le dernier qu'elle pouvait jouer.
+                guard !self.isOrphaned else { return self.clearQueue() }
                 self.apply(self.playbackQueue.next(userInitiated: false), from: .naturalEnd)
             }
         }
     }
 
     private func tick(at time: CMTime) {
+        // Sans item, le temps livré ne désigne rien : un morceau du serveur
+        // attend son ticket, ou en attendra un à la reprise, et sa position —
+        // la cible d'un saut comprise — est celle où il reprendra. Un tic à 0
+        // l'effacerait. Garde non éprouvée : la documentation d'`AVPlayer`
+        // annonce un appel aux changements de temps, mais aucun n'est venu au
+        // simulateur après le retrait de l'item, et un test qui ne le
+        // provoque pas passerait aussi sans elle.
+        guard player.currentItem != nil else { return }
         position = time.seconds.isFinite ? time.seconds : 0
 
         if let listened = listening.observe(position: position) {
@@ -386,11 +752,16 @@ final class PlaybackController {
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.remote { $0.resume() } ?? .commandFailed }
+            MainActor.assumeIsolated { self?.remote { $0.startPlayback() } ?? .commandFailed }
         }
 
         center.pauseCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.remote { $0.player.pause() } ?? .commandFailed }
+            MainActor.assumeIsolated {
+                self?.remote {
+                    $0.pausePlayback()
+                    $0.updateNowPlayingPlaybackState()
+                } ?? .commandFailed
+            }
         }
 
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
@@ -418,44 +789,122 @@ final class PlaybackController {
     /// Exécute une commande venue de l'écran verrouillé, sauf si la file est
     /// vide — auquel cas iOS doit savoir qu'il n'y a rien à commander.
     private func remote(_ action: (PlaybackController) -> Void) -> MPRemoteCommandHandlerStatus {
-        guard currentSong != nil else { return .noSuchContent }
+        guard currentTrack != nil else { return .noSuchContent }
         action(self)
         return .success
     }
 
     /// Recalcule l'état affiché à partir du lecteur, à chaque notification KVO.
     private func refreshPlayingState() {
-        isPlaying = playerShowsPlaying
+        retryFailedRemoteItem()
+        isPlaying = showsPlayingNow
         // Relancé — disque, écran verrouillé, casque —, le dernier morceau
         // rejoue : la file n'est plus au bout.
         if isPlaying { end.resumed() }
         updateNowPlayingPlaybackState()
     }
 
-    /// Reprise depuis un contrôle distant : la session peut avoir été
-    /// désactivée par une interruption (appel, autre app).
-    private func resume() {
-        activateSession()
-        player.play()
+    /// Un item du serveur en échec est réessayé **une** fois avec un ticket
+    /// neuf, là où il en était.
+    ///
+    /// La marge de [StreamTicket.margin] couvre la reprise et le saut, pas la
+    /// lecture d'un morceau plus long que le ticket — un mix de deux heures —,
+    /// ni un ticket révoqué : le serveur répond alors 404 à la plage suivante.
+    /// Un second échec reste affiché, comme un fichier local illisible.
+    ///
+    /// Orpheline, la file ne réessaie pas — ce serait un ticket sous un compte
+    /// quitté — et ne garde pas non plus un morceau qui ne finira jamais : elle
+    /// se vide, comme à la fin du morceau.
+    private func retryFailedRemoteItem() {
+        guard resolving == nil,
+              player.currentItem?.status == .failed,
+              let remote = currentTrack?.remoteTrack
+        else { return }
+        if isOrphaned { return clearQueue() }
+        guard !retriedFailure else { return }
+        retriedFailure = true
+        streams.forget()
+        // L'intention, pas le taux : un item en échec peut avoir déjà ramené
+        // `rate` à 0, et la relance resterait en pause sans que personne l'ait
+        // demandé. `isPlaying` n'a pas encore pris l'échec en compte — ce
+        // passage le précède dans `refreshPlayingState` — et dit encore ce
+        // que l'écran montrait. Ne couvre pas le cas où une notification KVO
+        // aurait déjà lu le lecteur en pause avant que l'item passe en échec :
+        // `isPlaying` vaut alors `false` et la relance repart en pause. Non
+        // éprouvé : il faudrait un vrai flux qui échoue en pleine lecture.
+        resolve(remote, at: position, autoplay: isPlaying)
     }
 
-    private func updateNowPlayingInfo(for song: Song) {
+    private func updateNowPlayingInfo(for track: QueueTrack) {
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: song.title,
-            MPMediaItemPropertyArtist: song.displayArtist,
-            MPMediaItemPropertyAlbumTitle: song.displayAlbum,
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.displayArtist,
+            MPMediaItemPropertyAlbumTitle: track.displayAlbum,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
             MPNowPlayingInfoPropertyPlaybackRate: nowPlayingRate,
         ]
 
-        if let artworkURL = song.artworkURL,
-           let data = try? Data(contentsOf: artworkURL),
-           let image = UIImage(data: data) {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        artworkLoad?.cancel()
+        artworkLoad = nil
+        nowPlayingArtwork = nil
+        if let file = track.artworkURL {
+            setArtwork(file, in: &info)
+        } else if let hash = track.serverArtworkHash(under: serverAccount, queueLeftItsAccount: queueLeftItsAccount),
+                  let artwork {
+            // L'empreinte ne part que sous le compte de la file — ici pour
+            // `cachedFile(for:)`, lu dans la foulée, sans `await` ; le
+            // téléchargement revérifie dans sa tâche. Garde non éprouvée : un
+            // morceau du serveur ne se charge que sous ce compte — `play`
+            // refuse un autre, une file orpheline se vide au lieu de passer
+            // au suivant —, et aucun test n'atteint ce point sous un autre.
+            // Elle tient si un chemin de chargement de plus oubliait cette
+            // règle.
+            // Déjà sur disque : posée avec le reste, sans clignoter. Sinon la
+            // pochette de secours — aucune à l'écran verrouillé, comme un
+            // morceau local sans pochette — jusqu'à l'arrivée du fichier.
+            if let file = artwork.cachedFile(for: hash) {
+                setArtwork(file, in: &info)
+            } else {
+                loadArtwork(hash, from: artwork, for: track)
+            }
         }
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Télécharge la pochette `hash` du morceau `trackID`, puis la pose à
+    /// l'écran verrouillé — s'il joue encore. Un « suivant » annule ce
+    /// chargement, et le chargeur rend alors `nil` (contrat de
+    /// `ServerArtworkSource`) ; la garde sur le morceau courant ne s'en remet
+    /// pas à ce contrat : une pochette arrivée en retard ne doit pas couvrir
+    /// le morceau d'après. Sans fichier, rien n'est posé.
+    private func loadArtwork(_ hash: String, from artwork: any ServerArtworkSource, for track: QueueTrack) {
+        artworkLoad = Task { [weak self] in
+            // La tâche s'exécute après sa création : une file quittée entre
+            // les deux ne demande plus rien. `serverAccount` n'est toutefois
+            // que la copie du lecteur, que `RootView` met à jour après la
+            // connexion : le titulaire du chargeur peut déjà être un autre.
+            // C'est donc le chargeur qui compare le compte de la file à son
+            // titulaire, à l'instant où il le lit, avant toute requête.
+            guard let self,
+                  track.serverArtworkHash(under: self.serverAccount, queueLeftItsAccount: self.queueLeftItsAccount) != nil
+            else { return }
+            let file = await artwork.file(for: hash, expecting: track.remoteTrack?.account)
+            guard let file, self.currentTrack?.id == track.id else { return }
+            let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo
+            var info = shown ?? [:]
+            self.setArtwork(file, in: &info)
+            // Rien à compléter si l'écran verrouillé a été vidé entre-temps.
+            if shown != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+        }
+    }
+
+    /// Pose dans `info` la pochette lue dans `file`, si c'est une image.
+    private func setArtwork(_ file: URL, in info: inout [String: Any]) {
+        guard let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return }
+        info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        nowPlayingArtwork = file
     }
 
     /// Met à jour la position et le taux sans reconstruire la pochette — c'est

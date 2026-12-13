@@ -602,6 +602,9 @@ private final class StubbornSearchSource: CatalogSource {
     func artists(offset: Int, limit: Int) async throws -> [RemoteArtist] { [] }
     func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
     func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        throw ServerError.notFound
+    }
 }
 
 /// Une attente de frappe que le test libère lui-même : aucune horloge.
@@ -687,4 +690,7 @@ private final class ScriptedPagesSource: CatalogSource {
     func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults { .empty }
     func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
     func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        throw ServerError.notFound
+    }
 }

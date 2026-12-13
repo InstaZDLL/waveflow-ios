@@ -72,6 +72,7 @@ let package = Package(
                 "ArtworkAccentTests.swift",
                 "PlaybackStatusTests.swift",
                 "PlaybackEndTests.swift",
+                "RemotePlaybackTests.swift",
             ],
             swiftSettings: settings,
         ),

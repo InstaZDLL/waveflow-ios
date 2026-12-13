@@ -31,37 +31,26 @@ struct NowPlayingScreen: View {
 
     /// La file peut se vider pendant que l'écran redescend : on garde le
     /// dernier morceau connu plutôt que de le faire disparaître d'un coup.
-    @State private var lastSong: Song?
+    @State private var lastSong: QueueTrack?
 
     @State private var showsQueue = false
 
     var body: some View {
-        // Le cache d'abord : une pochette déjà lue donne sa nappe dès la
-        // première image, sans fondu à chaque ouverture du lecteur. Le fondu
-        // reste pour un vrai changement de morceau.
-        let accent = ArtworkAccent.cached(for: player.currentSong?.artworkURL) ?? dominant
-        let pool = Atmosphere.pool(dominant: accent, dark: colorScheme == .dark)
-        ZStack {
-            AtmosphereBackground(pool: pool)
-
-            if let song = player.currentSong ?? lastSong {
-                content(for: song, pool: pool)
-            } else {
-                ContentUnavailableView("Rien en lecture", systemImage: "music.note")
+        // La nappe se teint de la pochette du morceau en cours, celle du
+        // serveur comprise (`TrackArtwork`).
+        TrackArtwork(track: player.currentTrack) { artworkURL in
+            screen(artworkURL: artworkURL)
+        }
+        .onChange(of: player.currentTrack, initial: true) { _, song in
+            if let song {
+                lastSong = song
+            } else if lastSong != nil {
+                // La file s'est vidée sous l'écran — celle d'un compte quitté
+                // (`PlaybackController.clearQueue`) : il n'y a plus rien à
+                // piloter, et ses commandes resteraient sans effet. Le dernier
+                // morceau tient l'écran le temps qu'il redescende.
+                dismiss()
             }
-        }
-        .sonicPage()
-        .task(id: player.currentSong?.artworkURL) {
-            let color = await ArtworkAccent.dominant(for: player.currentSong?.artworkURL)
-            // La tâche d'un morceau quitté est annulée, mais l'extraction
-            // détachée va au bout : sans cette garde, une pochette lente à
-            // lire repeindrait la nappe du morceau suivant. Course non
-            // éprouvée par un test.
-            guard !Task.isCancelled else { return }
-            dominant = color
-        }
-        .onChange(of: player.currentSong, initial: true) { _, song in
-            if let song { lastSong = song }
         }
         .sheet(isPresented: $showsQueue) {
             QueueSheet()
@@ -71,7 +60,34 @@ struct NowPlayingScreen: View {
         .accessibilityAction(.escape) { dismiss() }
     }
 
-    private func content(for song: Song, pool: SonicRGB) -> some View {
+    private func screen(artworkURL: URL?) -> some View {
+        // Le cache d'abord : une pochette déjà lue donne sa nappe dès la
+        // première image, sans fondu à chaque ouverture du lecteur. Le fondu
+        // reste pour un vrai changement de morceau.
+        let accent = ArtworkAccent.cached(for: artworkURL) ?? dominant
+        let pool = Atmosphere.pool(dominant: accent, dark: colorScheme == .dark)
+        return ZStack {
+            AtmosphereBackground(pool: pool)
+
+            if let song = player.currentTrack ?? lastSong {
+                content(for: song, pool: pool)
+            } else {
+                ContentUnavailableView("Rien en lecture", systemImage: "music.note")
+            }
+        }
+        .sonicPage()
+        .task(id: artworkURL) {
+            let color = await ArtworkAccent.dominant(for: artworkURL)
+            // La tâche d'un morceau quitté est annulée, mais l'extraction
+            // détachée va au bout : sans cette garde, une pochette lente à
+            // lire repeindrait la nappe du morceau suivant. Course non
+            // éprouvée par un test.
+            guard !Task.isCancelled else { return }
+            dominant = color
+        }
+    }
+
+    private func content(for song: QueueTrack, pool: SonicRGB) -> some View {
         VStack(spacing: 0) {
             NowPlayingTopBar(song: song) { dismiss() }
 
@@ -187,7 +203,7 @@ private struct NowPlayingTopBar: View {
 
     @Environment(PlaybackController.self) private var player
 
-    let song: Song
+    let song: QueueTrack
     let onCollapse: () -> Void
 
     var body: some View {
@@ -246,7 +262,9 @@ private struct NowPlayingTopBar: View {
         if let position = player.currentPosition, player.queue.count > 1 {
             return "Piste \(formatCount(position)) sur \(formatCount(player.queue.count))"
         }
-        return song.album?.nonBlank ?? "Bibliothèque locale"
+        // La source se nomme comme l'écran qui l'a lancée : « Serveur » pour
+        // un morceau distant, que « Bibliothèque locale » donnerait à tort.
+        return song.album?.nonBlank ?? (song.localSong == nil ? "Serveur" : "Bibliothèque locale")
     }
 }
 
@@ -259,7 +277,7 @@ private struct NowPlayingTopBar: View {
 /// de couper les commandes. Tant que tout tient, rien ne défile.
 private struct NowPlayingBody: View {
 
-    let song: Song
+    let song: QueueTrack
     let pool: SonicRGB
     let height: CGFloat
     let gutter: CGFloat
@@ -416,7 +434,7 @@ private struct CoverStage: View {
     @Environment(PlaybackController.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let song: Song
+    let song: QueueTrack
     let pool: SonicRGB
     let onCollapse: () -> Void
 
@@ -427,18 +445,20 @@ private struct CoverStage: View {
     private var drag: CGSize = .zero
 
     var body: some View {
-        Artwork(url: song.artworkURL, seed: song.album?.nonBlank ?? song.title, cornerRadius: SonicRadius.cover)
-            .shadow(color: Color(uiColor: pool.uiColor).opacity(Self.shadowAlpha), radius: 28, y: 14)
-            .scaleEffect(player.isPlaying || reduceMotion ? 1 : SonicMotion.pausedCoverScale)
-            .animation(.sonicShape(reduceMotion: reduceMotion), value: player.isPlaying)
-            .offset(reduceMotion ? .zero : follow)
-            .contentShape(.rect)
-            .gesture(swipe)
-            .accessibilityElement()
-            .accessibilityLabel("Pochette")
-            .accessibilityAction(named: "Morceau suivant") { player.skipNext() }
-            .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
-            .accessibilityAction(named: "Réduire le lecteur", onCollapse)
+        TrackArtwork(track: song) { url in
+            Artwork(url: url, seed: song.album?.nonBlank ?? song.title, cornerRadius: SonicRadius.cover)
+        }
+        .shadow(color: Color(uiColor: pool.uiColor).opacity(Self.shadowAlpha), radius: 28, y: 14)
+        .scaleEffect(player.isPlaying || reduceMotion ? 1 : SonicMotion.pausedCoverScale)
+        .animation(.sonicShape(reduceMotion: reduceMotion), value: player.isPlaying)
+        .offset(reduceMotion ? .zero : follow)
+        .contentShape(.rect)
+        .gesture(swipe)
+        .accessibilityElement()
+        .accessibilityLabel("Pochette")
+        .accessibilityAction(named: "Morceau suivant") { player.skipNext() }
+        .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
+        .accessibilityAction(named: "Réduire le lecteur", onCollapse)
     }
 
     /// Ce que la pochette suit du doigt : l'axe du geste seulement, et le
@@ -477,7 +497,7 @@ private struct CoverStage: View {
 /// ligne en seconde encre. Aligné à gauche, collé au pont.
 private struct TitleBlock: View {
 
-    let song: Song
+    let song: QueueTrack
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

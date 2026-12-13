@@ -487,6 +487,128 @@ struct CatalogClientTests {
         #expect(stub.served.filter { $0.url?.path() == "/api/v2/auth/refresh" }.count == 1)
     }
 
+    // MARK: - Ticket de flux
+
+    /// Le compte de [stored] : le titulaire de la connexion des tests.
+    private var listener: CatalogAccount { CatalogAccount(server: address.origin, username: "listener") }
+
+    /// Un `POST` avec le jeton, sans `format` — l'original —, et le chemin
+    /// relatif posé sur l'origine du serveur.
+    @Test func mintsAStreamTicketAndResolvesItAgainstTheOrigin() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(CatalogJSON.streamTicket.utf8))
+
+        let ticket = try await make(stub).streamTicket(trackID: CatalogJSON.songID, for: listener)
+
+        #expect(ticket.url.absoluteString == "https://music.example.com/api/v2/stream/\(CatalogJSON.sealedTicket)")
+        #expect(ticket.expiresAt == Date(timeIntervalSince1970: 1_787_000_000.5))
+        let request = try #require(stub.served.first)
+        #expect(request.method == "POST")
+        #expect(request.url?.path() == "/api/v2/tracks/\(CatalogJSON.songID)/stream-ticket")
+        #expect(query(of: request).isEmpty)
+        #expect(request.headers["Authorization"] == "Bearer wfa_stocke")
+    }
+
+    /// Une URL absolue enverrait la lecture vers un hôte que personne n'a
+    /// authentifié : refusée comme une réponse illisible.
+    @Test func refusesAnAbsoluteStreamURL() async {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(#"{"url": "https://ailleurs.example.net/x", "expires_at": 1}"#.utf8))
+
+        await #expect(throws: DecodingError.self) {
+            try await make(stub).streamTicket(trackID: CatalogJSON.songID, for: listener)
+        }
+    }
+
+    /// La file d'un autre compte ne demande rien sous la session du compte
+    /// courant : annulation, et aucune requête.
+    @Test func sendsNoTicketRequestForAnotherAccount() async {
+        let stub = StubServer()
+        let client = make(stub)
+
+        await #expect(throws: CancellationError.self) {
+            try await client.streamTicket(
+                trackID: CatalogJSON.songID,
+                for: CatalogAccount(server: address.origin, username: "autre"),
+            )
+        }
+        await #expect(throws: CancellationError.self) {
+            try await client.streamTicket(
+                trackID: CatalogJSON.songID,
+                for: CatalogAccount(server: other.origin, username: "listener"),
+            )
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Déconnecté, la file n'a plus de compte pour la lire : annulation, et
+    /// non « session refusée », que personne n'a dite.
+    @Test func cancelsATicketAfterSignOut() async {
+        let stub = StubServer()
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+        await connection.signOut()
+        try? #require(!connection.isConnected)
+        let served = stub.served.count
+
+        await #expect(throws: CancellationError.self) {
+            try await client.streamTicket(trackID: CatalogJSON.songID, for: listener)
+        }
+        #expect(stub.served.count == served)
+    }
+
+    /// Un morceau absent ou devenu inaccessible.
+    @Test func reportsAMissingTrackAsNotFound() async {
+        let stub = StubServer()
+        stub.respond(status: 404, body: Data(#"{"code":"not_found","message":"Not found"}"#.utf8))
+
+        await #expect(throws: ServerError.notFound) {
+            try await make(stub).streamTicket(trackID: CatalogJSON.songID, for: listener)
+        }
+    }
+
+    /// Le compte change pendant la requête : le ticket scellé pour l'ancien
+    /// n'est rendu à personne.
+    @Test func cancelsATicketMintedForTheAccountThatLeft() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token"
+                ? (200, Self.otherAccountTokens())
+                : (200, Data(CatalogJSON.streamTicket.utf8))
+        }
+        stub.hold(path: "/api/v2/tracks/\(CatalogJSON.songID)/stream-ticket")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let ticket = Task { try await client.streamTicket(trackID: CatalogJSON.songID, for: listener) }
+        try await stub.requestReceived()
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await ticket.value }
+    }
+
+    /// Un jeton révoqué avant son échéance : renouvelé une fois, et le
+    /// ticket redemandé — en `POST` encore.
+    @Test func renewsTheSessionOnceForATicket() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case (_, "Bearer wfa_abc"): (200, Data(CatalogJSON.streamTicket.utf8))
+            default: (401, Data())
+            }
+        }
+
+        let ticket = try await make(stub).streamTicket(trackID: CatalogJSON.songID, for: listener)
+
+        #expect(ticket.url.path().hasPrefix("/api/v2/stream/"))
+        let path = "/api/v2/tracks/\(CatalogJSON.songID)/stream-ticket"
+        #expect(stub.served.map { $0.url?.path() } == [path, "/api/v2/auth/refresh", path])
+        #expect(stub.served.last?.method == "POST")
+    }
+
     // MARK: - Fixtures
 
     /// Un autre compte du même serveur. `expiresIn` sous la marge de

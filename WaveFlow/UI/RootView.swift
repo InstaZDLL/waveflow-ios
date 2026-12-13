@@ -101,7 +101,7 @@ struct RootView: View {
                 // recherche et le défilement de la bibliothèque, tenus par les
                 // écrans, repartaient de zéro (relevé au simulateur). Une seule
                 // construction garde la même identité dans les deux cas.
-                tabs.tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
+                tabs.tabViewBottomAccessory(isEnabled: player.currentTrack != nil) {
                     MiniPlayer { showPlayer = true }
                 }
                 // La ligne « Compte » des réglages : la page du compte est
@@ -119,7 +119,7 @@ struct RootView: View {
                 // pour mettre en pause. Sans barre d'onglets pour le porter,
                 // il se pose en bas de l'écran, dans le même verre natif.
                 ServerScreen(path: $serverPath, catalogView: $catalogView)
-                    .floatingMiniPlayer(isEnabled: player.currentSong != nil) { showPlayer = true }
+                    .floatingMiniPlayer(isEnabled: player.currentTrack != nil) { showPlayer = true }
             }
         }
         .environment(\.musicSource, $source)
@@ -185,7 +185,7 @@ struct RootView: View {
                 case "player":
                     // Rien tant que la bibliothèque n'a pas de titre : le
                     // modificateur rappelle à chaque lecture achevée.
-                    guard player.currentSong == nil, let first = store.library.songs.first else { return }
+                    guard player.currentTrack == nil, let first = store.library.songs.first else { return }
                     player.play(first, in: store.library.songs)
                     showPlayer = true
                 case "import": importing = true
@@ -225,10 +225,15 @@ struct RootView: View {
         // locaux doit vider le catalogue avant qu'on y revienne. Sans session,
         // la pile du serveur revient à sa racine — le formulaire de
         // connexion — plutôt que de garder des pages d'un compte quitté.
+        // Le lecteur l'apprend au même moment : une file du serveur lancée
+        // sous un autre compte finit son morceau, puis se vide.
         .onChange(of: catalogAccount, initial: true) { _, account in
             catalog.update(account: account)
+            player.serverAccountChanged(to: account)
             if account == nil { serverPath = [] }
         }
+        // Après `fullScreenCover` : le lecteur plein écran le reçoit aussi.
+        .environment(\.catalogAccount, catalogAccount)
     }
 
     /// Le compte de la session : le serveur et l'utilisateur, sans le jeton,

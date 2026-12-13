@@ -57,13 +57,18 @@ nonisolated enum PlaybackStep: Sendable, Equatable {
 /// Elle ne joue rien et n'observe rien : chaque déplacement rend un
 /// [PlaybackStep] que le contrôleur exécute.
 ///
+/// Générique sur ce qu'elle porte : le lecteur y range des [QueueTrack] — un
+/// fichier local ou un morceau du serveur —, les tests des `Song`. L'ordre ne
+/// dépend que des identifiants, et la file n'a pas à savoir d'où vient un
+/// morceau ni comment il se lit.
+///
 /// - Note: la file est tenue à la main plutôt que confiée à un
 ///   `AVQueuePlayer`, qui n'expose pas l'ordre de traversée dont l'aléatoire,
 ///   la répétition et le « précédent » ont besoin.
-nonisolated struct PlaybackQueue: Sendable {
+nonisolated struct PlaybackQueue<Item: Identifiable & Sendable>: Sendable {
 
     /// Morceaux de la file, dans l'ordre où ils ont été chargés.
-    private(set) var songs: [Song] = []
+    private(set) var songs: [Item] = []
 
     private(set) var shuffleEnabled = false
 
@@ -78,7 +83,9 @@ nonisolated struct PlaybackQueue: Sendable {
 
     /// Un « précédent » en deçà de ce seuil revient au morceau d'avant ;
     /// au-delà, il rembobine le morceau courant. Convention iOS habituelle.
-    static let restartThreshold: TimeInterval = 3
+    /// Calculée : un type générique ne porte pas de propriété statique
+    /// stockée.
+    static var restartThreshold: TimeInterval { 3 }
 
     // MARK: - Lecture de l'état
 
@@ -88,7 +95,7 @@ nonisolated struct PlaybackQueue: Sendable {
         return order[cursor]
     }
 
-    var current: Song? {
+    var current: Item? {
         guard let index = currentIndex, songs.indices.contains(index) else { return nil }
         return songs[index]
     }
@@ -113,14 +120,14 @@ nonisolated struct PlaybackQueue: Sendable {
     /// Les morceaux qui précèdent le courant dans l'ordre de traversée, du
     /// premier au dernier. Ils n'ont pas forcément été joués : une file
     /// chargée sur son troisième morceau en a deux avant lui.
-    var previousInOrder: [Song] {
+    var previousInOrder: [Item] {
         guard let cursor, order.indices.contains(cursor) else { return [] }
         return order[..<cursor].map { songs[$0] }
     }
 
     /// Les morceaux qui suivent le courant, dans l'ordre où ils joueront —
     /// sans le rebouclage de « répéter la file », que [nextUp] dit seul.
-    var upcoming: [Song] {
+    var upcoming: [Item] {
         guard let cursor, order.indices.contains(cursor) else { return [] }
         return order[(cursor + 1)...].map { songs[$0] }
     }
@@ -144,7 +151,7 @@ nonisolated struct PlaybackQueue: Sendable {
     ///   fait [next(userInitiated:)].
     /// - En répétition d'un titre, rien : c'est lui qui rejoue, la file n'a
     ///   pas de suivant à nommer. Même règle qu'Android (`nextUp`).
-    var nextUp: Song? {
+    var nextUp: Item? {
         guard let cursor, order.indices.contains(cursor) else { return nil }
         switch repeatMode {
         case .one:
@@ -163,7 +170,7 @@ nonisolated struct PlaybackQueue: Sendable {
     /// - Returns: `false` si l'index ne désigne aucun morceau — la file est
     ///   alors laissée intacte, plutôt que vidée.
     @discardableResult
-    mutating func load(_ songs: [Song], startingAt index: Int) -> Bool {
+    mutating func load(_ songs: [Item], startingAt index: Int) -> Bool {
         guard songs.indices.contains(index) else { return false }
 
         self.songs = songs
@@ -173,7 +180,7 @@ nonisolated struct PlaybackQueue: Sendable {
 
     /// Charge `songs` et se place sur `song`, cherché par identifiant.
     @discardableResult
-    mutating func load(_ songs: [Song], startingAt song: Song) -> Bool {
+    mutating func load(_ songs: [Item], startingAt song: Item) -> Bool {
         guard let index = songs.firstIndex(where: { $0.id == song.id }) else { return false }
         return load(songs, startingAt: index)
     }
@@ -183,13 +190,21 @@ nonisolated struct PlaybackQueue: Sendable {
     /// L'index de départ est fourni par l'appelant plutôt que tiré ici : le
     /// hasard reste au bord, et la file demeure prévisible sous test.
     @discardableResult
-    mutating func loadShuffled(_ songs: [Song], startingAt index: Int) -> Bool {
+    mutating func loadShuffled(_ songs: [Item], startingAt index: Int) -> Bool {
         guard songs.indices.contains(index) else { return false }
 
         shuffleEnabled = true
         self.songs = songs
         rebuildOrder(startingAt: index)
         return true
+    }
+
+    /// Vide la file sans toucher aux modes : l'aléatoire et la répétition
+    /// sont des réglages du lecteur, et la file suivante les retrouve.
+    mutating func clear() {
+        songs = []
+        order = []
+        cursor = nil
     }
 
     // MARK: - Modes

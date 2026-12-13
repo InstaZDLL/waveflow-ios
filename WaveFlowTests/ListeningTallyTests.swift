@@ -162,6 +162,20 @@ struct ListeningTallyTests {
         #expect(tally.seekFinished(abandoned, at: 0) == false)
     }
 
+    /// Un saut abandonné au profit d'un saut différé : son achèvement ne dit
+    /// plus rien, et le compte n'en reste pas suspendu.
+    @Test func refusesTheSeekAbandonedForADeferredOne() {
+        var tally = ListeningTally()
+        tally.start(songID: "a")
+        let abandoned = tally.seekRequested(to: 10)
+
+        tally.abandonPendingSeek()
+
+        #expect(tally.seekFinished(abandoned, at: 10) == false)
+        #expect(play(&tally, from: 10.5, to: 29.5).isEmpty)
+        #expect(tally.observe(position: 30) == "a")
+    }
+
     /// Un morceau chargé pendant un saut l'oublie : l'achèvement peut ne
     /// jamais venir, et le nouveau morceau ne resterait jamais compté.
     @Test func forgetsAnUnfinishedSeekWhenASongStarts() {

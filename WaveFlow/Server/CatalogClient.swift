@@ -59,6 +59,26 @@ final class CatalogClient: CatalogSource {
         return results.results
     }
 
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        try Task.checkCancellation()
+        // Avant toute requête : une file lancée sous un autre compte — ou
+        // avant une déconnexion — n'a plus de ticket à demander, et l'envoyer
+        // sous la session du compte courant serait parler pour lui.
+        guard let current = connection.connection, Self.holds(current, account) else {
+            throw CancellationError()
+        }
+        let path = "tracks/\(try Self.segment(trackID))/stream-ticket"
+        let (ticket, address): (StreamTicketPayload, ServerAddress) = try await call(
+            "POST",
+            path,
+            heldBy: account,
+        )
+        // L'origine de la session qui a demandé, pas celle du moment : la
+        // garde du titulaire les a déjà confondues, mais le ticket n'a de
+        // sens que sur le serveur qui l'a scellé.
+        return try ticket.ticket(origin: address.origin)
+    }
+
     // MARK: - Requêtes
 
     /// Lit `path` avec une session valide, en réessayant une fois sur refus.
@@ -78,8 +98,28 @@ final class CatalogClient: CatalogSource {
     /// pour de bon. `ServerConnection` oublie alors la connexion — elle a donc
     /// changé —, mais c'est elle qui est refusée, et `.unauthorized` remonte.
     private func get<Payload: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Payload {
+        try await call("GET", path, query: query).payload
+    }
+
+    /// [get(_:query:)] pour toute méthode, avec l'adresse du serveur qui a
+    /// répondu — celle qu'un ticket de flux relatif complète.
+    ///
+    /// - Parameter account: quand il est donné, la requête ne part que sous
+    ///   lui : une session d'un autre compte lève `CancellationError` sans
+    ///   rien envoyer.
+    private func call<Payload: Decodable>(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        heldBy account: CatalogAccount? = nil,
+    ) async throws -> (payload: Payload, address: ServerAddress) {
         do {
-            let payload: Payload = try await read(path, query: query)
+            let answer: (payload: Payload, address: ServerAddress) = try await read(
+                method,
+                path,
+                query: query,
+                heldBy: account,
+            )
             // Une tâche annulée lève `CancellationError`, même si la réponse
             // est arrivée : l'écran qui l'attendait est parti, et le contrat
             // de `CatalogSource` ne lui laisse pas de données. Garde non
@@ -88,7 +128,7 @@ final class CatalogClient: CatalogSource {
             // entre la réponse et ce retour, sans suspension qu'un test
             // puisse viser.
             try Task.checkCancellation()
-            return payload
+            return answer
         } catch {
             // L'attente d'un rafraîchissement partagé ne s'interrompt pas — il
             // sert aussi les autres requêtes, et le délai du réseau la borne.
@@ -99,11 +139,23 @@ final class CatalogClient: CatalogSource {
         }
     }
 
-    private func read<Payload: Decodable>(_ path: String, query: [URLQueryItem]) async throws -> Payload {
+    private func read<Payload: Decodable>(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem],
+        heldBy account: CatalogAccount?,
+    ) async throws -> (payload: Payload, address: ServerAddress) {
         let first = try await connection.validConnection()
+        // `validConnection()` a pu attendre un rafraîchissement : la session
+        // qu'il rend est relue ici, juste avant l'envoi. Garde défensive,
+        // qu'aucun test ne peut atteindre : la génération de
+        // `ServerConnection` fait déjà échouer un rafraîchissement dont le
+        // titulaire change, et la vérification d'avant l'appel couvre le
+        // reste.
+        if let account, !Self.holds(first, account) { throw CancellationError() }
         let payload: Payload
         do {
-            payload = try await sendRenewing(path, query: query, from: first)
+            payload = try await sendRenewing(method, path, query: query, from: first)
         } catch is SessionRefused {
             // La connexion a bien changé — `ServerConnection` vient de
             // l'oublier —, mais c'est cette session-là que le serveur refuse :
@@ -114,7 +166,7 @@ final class CatalogClient: CatalogSource {
             throw error
         }
         try ensureHeld(by: first)
-        return payload
+        return (payload, first.address)
     }
 
     /// Envoie la requête, et la rejoue **une** fois si le serveur refuse le
@@ -129,12 +181,13 @@ final class CatalogClient: CatalogSource {
     /// fermée. Si c'est le rafraîchissement lui-même qui est refusé,
     /// `ServerConnection` oublie la connexion, comme pour tout autre appelant.
     private func sendRenewing<Payload: Decodable>(
+        _ method: String,
         _ path: String,
         query: [URLQueryItem],
         from first: StoredConnection,
     ) async throws -> Payload {
         do {
-            return try await send(path, query: query, with: first)
+            return try await send(method, path, query: query, with: first)
         } catch ServerError.unauthorized {
             // Un refus tardif, arrivé sous un autre compte ou après une
             // déconnexion, ne porte que sur la session d'avant : renouveler
@@ -159,7 +212,7 @@ final class CatalogClient: CatalogSource {
             // le fait échouer —, mais l'envoi n'a pas à en dépendre : garde
             // défensive, qu'aucun test ne peut atteindre.
             guard Self.sameHolder(renewed, first) else { throw CancellationError() }
-            return try await send(path, query: query, with: renewed)
+            return try await send(method, path, query: query, with: renewed)
         }
     }
 
@@ -178,7 +231,14 @@ final class CatalogClient: CatalogSource {
         lhs.address == rhs.address && lhs.session.userId == rhs.session.userId
     }
 
+    /// La connexion est-elle celle de `account` ? Les mêmes champs que ceux
+    /// dont `RootView` tire le compte du catalogue.
+    private static func holds(_ connection: StoredConnection, _ account: CatalogAccount) -> Bool {
+        connection.address.origin == account.server && connection.session.username == account.username
+    }
+
     private func send<Payload: Decodable>(
+        _ method: String,
         _ path: String,
         query: [URLQueryItem],
         with connection: StoredConnection,
@@ -196,6 +256,7 @@ final class CatalogClient: CatalogSource {
         }
 
         var request = URLRequest(url: components.url!)
+        request.httpMethod = method
         request.setValue("Bearer \(connection.session.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -214,7 +275,8 @@ final class CatalogClient: CatalogSource {
         return try JSONDecoder().decode(Payload.self, from: data)
     }
 
-    /// Un identifiant d'album ou d'artiste, sûr à poser dans le chemin.
+    /// Un identifiant d'album, d'artiste ou de morceau, sûr à poser dans le
+    /// chemin.
     ///
     /// Le serveur n'en émet que des UUID. Tout autre chose ne désigne rien
     /// qu'il connaisse — et un `/` ou un `..` désignerait une autre route :

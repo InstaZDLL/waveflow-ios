@@ -35,7 +35,10 @@ struct PlaybackEndTests {
     }
 
     private func makePlayer() -> PlaybackController {
-        PlaybackController(history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()))
+        PlaybackController(
+            history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
+            streams: StreamResolver(source: InMemoryCatalogSource()),
+        )
     }
 
     /// Signale la fin de [item]. L'observateur la traite sur la file

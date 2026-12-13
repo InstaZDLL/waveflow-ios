@@ -20,16 +20,6 @@ nonisolated enum CatalogView: String, CaseIterable, Sendable {
     }
 }
 
-/// Ce qui distingue un compte d'un autre : le serveur et l'utilisateur. Le
-/// jeton n'en est pas : renouvelé, il ne change pas de compte, et le
-/// catalogue ne doit pas se recharger à chaque rafraîchissement.
-nonisolated struct CatalogAccount: Hashable, Sendable {
-
-    /// L'origine du serveur, celle que `ServerAddress` enregistre.
-    let server: URL
-    let username: String
-}
-
 // MARK: - Listes paginées
 
 /// Ce qu'une liste paginée montre à la place de ses éléments, ou `.items`

@@ -113,6 +113,48 @@ struct CatalogPayloadTests {
         #expect(results.songs.map(\.title) == ["Jóga"])
     }
 
+    // MARK: - Ticket de flux
+
+    /// Le chemin relatif se pose sur l'origine du serveur — port compris —, et
+    /// l'échéance en millisecondes devient une date.
+    @Test func resolvesAStreamTicketAgainstTheServerOrigin() throws {
+        let origin = URL(string: "https://music.example.com:8443")!
+
+        let ticket = try decode(StreamTicketPayload.self, CatalogJSON.streamTicket).ticket(origin: origin)
+
+        #expect(ticket.url.absoluteString == "https://music.example.com:8443/api/v2/stream/\(CatalogJSON.sealedTicket)")
+        #expect(ticket.expiresAt == Date(timeIntervalSince1970: 1_787_000_000.5))
+    }
+
+    /// Ce que le serveur promet de ne jamais rendre, et que le client refuse
+    /// comme Android : une URL absolue ou relative au protocole enverrait la
+    /// lecture vers un hôte auprès duquel personne ne s'est authentifié, et un
+    /// chemin sans barre initiale n'est pas celui du contrat.
+    @Test(arguments: [
+        "https://ailleurs.example.net/api/v2/stream/x",
+        "//ailleurs.example.net/api/v2/stream/x",
+        "api/v2/stream/x",
+        "",
+    ])
+    func refusesAStreamTicketThatIsNotARelativePath(url: String) throws {
+        let payload = StreamTicketPayload(url: url, expiresAt: 0)
+
+        #expect(throws: DecodingError.self) {
+            try payload.ticket(origin: URL(string: "https://music.example.com")!)
+        }
+    }
+
+    /// La marge prise avant l'échéance : à une minute de la fin, un ticket ne
+    /// reçoit plus de nouvelle requête.
+    @Test func callsAStreamTicketStaleAMinuteBeforeItExpires() {
+        let expiry = Date(timeIntervalSince1970: 10_000)
+        let ticket = StreamTicket(url: URL(string: "https://music.example.com/api/v2/stream/x")!, expiresAt: expiry)
+
+        #expect(!ticket.isStale(at: expiry.addingTimeInterval(-StreamTicket.margin - 1)))
+        #expect(ticket.isStale(at: expiry.addingTimeInterval(-StreamTicket.margin)))
+        #expect(ticket.isStale(at: expiry.addingTimeInterval(1)))
+    }
+
     private func decode<Payload: Decodable>(_ type: Payload.Type, _ json: String) throws -> Payload {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
@@ -128,6 +170,17 @@ nonisolated enum CatalogJSON {
     static let artistID = "7d1c2b3a-4e5f-4a6b-8c9d-0e1f2a3b4c5d"
     static let songID = "3f2e1d0c-9b8a-4765-8432-10fedcba9876"
     static let libraryID = "11111111-2222-4333-8444-555555555555"
+
+    /// Un ticket scellé tel que le serveur le forme : de l'URL-safe base64.
+    static let sealedTicket = "v1.AbCdEf-_0123456789"
+
+    /// `StreamTicketResponse`.
+    static let streamTicket = """
+        {
+          "url": "/api/v2/stream/\(sealedTicket)",
+          "expires_at": 1787000000500
+        }
+        """
 
     static let album = """
         {

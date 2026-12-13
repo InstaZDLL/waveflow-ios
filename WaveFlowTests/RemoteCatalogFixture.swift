@@ -39,6 +39,7 @@ enum RemoteCatalogFixture {
         album: String? = nil,
         albumId: String? = nil,
         track: Int? = nil,
+        artworkHash: String? = nil,
     ) -> RemoteSong {
         RemoteSong(
             id: id,
@@ -51,7 +52,7 @@ enum RemoteCatalogFixture {
             trackNumber: track,
             discNumber: nil,
             durationMs: 180_000,
-            artworkHash: nil,
+            artworkHash: artworkHash,
         )
     }
 

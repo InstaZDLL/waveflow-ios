@@ -188,3 +188,40 @@ nonisolated struct SearchPayload: Decodable, Sendable {
         )
     }
 }
+
+/// `StreamTicketResponse` : `{"url": "/api/v2/stream/…", "expires_at": ms}`.
+nonisolated struct StreamTicketPayload: Decodable, Sendable {
+
+    let url: String
+
+    /// En millisecondes depuis l'époque Unix, comme toutes les dates du
+    /// serveur.
+    let expiresAt: Int64
+
+    /// Le ticket, son URL résolue contre `origin`.
+    ///
+    /// Le serveur rend toujours un chemin **relatif** et invite les clients à
+    /// refuser le reste (`StreamTicketResponse`, dans `src/media/stream.rs`) :
+    /// une URL absolue — ou relative au protocole, `//hôte/…` — enverrait la
+    /// lecture vers un hôte auprès duquel personne ne s'est authentifié. C'est
+    /// le refus d'Android (`absoluteUrl`), et une réponse qu'on ne sait pas
+    /// lire : `DecodingError`, comme un champ manquant.
+    func ticket(origin: URL) throws -> StreamTicket {
+        // Un chemin qui commence par une seule barre ne peut désigner que
+        // l'origine : la règle suffit, sans comparer les hôtes après coup.
+        guard url.hasPrefix("/"), !url.hasPrefix("//"),
+              let resolved = URL(string: url, relativeTo: origin)?.absoluteURL
+        else {
+            throw DecodingError.dataCorrupted(DecodingError.Context(
+                codingPath: [CodingKeys.url],
+                debugDescription: "Le ticket de flux n'est pas un chemin relatif au serveur.",
+            ))
+        }
+        return StreamTicket(url: resolved, expiresAt: Date(timeIntervalSince1970: TimeInterval(expiresAt) / 1000))
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case expiresAt = "expires_at"
+    }
+}

@@ -40,7 +40,7 @@ struct QueueSheet: View {
                     }
                 }
 
-                if let current = player.currentSong {
+                if let current = player.currentTrack {
                     Section {
                         row(for: current, position: currentPosition, isCurrent: true)
                     } header: {
@@ -78,16 +78,18 @@ struct QueueSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func row(for song: Song, position: Int, isCurrent: Bool = false) -> some View {
-        TrackRow(
-            title: song.title,
-            subtitle: song.displayArtist,
-            duration: song.duration,
-            isCurrent: isCurrent,
-            artwork: (song.artworkURL, song.album?.nonBlank ?? song.title),
-            // Le morceau en cours ne se relance pas d'un appui.
-            action: isCurrent ? nil : { player.jump(toPosition: position) },
-        )
+    private func row(for song: QueueTrack, position: Int, isCurrent: Bool = false) -> some View {
+        TrackArtwork(track: song) { url in
+            TrackRow(
+                title: song.title,
+                subtitle: song.displayArtist,
+                duration: song.duration,
+                isCurrent: isCurrent,
+                artwork: (url, song.album?.nonBlank ?? song.title),
+                // Le morceau en cours ne se relance pas d'un appui.
+                action: isCurrent ? nil : { player.jump(toPosition: position) },
+            )
+        }
         .sonicRow()
     }
 
