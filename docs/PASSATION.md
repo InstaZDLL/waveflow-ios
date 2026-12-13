@@ -4,7 +4,7 @@
 
 ## État de `main`
 
-- `main` à `01b009e` (13 décembre 2026). Aucune PR ouverte, aucune issue ouverte. Vague « pochettes et lecture » fusionnée : #44, #45. Aucune vague en cours.
+- `main` à `01b009e` (13 décembre 2026). Aucune PR ouverte, aucune issue ouverte. Vague « pochettes et lecture » fusionnée : #44, #45. Vague « synchronisation » en cours (lots H1 et H2 poussés, en relecture).
 - **Partie locale complète** : bibliothèque, albums, artistes, recherche, lecture avec file tenue à la main, playlists (création, renommage, suppression, ajout depuis n'importe quelle liste, glisser-déposer).
 - **Source serveur, trois tranches fusionnées** : #20 (primitives : `ServerAddress`, `ServerError`, `PKCE`, `AuthClient`), #22 (`SessionStorage` dans le trousseau, `ServerConnection`), #23 (écran de connexion par `ASWebAuthenticationSession`, sélecteur de source). L'app sait se connecter et garder la session.
 - **Sonic Editorial, phase 1 fusionnée** (#34) : jetons (`UI/Sonic/`), typographie DM Sans + Playfair, composants partagés (`UI/Components/`), palette posée sur les écrans existants sans changer leur mise en page, galerie Debug (`-SonicGallery <page>`). Spec des adaptations iOS : `docs/design/sonic-editorial-ios.md` ; la spec de référence reste celle d'Android (`../waveflow-android/docs/design/sonic-editorial.md`).
@@ -46,12 +46,15 @@
    - ~~lecture seule sans audio~~ — faite : #42, #43 (albums, artistes, détails, recherche ; `/libraries` et `/tracks` non branchés). « Apparaît sur » écarté pour l'instant ;
    - ~~pochettes et lecture~~ — faites : #44, #45. Lecture par **ticket de flux** comme Android (`POST /tracks/{id}/stream-ticket`, demandé juste avant chaque morceau : AVPlayer ne pose pas d'en-tête `Authorization`), qualité d'origine seulement, sans cache disque de l'audio. Restent hors périmètre : transcodage, lecture hors ligne, écoutes distantes.
 4. **Synchronisation des données utilisateur** : `/sync/snapshot` → curseur → `/sync/changes` → ack. Le WebSocket n'est qu'un réveil, jamais une livraison d'état.
+   En cours (vague « synchronisation »), en trois lots : H1 socle sans écran (`PersonalDataStore`, file d'écritures durable, base SwiftData à part `PersonalData.store`, jamais dans `Playlists.store`), H2 favoris et notes à l'écran, H3 historique et signets. H2 et H3 partent du contrat de H1 (`41d0ebf`) et se fusionnent après lui.
 
 Décisions déjà prises : Authorization Code + PKCE par le navigateur système (aucun formulaire de mot de passe) ; sélecteur de source en tête d'écran, ni onglet en plus ni listes mêlées (RFC-003 interdit la fusion des catalogues tant que le rapprochement par empreinte n'existe pas).
 
 Tranché par l'utilisateur pour le catalogue (11 décembre 2026) : pages de 50 à la demande ; écran comme Android ; mini-lecteur visible côté serveur ; échecs dits comme Android (pas de « Réessayer » sur une recherche en échec, un 404 traité comme une panne du serveur) ; recherche à 50 résultats par sorte ; pochette de secours teintée par le titre ; « Recherche sur le serveur… » affiché pendant la frappe.
 
 Tranché par l'utilisateur pour la lecture (12 décembre 2026) : flux par ticket, comme Android ; une seule source à la fois dans la file ; aucune écoute distante comptée pour l'instant ; deux lots en parallèle (G1 pochettes, G2 lecture). À la déconnexion ou au changement de compte ou de serveur, le morceau en cours va au bout puis la file se vide, et « suivant » ou « précédent » la vide tout de suite ; aucun ticket ne part sous un autre compte. Pas de Lire ni d'Aléatoire sur la page d'artiste du serveur, qui ne rend que des albums.
+
+Tranché par l'utilisateur pour la synchronisation (13 décembre 2026) : périmètre comme Android (favoris, notes, historique des 500 dernières écoutes terminées, signets ; playlists, partages et file du serveur ignorés pour l'instant) ; écritures hors ligne dans une **file durable**, chacune avec son identifiant d'opération ; à la déconnexion, les données du compte sont **gardées**, et « Se déconnecter et effacer ses données » n'efface que ce compte ; **pas de WebSocket** : relève au lancement, à l'ouverture d'une session, au retour au premier plan, après une écriture remise et à l'ouverture de la pastille Favoris.
 
 ## Vagues
 
@@ -64,6 +67,7 @@ Tranché par l'utilisateur pour la lecture (12 décembre 2026) : flux par ticket
 | Sonic 4 | Lots E1 validation visuelle (slot 1), E2 défauts notés (slot 2) ; intégration au slot 3 ; revues Bitbucket n° 8 et 9 ; E1 avant E2 | fusionnée : #40, #41 (11 décembre 2026) |
 | Catalogue distant | Lots empilés F1 données puis F2 écrans ; intégration au slot 3, essayée par l'utilisateur sur un vrai serveur ; revues Bitbucket n° 10 et 11 | fusionnée : #42, #43 (12 décembre 2026) |
 | Pochettes et lecture | Lots parallèles G1 pochettes (slot 1) et G2 lecture (slot 2) ; revue Bitbucket n° 12 (G1) ; G2 ajoute l'écran verrouillé après G1 | fusionnée : #44 (12 décembre 2026), #45 (13 décembre 2026) ; revue Bitbucket n° 13 (G2) |
+| Synchronisation | Lots H1 socle (slot 1, `feat/synchro-donnees-personnelles`) et H2 favoris et notes (slot 2, `feat/favoris-et-notes`), empilés sur le contrat `41d0ebf` ; H3 historique et signets ensuite ; H1 fusionné avant H2 (conflit attendu sur `CLAUDE.md` seulement) | en cours : H1 et H2 poussés, en relecture |
 
 Issues hors vague : aucune. Défauts notés, sans carte :
 
