@@ -353,7 +353,10 @@ passe le compte (`update(account:)`) avec le catalogue, et le relance au premier
 `WaveFlowApp` relit donc la session dès son lancement (`connection.restore()`), et plus
 seulement à l'ouverture d'un écran du serveur. Le client est `CatalogClient` lui-même
 (`Server/SyncClient.swift`), avec ses règles de session ; une écriture ne suit jamais une
-redirection, et le `3xx` lève `ServerError.redirected`, jamais un succès.
+redirection, et le `3xx` lève `ServerError.redirected`, jamais un succès — le ticket de flux
+compris. Pour une écriture, un renouvellement de session qui échoue sans refus lève
+`SessionUnavailable`, jamais l'erreur brute de `auth/refresh` : elle n'est pas partie, et la
+file ne compte pas l'essai.
 Chaque compte a **un enregistrement** (curseur, projection et file en un bloc : une sauvegarde
 est la transaction) dans sa propre base, `Application Support/PersonalData/PersonalData.store`,
 jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file refuse toute

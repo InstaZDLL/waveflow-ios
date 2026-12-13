@@ -65,6 +65,15 @@ relance pas la file comme sur Android : `RootView` ne voit pas le jeton. Le
 catalogue, les pochettes et le flux suivent déjà cette règle ; la changer pour
 la seule file aurait fait deux politiques de session.
 
+Un renouvellement qui échoue **sans refus** — `auth/refresh` en `404`, en
+`500`, redirigé vers une page qui n'est pas du JSON, ou injoignable — lève
+`SessionUnavailable`, jamais l'erreur brute : la requête n'est pas partie, et
+le `404` de `auth/refresh` n'est pas celui de la route. La file la classe
+comme une panne passagère : l'écriture reste, sans essai compté (D17, D20).
+Seules les écritures le demandent (`OutgoingRequest.separatesSessionFailures`) :
+les lectures du catalogue, le ticket de flux et la relève reçoivent l'échec
+tel quel, comme le dit `CatalogSource`.
+
 ### Une redirection n'est jamais une écriture remise (D20)
 
 `URLSession` suit les redirections sans le dire : un `307` renverrait le corps
@@ -77,6 +86,17 @@ d'une autre adresse, si une redirection avait été suivie malgré tout —,
 sinon abandonner l'écriture ou renouveler une session que personne n'a
 refusée. La file traite ce cas comme un `3xx` d'Android : l'écriture reste,
 sans essai compté. Les lectures, elles, suivent toujours.
+
+« Une autre adresse » se lit à l'écriture près (`URL.isSameEndpoint`) : schéma
+et hôte sans casse, port par défaut implicite, chemin sans encodage. Le
+système peut rendre `https://hôte` pour une origine saisie avec `:443`, et une
+comparaison brute garderait chaque écriture en file pour toujours. Un hôte en
+punycode face au même en Unicode n'est pas rapproché.
+
+La règle vaut pour **tout** `POST`, donc aussi pour le ticket de flux du
+lecteur (`POST /tracks/{id}/stream-ticket`) : un relais qui le redirige
+(`307`, `308`) fait désormais échouer la lecture du morceau, au lieu d'envoyer
+la demande — et son jeton — à l'adresse désignée.
 
 ### Pas de suivi du réseau (D19)
 
@@ -121,7 +141,13 @@ recréée : ses fichiers, journal `-wal` compris, vont dans
 `PersonalData/Damaged-<horodatage>-<tirage>/`. La projection se reconstruit à
 la relève suivante ; la file d'écritures, elle, n'est pas relue — l'application
 ne sait pas si l'échec était passager (un disque plein) —, mais rien n'est
-détruit. Si la base recréée ne s'ouvre pas non plus, le lancement continue sur
+détruit.
+
+Dans une base qui s'ouvre, un enregistrement dont la **projection** ne se
+décode plus (un format changé) n'est qu'une copie : elle est jetée avec son
+curseur, et la relève suivante reprend un instantané (D2). La file est lue à
+part et gardée ; illisible elle aussi, le compte se dit illisible jusqu'à son
+effacement, plutôt que de perdre ses écritures sans le dire. Si la base recréée ne s'ouvre pas non plus, le lancement continue sur
 un dépôt en mémoire qui **refuse toute écriture** : l'utilisateur la croirait
 en file, et elle se perdrait avec le processus (D14). Il refuse aussi
 d'effacer un compte : la base restée sur le disque, qui se rouvrira peut-être
@@ -144,9 +170,12 @@ les réglages ; `WaveFlowApp` l'appelle désormais à sa construction. `restore(
 ne fait rien si une session est déjà là, et un trousseau illisible au
 lancement laisse les écrans la relire comme avant
 (`ServerConnectionTests.laterRestoreReadsAStorageUnreadableAtLaunch`). Effet de
-bord : en mode local, `CatalogStore` apprend le compte dès le lancement et
-charge ses premières pages, comme il le faisait jusque-là à la première
-ouverture des réglages.
+bord : connecté, même en mode local, `CatalogStore` apprend le compte à chaque
+lancement et charge ses premières pages d'albums et d'artistes (deux
+requêtes), là où il ne le faisait qu'à la première ouverture des réglages ou
+de l'écran du serveur. C'est le comportement d'Android : son
+`CatalogViewModel`, créé à la racine de l'application, charge ses premières
+pages dès que la session restaurée est émise. Pas vu à l'écran.
 
 ### L'effacement et l'époque (D8 bis)
 
