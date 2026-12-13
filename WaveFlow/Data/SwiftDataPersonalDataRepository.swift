@@ -180,10 +180,23 @@ enum PersonalDatabase {
     /// déplacement qui échoue en route remet en place ceux déjà faits, et
     /// l'ouverture se replie en mémoire.
     ///
+    /// Le retour se fait à rebours et s'arrête au premier échec : la base,
+    /// déplacée la première, ne revient qu'après toutes ses annexes, et
+    /// jamais sans elles. Reste un double échec non éprouvé : la base qui ne
+    /// revient pas après ses annexes laisse leur journal à côté d'une base
+    /// absente.
+    ///
     /// Horodatage et tirage, comme `PlaylistPersistence` : deux reprises dans
     /// la même seconde ne visent pas le même dossier, et aucune n'écrase
     /// l'autre.
-    private static func displaceStore(in directory: URL, now: () -> Date) -> Bool {
+    ///
+    /// - Parameter move: le déplacement d'un fichier ; un test y fait échouer
+    ///   celui qu'il choisit.
+    static func displaceStore(
+        in directory: URL,
+        now: () -> Date,
+        move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) },
+    ) -> Bool {
         let destination = directory.appending(
             path: "Damaged-\(Int(now().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))",
             directoryHint: .isDirectory,
@@ -197,7 +210,7 @@ enum PersonalDatabase {
             let source = directory.appending(path: name)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
             do {
-                try FileManager.default.moveItem(at: source, to: destination.appending(path: name))
+                try move(source, destination.appending(path: name))
                 moved.append(name)
             } catch {
                 complete = false
@@ -205,10 +218,11 @@ enum PersonalDatabase {
             }
         }
         if !complete {
-            // Un retour qui échoue laisse son fichier dans le dossier écarté :
-            // jamais effacé avec lui.
-            moved.removeAll { name in
-                (try? FileManager.default.moveItem(at: destination.appending(path: name), to: directory.appending(path: name))) != nil
+            // Un retour qui échoue laisse son fichier, et ceux déplacés avant
+            // lui, dans le dossier écarté : jamais effacés avec lui.
+            while let name = moved.last,
+                  (try? move(destination.appending(path: name), directory.appending(path: name))) != nil {
+                moved.removeLast()
             }
         }
         if moved.isEmpty { try? FileManager.default.removeItem(at: destination) }

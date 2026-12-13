@@ -210,6 +210,34 @@ struct SwiftDataPersonalDataRepositoryTests {
         }
     }
 
+    /// Un déplacement qui échoue en route — ici `-shm` —, puis le retour du
+    /// journal qui échoue lui aussi : la base reste écartée avec son journal,
+    /// jamais remise seule à sa place.
+    @Test func storeNeverReturnsWithoutItsJournal() throws {
+        try withDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for name in ["PersonalData.store", "PersonalData.store-wal", "PersonalData.store-shm"] {
+                try Data(name.utf8).write(to: directory.appending(path: name))
+            }
+
+            let displaced = PersonalDatabase.displaceStore(in: directory, now: Date.init) { source, target in
+                let name = source.lastPathComponent
+                let returning = source.path(percentEncoded: false).contains("/Damaged-")
+                if name == "PersonalData.store-shm" || (returning && name == "PersonalData.store-wal") {
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                try FileManager.default.moveItem(at: source, to: target)
+            }
+
+            #expect(!displaced)
+            let here = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+            #expect(!here.contains("PersonalData.store"))
+            let aside = try #require(here.first { $0.hasPrefix("Damaged-") })
+            let kept = try FileManager.default.contentsOfDirectory(atPath: directory.appending(path: aside).path(percentEncoded: false))
+            #expect(Set(kept) == ["PersonalData.store", "PersonalData.store-wal"])
+        }
+    }
+
     /// Une base qui ne s'ouvre plus s'écarte et se recrée : la relève
     /// suivante reconstruit la projection, et l'ancienne base reste sur le
     /// disque, sa file comprise.
