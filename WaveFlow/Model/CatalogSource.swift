@@ -72,6 +72,19 @@ protocol CatalogSource: AnyObject {
     /// le compte A et livré au compte B ouvrirait au second un morceau que
     /// rien ne lui garantit de voir.
     func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket
+
+    /// La fiche de `entity` : `GET /api/v2/tracks/{id}`, `/albums/{id}` ou
+    /// `/artists/{id}` selon sa sorte (D27). Une entité absente ou devenue
+    /// inaccessible lève `.notFound` — le serveur la cache peut-être
+    /// seulement, et elle reste en favori.
+    ///
+    /// `account` est le compte de la page des favoris : comme pour
+    /// [streamTicket(trackID:for:)], **aucune demande ne part sous un
+    /// autre**, et une connexion qui change pendant l'appel le change en
+    /// `CancellationError`. L'identifiant d'un favori ne vaut que pour le
+    /// serveur qui l'a rendu ; l'envoyer à un autre lui apprendrait le
+    /// catalogue du premier.
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard
 }
 
 /// Ce qui distingue un compte d'un autre : le serveur et l'utilisateur. Le

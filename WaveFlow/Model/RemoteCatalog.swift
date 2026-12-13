@@ -111,6 +111,9 @@ nonisolated struct RemoteSong: Identifiable, Hashable, Sendable {
 nonisolated struct RemoteAlbumDetail: Hashable, Sendable {
     let album: RemoteAlbum
     let songs: [RemoteSong]
+
+    /// Les fiches qu'il donne : l'album et chacune de ses pistes (D27).
+    var cards: [RemoteCard] { [.album(album)] + songs.map(RemoteCard.track) }
 }
 
 /// Un artiste, ses albums et ceux où il apparaît.
@@ -125,6 +128,27 @@ nonisolated struct RemoteArtistDetail: Hashable, Sendable {
     /// l'album — un invité, un split (RFC-022, décision 3). Vide quand il n'y
     /// en a aucun.
     let appearsOn: [RemoteAlbum]
+
+    /// Les fiches qu'il donne : l'artiste et ses albums (D27).
+    var cards: [RemoteCard] { [.artist(artist)] + (albums + appearsOn).map(RemoteCard.album) }
+}
+
+/// La fiche d'une entité du serveur : ce qu'une ligne de la page des favoris
+/// montre d'elle (D27). Le journal des données personnelles ne donne que des
+/// identifiants ; la fiche se lit à part, entité par entité.
+nonisolated enum RemoteCard: Hashable, Sendable {
+    case track(RemoteSong)
+    case album(RemoteAlbum)
+    case artist(RemoteArtist)
+
+    /// L'entité que la fiche décrit.
+    var entity: ServerEntity {
+        switch self {
+        case .track(let song): ServerEntity(.track, id: song.id)
+        case .album(let album): ServerEntity(.album, id: album.id)
+        case .artist(let artist): ServerEntity(.artist, id: artist.id)
+        }
+    }
 }
 
 /// Ce qu'une recherche rend, en trois sortes.
@@ -141,6 +165,11 @@ nonisolated struct RemoteSearchResults: Hashable, Sendable {
     static let empty = RemoteSearchResults(artists: [], albums: [], songs: [])
 
     var isEmpty: Bool { artists.isEmpty && albums.isEmpty && songs.isEmpty }
+
+    /// Les fiches qu'elle donne (D27). Pas ses artistes : une recherche ne
+    /// porte pas leur nombre d'albums, et la fiche de la page des favoris le
+    /// montre.
+    var cards: [RemoteCard] { albums.map(RemoteCard.album) + songs.map(RemoteCard.track) }
 }
 
 /// Une URL de lecture d'un morceau du serveur, et son échéance.

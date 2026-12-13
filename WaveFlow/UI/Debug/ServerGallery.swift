@@ -364,6 +364,11 @@ private final class SlowSource: CatalogSource {
         return try await base.streamTicket(trackID: trackID, for: account)
     }
 
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
+        try await wait()
+        return try await base.card(of: entity, for: account)
+    }
+
     private func wait() async throws {
         try await Task.sleep(for: .milliseconds(600))
     }
