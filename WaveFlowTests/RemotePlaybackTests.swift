@@ -206,9 +206,12 @@ struct RemotePlaybackTests {
         #expect(player.position != 10)
         clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
         player.seek(to: 42)
-        // L'achèvement du premier saut arrive par la file principale, sans
-        // barrière qui le signale : ce délai le laisse passer. Le retrait de
-        // la garde fait tomber ce test.
+        // Une fenêtre d'observation, pas une synchronisation : aucune
+        // barrière ne signale l'achèvement d'un saut d'`AVPlayer`, et le bon
+        // résultat est justement que rien ne change. Le test couvre un
+        // achèvement livré dans ces 300 ms — c'est le cas mesuré : le retrait
+        // de la garde le fait tomber. Il ne couvre pas un rappel plus tardif,
+        // qui reposerait l'ancienne cible après l'assertion.
         try await Task.sleep(for: .milliseconds(300))
         #expect(player.position == 42)
 
