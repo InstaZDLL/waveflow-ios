@@ -198,7 +198,7 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
     @ObservationIgnored private nonisolated(unsafe) var statusObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
-    @ObservationIgnored private nonisolated(unsafe) var terminationObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var applicationExitObservers: [NSObjectProtocol] = []
     @ObservationIgnored private nonisolated(unsafe) var systemPauseObservers: [NSObjectProtocol] = []
 
     /// - Parameter personalData: où lire et écrire les signets ; `nil` pour
@@ -217,7 +217,7 @@ final class PlaybackController {
         self.makeItem = makeItem
         configureAudioSession()
         observePlayer()
-        observeTermination()
+        observeApplicationExit()
         observeSystemPauses()
         configureRemoteCommands()
     }
@@ -227,7 +227,7 @@ final class PlaybackController {
         // d'être défaits depuis n'importe quel thread.
         statusObservations.forEach { $0.invalidate() }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }
+        applicationExitObservers.forEach { NotificationCenter.default.removeObserver($0) }
         systemPauseObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
@@ -848,25 +848,31 @@ final class PlaybackController {
         }
     }
 
-    /// L'application va s'arrêter : la piste en cours garde sa position,
-    /// comme à l'arrêt du service d'Android (D29).
+    /// L'application passe en arrière-plan, ou va s'arrêter : la piste en
+    /// cours garde sa position, comme à l'arrêt du service d'Android (D29).
     ///
-    /// iOS ne prévient que d'un arrêt qu'il décide pendant que l'application
-    /// tourne — en lecture, l'arrière-plan audio la fait tourner. Une
-    /// application suspendue, en pause, est tuée sans un mot : sa pause a
-    /// déjà écrit. Non éprouvé sur appareil.
-    private func observeTermination() {
-        terminationObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willTerminateNotification,
-            object: nil,
-            queue: .main,
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applicationWillTerminate() }
+    /// iOS ne promet pas `willTerminate` à une application qui tourne en
+    /// arrière-plan — en lecture, l'arrière-plan audio la fait tourner —, et
+    /// la fermer depuis le sélecteur la tue sans un mot. Le passage en
+    /// arrière-plan (écran verrouillé, sélecteur, autre application) écrit
+    /// donc aussi : une fermeture forcée ne perd que ce qui a été écouté
+    /// depuis. Une application suspendue, en pause, a déjà écrit à sa pause.
+    /// Non éprouvé sur appareil.
+    private func observeApplicationExit() {
+        applicationExitObservers = [
+            UIApplication.didEnterBackgroundNotification,
+            UIApplication.willTerminateNotification,
+        ].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keepBookmarkPosition() }
+            }
         }
     }
 
-    /// Exposé pour les tests, qui ne peuvent pas arrêter l'application.
-    func applicationWillTerminate() {
+    /// La position atteinte devient le signet d'une piste longue, sans rien
+    /// arrêter. Exposé pour les tests, qui ne peuvent ni arrêter
+    /// l'application ni la passer en arrière-plan.
+    func keepBookmarkPosition() {
         bookmarks.trackLeft(at: bookmarkPosition)
     }
 

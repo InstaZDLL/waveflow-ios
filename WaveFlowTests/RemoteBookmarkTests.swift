@@ -144,12 +144,12 @@ struct RemoteBookmarkTests {
         #expect(bookmarkMs(store, Self.secondID) == nil)
     }
 
-    /// iOS prévient d'un arrêt qu'il décide pendant que l'application tourne :
-    /// la piste garde sa position, comme à l'arrêt du service d'Android.
-    @Test func applicationTerminationWritesThePosition() async {
+    /// L'application passe en arrière-plan ou va s'arrêter : la piste garde
+    /// sa position, comme à l'arrêt du service d'Android.
+    @Test func leavingTheApplicationWritesThePosition() async {
         let (player, store, _) = await startedAndHeld(at: 2_400)
 
-        player.applicationWillTerminate()
+        player.keepBookmarkPosition()
 
         #expect(bookmarkMs(store) == 2_400_000)
     }
