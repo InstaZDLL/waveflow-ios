@@ -52,6 +52,21 @@ struct PersonalDataStoreTests {
         #expect(store.state == .signedOut)
     }
 
+    /// D1 : le port par défaut du schéma ne change pas la clé du compte —
+    /// une reconnexion tapée sans lui retrouve ses données et sa file —,
+    /// un autre port, si.
+    @Test func storageKeyIgnoresOnlyTheDefaultPort() throws {
+        func key(_ server: String) throws -> String {
+            CatalogAccount(server: try #require(URL(string: server)), username: "nayeon").storageKey
+        }
+
+        #expect(try key("https://music.exemple.com:443") == key("https://music.exemple.com"))
+        #expect(try key("http://music.exemple.com:80") == key("http://music.exemple.com"))
+        #expect(try key("https://music.exemple.com") == "https://music.exemple.com#nayeon")
+        #expect(try key("https://music.exemple.com:8443") == "https://music.exemple.com:8443#nayeon")
+        #expect(try key("http://music.exemple.com:443") != key("http://music.exemple.com"))
+    }
+
     @Test func unreadableStoreIsSaidAndRetriedByRefresh() async {
         let repository = InMemoryPersonalDataRepository()
         repository.readFailure = CocoaError(.fileReadCorruptFile)

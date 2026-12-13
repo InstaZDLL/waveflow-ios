@@ -168,7 +168,20 @@ extension CatalogAccount {
     /// range (D1) : l'origine du serveur, « # », puis le nom d'utilisateur,
     /// comme la `cleDuCompte` d'Android.
     ///
-    /// L'origine est déjà canonique : `ServerAddress` la normalise à la
-    /// saisie, et c'est elle que `RootView` pose dans le compte.
-    nonisolated var storageKey: String { "\(server.absoluteString)#\(username)" }
+    /// `ServerAddress` normalise l'origine à la saisie (schéma et hôte en
+    /// minuscules, sans chemin) mais garde le port tapé : `https://hôte:443`
+    /// et `https://hôte` y restent deux origines. La clé, elle, retire le port
+    /// par défaut du schéma, sinon une reconnexion tapée autrement rangerait
+    /// le compte sous une autre clé, et sa file attendrait pour toujours un
+    /// compte qui ne revient pas (D18). Un autre port reste dans la clé.
+    nonisolated var storageKey: String {
+        var origin = server.absoluteString
+        if var components = URLComponents(url: server, resolvingAgainstBaseURL: false),
+           let port = components.port,
+           port == (components.scheme == "https" ? 443 : components.scheme == "http" ? 80 : nil) {
+            components.port = nil
+            origin = components.url?.absoluteString ?? origin
+        }
+        return "\(origin)#\(username)"
+    }
 }
