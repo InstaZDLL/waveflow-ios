@@ -125,6 +125,48 @@ struct RemoteBookmarkTests {
         #expect(player.position == 5_025)
     }
 
+    /// Le saut de la reprise part à l'arrivée du ticket, sur un item tout
+    /// juste créé — un `AVPlayerItem` naît `.unknown`, et `AVPlayer` le
+    /// prépare ensuite — : il n'est pas perdu pour autant, comme le serait
+    /// un saut dans la piste courante d'Android avant sa préparation (D29).
+    /// Un vrai fichier joue à la place du flux.
+    @Test func resumeSurvivesAnItemThatIsNotReadyYet() async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "RemoteBookmarkTests-\(UUID().uuidString).m4a")
+        try Self.writeSilence(to: file, seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(40), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = PlaybackController(
+            history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
+            streams: StreamResolver(source: source, now: clock.read),
+            personalData: store,
+            makeItem: { _ in AVPlayerItem(url: file) },
+        )
+        player.serverAccountChanged(to: Self.ana)
+
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+        let item = try #require(player.currentItem)
+
+        // Lu depuis 0, le fichier n'atteindrait pas 39 s dans ce délai.
+        try await waitUntil(seconds: 10) { item.status == .readyToPlay && item.currentTime().seconds >= 39 }
+    }
+
+    /// Un saut demandé pendant que le ticket est en route reste à sa piste :
+    /// « suivant » avant l'arrivée du ticket, la suivante part du début.
+    @Test func aSeekWaitingForItsTicketStaysWithItsTrack() async throws {
+        let (player, _, source) = await startedAndHeld(at: 1_800)
+
+        player.skipNext()
+        source.releaseHeld()
+        await settle(player)
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == Self.secondID)
+        #expect(player.position == 0)
+    }
+
     // MARK: - L'écriture
 
     @Test func pauseWritesTheReachedPosition() async {
@@ -133,6 +175,22 @@ struct RemoteBookmarkTests {
         player.togglePlayPause()
 
         #expect(bookmarkMs(store) == 1_800_000)
+    }
+
+    /// La même piste touchée de nouveau remplace la file par elle-même :
+    /// elle écrit d'abord sa position, puis reprend à ce qu'elle vient
+    /// d'écrire, pas à un signet plus ancien.
+    @Test func relaunchingTheSameTrackWritesThenResumesFromIt() async throws {
+        let (player, store, _) = await startedAndHeld()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        player.seek(to: 1_800)
+
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+
+        #expect(bookmarkMs(store) == 1_800_000)
+        #expect(player.position == 1_800)
+        #expect(player.resumeNotice?.positionMs == 1_800_000)
     }
 
     @Test func leavingForAnotherTrackWritesItsPosition() async {
@@ -301,5 +359,23 @@ struct RemoteBookmarkTests {
 
         #expect(player.bookmarkRemovalFailure == nil)
         #expect(bookmarkMs(store) == 600_000)
+    }
+}
+
+extension RemoteBookmarkTests {
+
+    /// Du silence encodé en AAC, comme `LibraryScannerTests` le fabrique : un
+    /// fichier que le lecteur joue vraiment.
+    fileprivate static func writeSilence(to url: URL, seconds: Double) throws {
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44_100.0,
+            AVNumberOfChannelsKey: 1,
+        ])
+        let format = file.processingFormat
+        let frames = AVAudioFrameCount(seconds * format.sampleRate)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        try file.write(from: buffer)
     }
 }
