@@ -5,7 +5,10 @@ import SwiftUI
 // décidé par `PersonalRules` ; ici, seulement le dessin et le geste. Chaque
 // geste passe le compte que l'écran montrait : `PersonalDataStore` le refuse
 // s'il n'est plus ouvert, et l'écran, qui ne lit que son état, ne montre alors
-// rien de faux.
+// rien de faux. Un geste refusé — un autre compte, ou une file qui ne prend
+// rien (la base de repli, D21 bis) — se dit : sans quoi le cœur ou la note ne
+// changeraient pas, sans un mot. Android le tait (il journalise seulement) ;
+// ses playlists du serveur, elles, le disent, et c'est ce qu'on suit.
 
 // MARK: - Le cœur
 
@@ -21,10 +24,11 @@ struct FavoriteButton: View {
     var tint: Color = .sonicInk2
 
     @Environment(PersonalDataStore.self) private var personalData
+    @Environment(\.favoriteRefused) private var favoriteRefused
 
     var body: some View {
         Button {
-            personalData.toggleFavorite(marks.entity, as: marks.account)
+            if !personalData.toggleFavorite(marks.entity, as: marks.account) { favoriteRefused(()) }
         } label: {
             Image(systemName: marks.isFavorite ? "heart.fill" : "heart")
                 .font(.title3.weight(.semibold))
@@ -60,13 +64,18 @@ struct RatingTarget: Hashable {
 extension EnvironmentValues {
     /// Ouvre « Noter… » ; posé par `ratingSheetHost()`.
     @Entry var openRating = RouteAction<RatingTarget>.none
+
+    /// Dit qu'un cœur n'a rien écrit ; posé par `ratingSheetHost()`, qui
+    /// tient l'alerte là où la feuille se tient : une par pile, une au
+    /// lecteur, présentée par-dessus ce que l'utilisateur regarde.
+    @Entry var favoriteRefused = RouteAction<Void>.none
 }
 
 extension View {
 
-    /// Tient la feuille « Noter… » des vues qu'il enveloppe, et pose
-    /// `openRating` dans leur environnement. Une fois par pile : les pages
-    /// poussées en héritent.
+    /// Tient la feuille « Noter… » des vues qu'il enveloppe, et l'alerte d'un
+    /// cœur refusé, et pose `openRating` et `favoriteRefused` dans leur
+    /// environnement. Une fois par pile : les pages poussées en héritent.
     func ratingSheetHost() -> some View {
         modifier(RatingSheetHost())
     }
@@ -80,6 +89,7 @@ private struct RatingSheetHost: ViewModifier {
 
     @Environment(PersonalDataStore.self) private var personalData
     @State private var target: RatingTarget?
+    @State private var refusesFavorite = false
 
     func body(content: Content) -> some View {
         let presence = target.map {
@@ -88,6 +98,12 @@ private struct RatingSheetHost: ViewModifier {
         let isShown = if case .shown = presence { true } else { false }
         content
             .environment(\.openRating, RouteAction { target = $0 })
+            .environment(\.favoriteRefused, RouteAction { refusesFavorite = true })
+            .alert("Favoris", isPresented: $refusesFavorite) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Le favori n'a pas pu être enregistré.")
+            }
             .sheet(isPresented: Binding(
                 get: { isShown },
                 // Seule une feuille montrée se ferme par le geste : quand
@@ -110,7 +126,9 @@ private struct RatingSheetHost: ViewModifier {
 }
 
 /// Cinq étoiles, sur une feuille native : toucher une étoile pose sa note et
-/// referme la feuille ; toucher celle de la note en cours l'efface (D25).
+/// referme la feuille ; toucher celle de la note en cours l'efface (D25). Une
+/// note que le store refuse laisse la feuille ouverte, et le dit : toucher une
+/// étoile réessaie.
 ///
 /// Le contenu défile : sur une fenêtre basse en grande police, un long titre
 /// ne pousse pas les étoiles hors d'atteinte.
@@ -120,6 +138,7 @@ private struct RatingSheet: View {
 
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.dismiss) private var dismiss
+    @State private var isRefused = false
 
     var body: some View {
         // Relue à chaque fois : la note montrée est celle du moment, écritures
@@ -146,6 +165,12 @@ private struct RatingSheet: View {
                     }
                     .frame(maxWidth: .infinity)
 
+                    if isRefused {
+                        Text("La note n'a pas pu être enregistrée.")
+                            .sonicFont(.body)
+                            .foregroundStyle(Color.sonicInk)
+                    }
+
                     Text("Touche la note en cours pour l'effacer.")
                         .sonicFont(.smallMeta)
                         .foregroundStyle(Color.sonicInk3)
@@ -167,12 +192,12 @@ private struct RatingSheet: View {
     private func starButton(_ star: Int, rating: Int) -> some View {
         let lit = star <= rating
         return Button {
-            personalData.rate(
+            let isRated = personalData.rate(
                 target.entity,
                 stars: PersonalRules.rating(afterTouching: star, current: rating),
                 as: target.account,
             )
-            dismiss()
+            if isRated { dismiss() } else { isRefused = true }
         } label: {
             Image(systemName: lit ? "star.fill" : "star")
                 .font(.title.weight(.semibold))
@@ -207,6 +232,7 @@ private struct PersonalToolbar: ViewModifier {
 
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRating) private var openRating
+    @Environment(\.favoriteRefused) private var favoriteRefused
 
     func body(content: Content) -> some View {
         let marks = PersonalRules.marks(of: entity, in: personalData.state, shownAccount: shownAccount)
@@ -214,7 +240,7 @@ private struct PersonalToolbar: ViewModifier {
             if let marks {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button(marks.favoriteActionLabel, systemImage: marks.isFavorite ? "heart.fill" : "heart") {
-                        personalData.toggleFavorite(marks.entity, as: marks.account)
+                        if !personalData.toggleFavorite(marks.entity, as: marks.account) { favoriteRefused(()) }
                     }
                     .tint(marks.isFavorite ? Color.sonicAccent : nil)
                     .accessibilityValue(marks.isFavorite ? "En favori" : "")
@@ -250,6 +276,7 @@ struct RemoteTrackRow: View {
 
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRating) private var openRating
+    @Environment(\.favoriteRefused) private var favoriteRefused
 
     var body: some View {
         let entity = ServerEntity(.track, id: song.id)
@@ -263,7 +290,7 @@ struct RemoteTrackRow: View {
                 action: action,
             ) {
                 Button(marks.favoriteActionLabel, systemImage: marks.isFavorite ? "heart.slash" : "heart") {
-                    personalData.toggleFavorite(entity, as: marks.account)
+                    if !personalData.toggleFavorite(entity, as: marks.account) { favoriteRefused(()) }
                 }
                 Button("Noter…", systemImage: "star") {
                     openRating(RatingTarget(entity: entity, title: song.title, account: marks.account))

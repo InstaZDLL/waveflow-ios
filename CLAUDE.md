@@ -320,7 +320,9 @@ piste du serveur (`RemoteTrackRow`), jamais un cœur par ligne. Chaque geste pas
 l'écran montrait ; le store le refuse s'il n'est plus ouvert, et l'écran, qui ne lit que son
 état, ne montre rien de faux. « Noter… » est une feuille native (`ratingSheetHost`, une par
 pile et une au lecteur) qui garde son compte : cachée le temps d'un chargement, fermée sans
-session ou sous un autre compte. La pastille **Favoris** de l'écran serveur (`FavoritesList`)
+session ou sous un autre compte. Un geste que le store refuse (autre compte, file fermée de
+D21 bis) se dit, là où Android le tait : une alerte pour le cœur, tenue par le même hôte que la
+feuille, et la feuille qui reste ouverte avec son message pour la note. La pastille **Favoris** de l'écran serveur (`FavoritesList`)
 relance une relève à son ouverture et demande la fiche de chaque ligne quand elle paraît
 (`FavoriteCards`, tenu par `CatalogStore` : quatre requêtes au plus, une seule par fiche, un
 404 masqué, un échec « Fiche indisponible » qu'on touche pour réessayer, rien sous un autre

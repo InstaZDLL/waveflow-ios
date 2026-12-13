@@ -210,7 +210,9 @@ private enum GalleryID {
 ///
 /// Des mots changent ce qu'on voit : `nofavorites` (aucun favori),
 /// `unreadable` (la base refuse la lecture : « Réessayer »), `cardsfail`
-/// (toute fiche échoue), `personalloading` (la vue ne s'ouvre jamais).
+/// (toute fiche échoue), `personalloading` (la vue ne s'ouvre jamais),
+/// `writefail` (la file ne prend rien, comme sur la base de repli : le cœur et
+/// la note refusés se disent).
 private enum GalleryPersonalData {
 
     static func store() -> PersonalDataStore {
@@ -235,6 +237,7 @@ private enum GalleryPersonalData {
         let repository = InMemoryPersonalDataRepository()
         if arguments.contains("unreadable") { repository.readFailure = CocoaError(.fileReadCorruptFile) }
         if GalleryErasure.isRequested { repository.eraseFailure = CocoaError(.fileWriteNoPermission) }
+        if arguments.contains("writefail") { repository.keepsWrites = false }
         return PersonalDataStore(source: source, repository: repository)
     }
 }
