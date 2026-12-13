@@ -609,6 +609,90 @@ struct CatalogClientTests {
         #expect(stub.served.last?.method == "POST")
     }
 
+    // MARK: - Fiches des favoris
+
+    /// Une fiche par sorte, par la page de l'entité (D27) : la piste avec son
+    /// chemin relatif, l'album avec ses pistes, l'artiste avec ses albums —
+    /// seule l'entité est gardée.
+    @Test func readsTheCardOfEachKindFromItsPage() async throws {
+        let stub = StubServer()
+        let track = String(CatalogJSON.song.dropLast()) + #", "relative_path": "Björk/Homogenic/02.m4a" }"#
+        stub.respond { request in
+            switch request.url?.path() {
+            case "/api/v2/tracks/\(CatalogJSON.songID)": (200, Data(track.utf8))
+            case "/api/v2/albums/\(CatalogJSON.albumID)": (200, Data(CatalogJSON.albumDetail.utf8))
+            case "/api/v2/artists/\(CatalogJSON.artistID)": (200, Data(CatalogJSON.artistDetail.utf8))
+            default: (404, Data())
+            }
+        }
+        let client = make(stub)
+
+        let song = try await client.card(of: ServerEntity(.track, id: CatalogJSON.songID), for: listener)
+        let album = try await client.card(of: ServerEntity(.album, id: CatalogJSON.albumID), for: listener)
+        let artist = try await client.card(of: ServerEntity(.artist, id: CatalogJSON.artistID), for: listener)
+
+        guard case .track(let remoteSong) = song, case .album(let remoteAlbum) = album,
+              case .artist(let remoteArtist) = artist else {
+            Issue.record("sortes inattendues : \(song), \(album), \(artist)")
+            return
+        }
+        #expect(remoteSong.title == "Jóga")
+        #expect(remoteAlbum.title == "Homogenic")
+        #expect(remoteArtist.albumCount == 9)
+        #expect(stub.served.map(\.method) == ["GET", "GET", "GET"])
+        #expect(stub.served.allSatisfy { $0.headers["Authorization"] == "Bearer wfa_stocke" })
+    }
+
+    /// Le favori d'un autre compte ne se lit pas sous la session du compte
+    /// courant : annulation, et aucune requête — son identifiant n'a rien à
+    /// apprendre à ce serveur.
+    @Test func sendsNoCardRequestForAnotherAccount() async {
+        let stub = StubServer()
+        let client = make(stub)
+        let entity = ServerEntity(.album, id: CatalogJSON.albumID)
+
+        await #expect(throws: CancellationError.self) {
+            try await client.card(of: entity, for: CatalogAccount(server: address.origin, username: "autre"))
+        }
+        await #expect(throws: CancellationError.self) {
+            try await client.card(of: entity, for: CatalogAccount(server: other.origin, username: "listener"))
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Une entité disparue du serveur ou devenue inaccessible : la ligne que
+    /// la pastille masque.
+    @Test func reportsAMissingCardAsNotFound() async {
+        let stub = StubServer()
+        stub.respond(status: 404, body: Data(#"{"code":"not_found","message":"Not found"}"#.utf8))
+
+        await #expect(throws: ServerError.notFound) {
+            try await make(stub).card(of: ServerEntity(.artist, id: CatalogJSON.artistID), for: listener)
+        }
+    }
+
+    /// Le compte change pendant la lecture : la fiche de l'ancien n'est rendue
+    /// à personne.
+    @Test func cancelsACardReadForTheAccountThatLeft() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token"
+                ? (200, Self.otherAccountTokens())
+                : (200, Data(CatalogJSON.albumDetail.utf8))
+        }
+        stub.hold(path: "/api/v2/albums/\(CatalogJSON.albumID)")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let card = Task { try await client.card(of: ServerEntity(.album, id: CatalogJSON.albumID), for: listener) }
+        try await stub.requestReceived()
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await card.value }
+    }
+
     // MARK: - Fixtures
 
     /// Un autre compte du même serveur. `expiresIn` sous la marge de
