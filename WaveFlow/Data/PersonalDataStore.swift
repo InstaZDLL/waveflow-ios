@@ -489,9 +489,9 @@ final class PersonalDataStore {
         case ServerError.operationConflict: .conflict
         case let error as ServerError where error.isRetriable: .stays
         // Une redirection n'est jamais une écriture remise : un relais vers sa
-        // page de connexion passerait sinon pour un succès. `URLSession` suit
-        // les redirections (`redirected`) ; un 3xx sans destination remonte tel
-        // quel. Dans les deux cas l'écriture attend que le chemin se rouvre.
+        // page de connexion passerait sinon pour un succès. Le client la lève
+        // en `redirected` ; un autre client pourrait rendre le 3xx tel quel.
+        // Dans les deux cas l'écriture attend que le chemin se rouvre.
         case ServerError.redirected: .stays
         case ServerError.unexpected(let status, _) where (300..<400).contains(status): .stays
         case is URLError: .stays

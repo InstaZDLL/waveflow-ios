@@ -290,24 +290,31 @@ final class CatalogClient: CatalogSource {
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            // Une écriture ne suit jamais une redirection : un 307 renverrait
+            // son corps et son identifiant d'opération à l'adresse désignée,
+            // un autre hôte peut-être. Le 3xx revient tel quel.
+            (data, response) = try await session.data(
+                for: request,
+                delegate: method == "GET" ? nil : RedirectRefusal.shared,
+            )
         } catch let error as URLError where error.code == .cancelled {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
             // réseau, et ne doit pas s'afficher comme telle.
             throw CancellationError()
         }
 
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+
         // Une écriture redirigée — par un relais vers sa page de connexion —
-        // reviendrait en 200 depuis une autre adresse, et passerait pour
-        // remise : `URLSession` suit les redirections sans le dire. Lue avant
-        // le statut : le 404 ou le 401 de cette page n'est pas celui de l'API,
-        // et ferait abandonner l'écriture ou renouveler une session que
-        // personne n'a refusée.
-        if method != "GET", let answered = response.url, answered != request.url {
+        // n'est pas remise : le 3xx refusé plus haut, ou, si une redirection
+        // a malgré tout été suivie, une réponse venue d'une autre adresse.
+        // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
+        // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
+        // une session que personne n'a refusée.
+        if method != "GET", (300..<400).contains(status) || response.url != request.url {
             throw ServerError.redirected
         }
 
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if let error = ServerError.from(status: status, body: data) { throw error }
 
         if Payload.self == NoContent.self, let none = NoContent() as? Payload { return none }
@@ -327,5 +334,25 @@ final class CatalogClient: CatalogSource {
 
     private static func page(_ offset: Int, _ limit: Int) -> [URLQueryItem] {
         [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "limit", value: String(limit))]
+    }
+}
+
+/// Refuse de suivre une redirection : la tâche rend le 3xx lui-même.
+///
+/// La variante à gestionnaire de fin plutôt que la variante `async` : sous
+/// les réglages du projet, le pont Objective-C de cette dernière fait planter
+/// le compilateur (Xcode 27, mesuré).
+private nonisolated final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
+
+    static let shared = RedirectRefusal()
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void,
+    ) {
+        completionHandler(nil)
     }
 }

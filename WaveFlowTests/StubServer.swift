@@ -63,9 +63,10 @@ nonisolated final class StubServer: @unchecked Sendable {
     }
 
     /// Redirige (307) les requêtes de `path` vers `target`, comme un relais
-    /// qui renvoie vers sa page de connexion. `URLSession` suit : la requête
-    /// redirigée revient ici, servie par la réponse installée. La requête
-    /// d'origine n'est pas enregistrée — elle n'a pas atteint le serveur.
+    /// qui renvoie vers sa page de connexion. Si `URLSession` suit, la requête
+    /// redirigée revient ici, servie par la réponse installée ; si elle
+    /// refuse, la tâche rend le 307. La requête d'origine n'est pas
+    /// enregistrée — elle n'a pas atteint le serveur.
     func redirect(path: String, to target: URL) {
         lock.withLock { redirects[path] = target }
     }
@@ -317,6 +318,11 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
                 headerFields: ["Location": target.absoluteString],
             )!
             client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+            // Livrée aussi, puis terminée : une redirection refusée par la
+            // tâche rend cette réponse, et sans elle la tâche attendrait sans
+            // fin. Suivie, elle est ignorée (mesuré).
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
 
