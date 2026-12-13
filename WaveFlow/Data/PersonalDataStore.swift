@@ -393,10 +393,15 @@ final class PersonalDataStore {
             guard let data = try? stored(key) else { return .failed }
             guard let pending = data.writes.next else { return .emptied }
 
+            // Un effacement pendant l'envoi vide la file que celle-ci a lue :
+            // son rang peut désigner, au retour, une écriture notée depuis, et
+            // elle-même n'a plus à partir (D8 bis).
+            let epoch = epochs[key, default: 0]
             var markRefused = false
             let delivery: WriteDelivery
             do {
                 delivery = try await source.deliver(pending.write, operationID: pending.operationID, for: account) {
+                    guard self.epochs[key, default: 0] == epoch else { return false }
                     // Juste avant l'envoi, la session obtenue : le serveur a
                     // pu l'appliquer même sans réponse, elle ne se remplace
                     // plus (D17). Remplacée ou retirée depuis sa lecture, elle
@@ -409,6 +414,9 @@ final class PersonalDataStore {
                     }
                 }
             } catch {
+                // Effacée pendant l'envoi : rien à noter dans une file qui
+                // n'est plus la sienne ; la boucle relit celle d'aujourd'hui.
+                guard epochs[key, default: 0] == epoch else { continue }
                 switch Self.outcome(of: error) {
                 case .stays:
                     return .failed
@@ -430,6 +438,7 @@ final class PersonalDataStore {
                 }
             }
 
+            guard epochs[key, default: 0] == epoch else { continue }
             switch delivery {
             case .delivered:
                 delivered += 1

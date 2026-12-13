@@ -566,6 +566,73 @@ struct PersonalDataStoreTests {
 
     /// D8 bis : une lecture commencée avant l'effacement ne recrée aucun
     /// signet.
+    /// D8 bis : effacé pendant qu'une écriture obtenait sa session, le compte
+    /// rouvert ne voit ni partir l'écriture d'avant, ni la sienne marquée à
+    /// sa place — la nouvelle file reprend les mêmes rangs.
+    @Test func erasureDuringASendLeavesTheNewQueueAlone() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let gate = Gate()
+        source.obtainingSession = { await gate.passFirst() }
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+        store.setFavorite(track, true, as: first)
+        while !gate.isWaiting { await Task.yield() }
+
+        store.update(account: nil)
+        #expect(store.eraseData(of: first, openings: store.openings(of: first)) == .erased)
+        store.update(account: first)
+        store.rate(album, stars: 4, as: first)
+        gate.open()
+        await settle(store)
+
+        let targets = source.calls.compactMap { call -> String? in
+            if case .deliver(let target, _) = call { target } else { nil }
+        }
+        #expect(targets == [PersonalWrite.setRating(album, stars: 4).target])
+        #expect(store.state.view?.rating(of: album) == 4)
+        #expect(store.state.view?.isFavorite(track) == false)
+    }
+
+    /// D8 bis : effacé pendant la requête elle-même, le retour de l'écriture
+    /// d'avant — remise ou en échec — ne se note pas dans la nouvelle file,
+    /// dont la première écriture a le même rang. En échec, la nouvelle échoue
+    /// une fois à son tour, puis passe : un échec d'avant compté sur elle la
+    /// laisserait en file.
+    @Test func erasureDuringTheRequestLeavesTheNewQueueAlone() async throws {
+        let cases: [(failure: ServerError?, ratingSends: Int)] = [(nil, 1), (.unexpected(status: 500, code: nil), 2)]
+        for (failure, ratingSends) in cases {
+            let source = InMemoryPersonalDataSource(holder: first)
+            if let failure {
+                source.fail(.deliver, with: failure)
+                source.fail(.deliver, with: failure)
+            }
+            let repository = InMemoryPersonalDataRepository()
+            let store = store(source, repository)
+            store.update(account: first)
+            await settle(store)
+            source.hold()
+            let before = source.calls.count
+            store.setFavorite(track, true, as: first)
+            await source.callsReceived(before + 1)
+
+            store.update(account: nil)
+            #expect(store.eraseData(of: first, openings: store.openings(of: first)) == .erased)
+            store.update(account: first)
+            store.rate(album, stars: 4, as: first)
+            source.releaseHeld()
+            await settle(store)
+
+            let rating = PersonalWrite.setRating(album, stars: 4).target
+            let targets = source.calls.compactMap { call -> String? in
+                if case .deliver(let target, _) = call { target } else { nil }
+            }
+            #expect(targets.filter { $0 == rating }.count == ratingSends, "\(String(describing: failure))")
+            #expect(store.state.view?.rating(of: album) == 4, "\(String(describing: failure))")
+            #expect(repository.stored(first.storageKey)?.writes.items.isEmpty == true, "\(String(describing: failure))")
+        }
+    }
+
     @Test func bookmarkFromBeforeTheErasureIsRefused() {
         let repository = InMemoryPersonalDataRepository()
         let store = store(InMemoryPersonalDataSource(holder: first), repository)
