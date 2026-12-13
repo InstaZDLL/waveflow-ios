@@ -109,9 +109,10 @@ nonisolated struct OutgoingRequest {
 
     /// Vrai : un renouvellement de session qui échoue sans refus lève
     /// [SessionUnavailable] plutôt que son erreur brute. Pour une écriture,
-    /// dont la file doit savoir qu'elle n'est pas partie ; les lectures du
-    /// catalogue, elles, rendent l'échec tel quel, comme le dit
-    /// `CatalogSource`.
+    /// dont la file doit savoir qu'elle n'est pas partie, et pour la fiche
+    /// d'un favori, qu'un 404 du renouvellement ferait tenir pour absente ;
+    /// les autres lectures du catalogue rendent l'échec tel quel, comme le
+    /// dit `CatalogSource`.
     var separatesSessionFailures: Bool
 
     init(

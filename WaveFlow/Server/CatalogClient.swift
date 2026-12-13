@@ -87,18 +87,23 @@ final class CatalogClient: CatalogSource {
             throw CancellationError()
         }
         let id = try Self.segment(entity.id)
+        // Un renouvellement de session en échec sans refus (404, 500, réseau)
+        // se sépare de la réponse de la route : son 404 ferait sinon tenir la
+        // fiche pour absente, et la pastille masquerait la ligne jusqu'à la
+        // fin de la session. `SessionUnavailable` est un échec qu'on réessaie.
+        let request = OutgoingRequest(separatesSessionFailures: true)
         // Les corps des pages sont lus tels quels — la piste, l'album ou
         // l'artiste aplatis à côté du reste —, et seule l'entité est gardée :
         // la fiche d'un album n'a que faire de ses pistes.
         switch entity.kind {
         case .track:
-            let (song, _): (SongPayload, ServerAddress) = try await call("GET", "tracks/\(id)", heldBy: account)
+            let (song, _): (SongPayload, ServerAddress) = try await call("GET", "tracks/\(id)", heldBy: account, request: request)
             return .track(song.song)
         case .album:
-            let (album, _): (AlbumPayload, ServerAddress) = try await call("GET", "albums/\(id)", heldBy: account)
+            let (album, _): (AlbumPayload, ServerAddress) = try await call("GET", "albums/\(id)", heldBy: account, request: request)
             return .album(album.album)
         case .artist:
-            let (artist, _): (ArtistPayload, ServerAddress) = try await call("GET", "artists/\(id)", heldBy: account)
+            let (artist, _): (ArtistPayload, ServerAddress) = try await call("GET", "artists/\(id)", heldBy: account, request: request)
             return .artist(artist.artist)
         }
     }
@@ -252,8 +257,8 @@ final class CatalogClient: CatalogSource {
 
     /// La connexion valide, le jeton renouvelé s'il le faut.
     ///
-    /// Pour une requête qui le demande (`separatesSessionFailures`, une
-    /// écriture), un échec du renouvellement autre qu'un refus
+    /// Pour une requête qui le demande (`separatesSessionFailures` : une
+    /// écriture, la fiche d'un favori), un échec du renouvellement autre qu'un refus
     /// (`unauthorized`) ou qu'une connexion qui a changé (`CancellationError`)
     /// devient [SessionUnavailable] : la requête n'est pas partie, et le 404
     /// ou le 500 de `auth/refresh` n'est pas une réponse de la route visée.

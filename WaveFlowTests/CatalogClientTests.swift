@@ -671,6 +671,30 @@ struct CatalogClientTests {
         }
     }
 
+    /// Le 404 de `auth/refresh` n'est pas celui de la fiche : sans quoi la
+    /// pastille tiendrait pour disparue, et masquerait jusqu'à la fin de la
+    /// session, une entité que le serveur n'a jamais été interrogé sur elle.
+    /// Avant l'envoi (session échue) comme au rejeu d'après un 401.
+    @Test func cardWhoseRenewalFailsIsNotReportedMissing() async throws {
+        let entity = ServerEntity(.album, id: CatalogJSON.albumID)
+
+        let expired = StubServer()
+        expired.respond(status: 404)
+        let client = CatalogClient(
+            connection: makeConnection(expired, storage: InMemorySessionStorage(stored(expiresAt: 10))),
+            session: expired.session,
+        )
+        await #expect(throws: SessionUnavailable.self) { try await client.card(of: entity, for: listener) }
+        #expect(expired.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"])
+
+        let refused = StubServer()
+        refused.respond { request in
+            request.url?.path() == "/api/v2/auth/refresh" ? (404, Data()) : (401, Data())
+        }
+        await #expect(throws: SessionUnavailable.self) { try await make(refused).card(of: entity, for: listener) }
+        #expect(refused.served.map { $0.url?.path() } == ["/api/v2/albums/\(CatalogJSON.albumID)", "/api/v2/auth/refresh"])
+    }
+
     /// Le compte change pendant la lecture : la fiche de l'ancien n'est rendue
     /// à personne.
     @Test func cancelsACardReadForTheAccountThatLeft() async throws {
