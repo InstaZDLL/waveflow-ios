@@ -67,14 +67,16 @@ la seule file aurait fait deux politiques de session.
 
 ### Une redirection n'est jamais une écriture remise (D20)
 
-`URLSession` suit les redirections sans le dire. Un relais qui renverrait une
-écriture vers sa page de connexion répondrait `200` depuis une autre adresse,
-et l'écriture passerait pour remise. `CatalogClient` compare donc l'adresse de
-la réponse à celle demandée pour toute méthode autre que `GET`, et lève
-`ServerError.redirected`, **avant** de lire le statut : le `404` ou le `401` de
-la page d'arrivée n'est pas celui de l'API, et ferait abandonner l'écriture ou
-renouveler une session que personne n'a refusée. La file traite ce cas comme un
-`3xx` d'Android : l'écriture reste, sans essai compté.
+`URLSession` suit les redirections sans le dire : un `307` renverrait le corps
+d'une écriture et son identifiant d'opération à l'adresse désignée, un autre
+hôte peut-être, et la page d'arrivée répondrait à la place de l'API. Pour toute
+méthode autre que `GET`, `CatalogClient` refuse donc de suivre (un délégué de
+tâche) et lève `ServerError.redirected` sur le `3xx` — ou sur une réponse venue
+d'une autre adresse, si une redirection avait été suivie malgré tout —,
+**avant** de lire le statut : le `404` ou le `401` d'une page d'arrivée ferait
+sinon abandonner l'écriture ou renouveler une session que personne n'a
+refusée. La file traite ce cas comme un `3xx` d'Android : l'écriture reste,
+sans essai compté. Les lectures, elles, suivent toujours.
 
 ### Pas de suivi du réseau (D19)
 
@@ -116,7 +118,9 @@ la relève suivante ; la file d'écritures, elle, n'est pas relue — l'applicat
 ne sait pas si l'échec était passager (un disque plein) —, mais rien n'est
 détruit. Si la base recréée ne s'ouvre pas non plus, le lancement continue sur
 un dépôt en mémoire qui **refuse toute écriture** : l'utilisateur la croirait
-en file, et elle se perdrait avec le processus (D14).
+en file, et elle se perdrait avec le processus (D14). Il refuse aussi
+d'effacer un compte : la base restée sur le disque, qui se rouvrira peut-être
+au lancement suivant, garderait ses données et sa file.
 
 Pas de migration (D30) : la base est neuve, son schéma n'a qu'une entité.
 
@@ -170,9 +174,10 @@ s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
   qui rejoue les règles du serveur lues dans son code (identifiant d'opération
   reconnu avant l'entité, `cursor_expired` sous le plancher du journal,
   validation d'`after` et de `limit`).
-- **La redirection d'un vrai relais.** `StubServer` simule une redirection
-  `307` vers une autre page du même hôte ; un `302` ou `303`, qu'`URLSession`
-  transforme en `GET`, n'est pas éprouvé, mais lève la même erreur.
+- **La redirection d'un vrai relais.** `StubServer` simule un `307` vers un
+  autre hôte, signalé puis livré par son `URLProtocol` : le refus du délégué y
+  rend le `307`, comme le fait le chargement HTTP du système, qui n'est pas
+  éprouvé ici. Un `302` ou un `303` passe par le même refus.
 - **Les courses entre fils.** Tout est sur le main actor, sauf les requêtes.
   Sont éprouvés, sur le faux serveur : un effacement pendant une relève
   (`erasureDiscardsARefreshInFlight`), pendant qu'une écriture obtient sa

@@ -352,8 +352,8 @@ d'un compte (`eraseData(of:openings:)`, dont l'écran viendra avec les cœurs). 
 passe le compte (`update(account:)`) avec le catalogue, et le relance au premier plan ;
 `WaveFlowApp` relit donc la session dès son lancement (`connection.restore()`), et plus
 seulement à l'ouverture d'un écran du serveur. Le client est `CatalogClient` lui-même
-(`Server/SyncClient.swift`), avec ses règles de session ; une écriture dont la réponse vient
-d'une autre adresse (redirection suivie) lève `ServerError.redirected`, jamais un succès.
+(`Server/SyncClient.swift`), avec ses règles de session ; une écriture ne suit jamais une
+redirection, et le `3xx` lève `ServerError.redirected`, jamais un succès.
 Chaque compte a **un enregistrement** (curseur, projection et file en un bloc : une sauvegarde
 est la transaction) dans sa propre base, `Application Support/PersonalData/PersonalData.store`,
 jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file refuse toute
