@@ -71,7 +71,9 @@ nonisolated struct ServerAddress: Hashable, Sendable, Codable {
 extension URL {
 
     /// La même adresse qu'`other`, à l'écriture près : schéma et hôte sans
-    /// casse, port par défaut implicite, chemin sans encodage.
+    /// casse, port par défaut implicite. Chemin et requête se comparent tels
+    /// qu'encodés : décoder ferait d'un `%2F` un `/`, une autre ressource, et
+    /// une requête ajoutée (`?login=1`) en désigne une autre aussi.
     ///
     /// Sert à reconnaître une réponse venue d'ailleurs que de la requête —
     /// une redirection suivie. Comparer les URL telles quelles ferait passer
@@ -85,7 +87,7 @@ extension URL {
         return lhs == rhs
     }
 
-    private nonisolated static func endpoint(of url: URL) -> (String, String, Int?, String)? {
+    private nonisolated static func endpoint(of url: URL) -> (String, String, Int?, String, String?)? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
               let scheme = components.scheme?.lowercased(),
               let host = components.host?.lowercased()
@@ -96,8 +98,7 @@ extension URL {
         default: Int?.none
         }
         let port = components.port == defaultPort ? nil : components.port
-        let encoded = components.percentEncodedPath
-        let path = encoded.removingPercentEncoding ?? encoded
-        return (scheme, host, port, path.isEmpty ? "/" : path)
+        let path = components.percentEncodedPath
+        return (scheme, host, port, path.isEmpty ? "/" : path, components.percentEncodedQuery)
     }
 }

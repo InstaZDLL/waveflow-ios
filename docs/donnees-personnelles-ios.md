@@ -88,7 +88,8 @@ refusée. La file traite ce cas comme un `3xx` d'Android : l'écriture reste,
 sans essai compté. Les lectures, elles, suivent toujours.
 
 « Une autre adresse » se lit à l'écriture près (`URL.isSameEndpoint`) : schéma
-et hôte sans casse, port par défaut implicite, chemin sans encodage. Le
+et hôte sans casse, port par défaut implicite ; chemin et requête tels
+qu'encodés, car décoder ferait d'un `%2F` un `/`. Le
 système peut rendre `https://hôte` pour une origine saisie avec `:443`, et une
 comparaison brute garderait chaque écriture en file pour toujours. Un hôte en
 punycode face au même en Unicode n'est pas rapproché.

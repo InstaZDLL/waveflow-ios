@@ -96,7 +96,7 @@ struct ServerAddressTests {
         let asked = typed.api("favorites/track/abc")
         #expect(asked.isSameEndpoint(as: URL(string: "https://music.example.com/api/v2/favorites/track/abc")!))
         #expect(asked.isSameEndpoint(as: URL(string: "HTTPS://MUSIC.example.com:443/api/v2/favorites/track/abc")!))
-        #expect(URL(string: "http://h.example.com:80/a%20b")!.isSameEndpoint(as: URL(string: "http://h.example.com/a b")!))
+        #expect(URL(string: "http://h.example.com:80/")!.isSameEndpoint(as: URL(string: "http://h.example.com")!))
     }
 
     /// Ce qu'une redirection change, elle, se voit.
@@ -106,5 +106,7 @@ struct ServerAddressTests {
         #expect(!asked.isSameEndpoint(as: URL(string: "https://music.example.com/login")!))
         #expect(!asked.isSameEndpoint(as: URL(string: "http://music.example.com/api/v2/favorites/track/abc")!))
         #expect(!asked.isSameEndpoint(as: URL(string: "https://music.example.com:8443/api/v2/favorites/track/abc")!))
+        #expect(!asked.isSameEndpoint(as: URL(string: "https://music.example.com/api/v2/favorites/track/abc?login=1")!))
+        #expect(!asked.isSameEndpoint(as: URL(string: "https://music.example.com/api%2Fv2/favorites/track/abc")!))
     }
 }
