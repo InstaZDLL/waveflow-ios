@@ -189,6 +189,33 @@ struct FavoriteCardsTests {
         #expect(cards.gate.running == 0)
     }
 
+    /// Une attente annulée à qui le guichet donne la place dans le même
+    /// passage — avant que son retrait de la file ne passe — n'entre pas :
+    /// elle rend la place au lieu de lancer sa requête.
+    @Test func cancelledWaiterHandedThePlaceGivesItBack() async throws {
+        let gate = RequestGate(limit: 1)
+        let queue = QueueWatch(gate)
+        try await gate.enter()
+        let waiting = Task {
+            do {
+                try await gate.enter()
+                return true
+            } catch {
+                return false
+            }
+        }
+        await queue.reached(1)
+
+        // Sans suspension entre les deux : le retrait que l'annulation
+        // programme sur le main actor passe après `leave()`.
+        waiting.cancel()
+        gate.leave()
+
+        #expect(await waiting.value == false)
+        #expect(gate.running == 0)
+        #expect(gate.queued == 0)
+    }
+
     // MARK: - Compte
 
     /// Une fiche ne vaut que pour le compte qui l'a lue : un autre compte

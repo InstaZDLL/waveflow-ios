@@ -185,6 +185,13 @@ final class RequestGate {
             Task { @MainActor [weak self] in self?.abandon(id) }
         }
         guard admitted else { throw CancellationError() }
+        // Annulée, mais `leave()` lui a donné la place avant que `abandon`
+        // passe : elle la rend aussitôt, au suivant, plutôt que de lancer une
+        // requête que plus personne n'attend.
+        if Task.isCancelled {
+            leave()
+            throw CancellationError()
+        }
     }
 
     /// Rend sa place, à la première tâche en file s'il y en a une.
