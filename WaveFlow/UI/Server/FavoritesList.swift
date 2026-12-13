@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// La pastille « Favoris » de l'écran serveur (D26, D27) : les titres, les
-/// albums et les artistes favoris du compte, chacun dans l'ordre de la vue —
-/// ceux posés sur l'appareil et pas encore remis en tête, puis le plus récent
-/// d'abord.
+/// La pastille « Favoris » de l'écran serveur (D26 à D29) : « Reprendre »
+/// (les signets), les titres, les albums et les artistes favoris du compte,
+/// chacun dans l'ordre de la vue — ceux posés sur l'appareil et pas encore
+/// remis en tête, puis le plus récent d'abord —, puis « Écouté récemment sur
+/// le serveur », ses 50 dernières écoutes terminées.
 ///
 /// Des lignes de la liste du catalogue, pas une liste à elle : le titre
 /// d'écran et les pastilles restent au-dessus, comme pour les albums et les
@@ -13,7 +14,10 @@ import SwiftUI
 /// Chaque ligne demande sa fiche quand elle paraît, et seulement alors (D27) :
 /// la liste ne compose que ce qui est à l'écran, et la tâche de la ligne
 /// s'annule quand elle en sort. Une piste s'y joue comme dans une page
-/// d'album du serveur : les titres lus forment la file, à partir d'elle.
+/// d'album du serveur : les titres lus de sa section forment la file, à
+/// partir d'elle — et une piste longue y reprend à son signet, par la règle
+/// du lecteur. Une écoute de l'historique se lit seule, comme Android :
+/// l'historique n'est pas une file.
 struct FavoritesList: View {
 
     let gutter: CGFloat
@@ -55,6 +59,14 @@ struct FavoritesList: View {
 
     @ViewBuilder
     private func content(_ sections: FavoriteSections) -> some View {
+        if !sections.resume.isEmpty {
+            sectionTitle("Reprendre")
+            let queue = sections.resumableTracks
+            ForEach(sections.resume) { row in
+                FavoriteTrackRow(row: row, queue: queue)
+                    .sonicListRow(gutter: gutter)
+            }
+        }
         if !sections.tracks.isEmpty {
             sectionTitle("Titres")
             // Une file par section, faite une fois : chaque ligne la partage.
@@ -75,6 +87,13 @@ struct FavoritesList: View {
             sectionTitle("Artistes")
             ForEach(sections.artists) { row in
                 FavoriteCollectionRow(row: row)
+                    .sonicListRow(gutter: gutter)
+            }
+        }
+        if !sections.history.isEmpty {
+            sectionTitle("Écouté récemment sur le serveur")
+            ForEach(sections.history) { row in
+                FavoriteTrackRow(row: row, queue: nil)
                     .sonicListRow(gutter: gutter)
             }
         }
@@ -100,8 +119,9 @@ struct FavoritesList: View {
 private struct FavoriteTrackRow: View {
 
     let row: FavoriteRow
-    /// Les titres lus de la section, dans l'ordre : la file qu'elle lance.
-    let queue: [RemoteSong]
+    /// Les titres lus de la section, dans l'ordre : la file qu'elle lance ;
+    /// `nil` pour une écoute de l'historique, qui se lit seule.
+    let queue: [RemoteSong]?
 
     @Environment(CatalogStore.self) private var catalog
     @Environment(PlaybackController.self) private var player
@@ -122,8 +142,8 @@ private struct FavoriteTrackRow: View {
                         artwork: (url: artwork, seed: song.album?.nonBlank ?? song.title),
                         action: catalog.account.map { account in
                             {
-                                let start = queue.firstIndex(of: song) ?? 0
-                                player.play(queue, startIndex: start, account: account)
+                                let songs = queue.flatMap { $0.contains(song) ? $0 : nil } ?? [song]
+                                player.play(songs, startIndex: songs.firstIndex(of: song) ?? 0, account: account)
                             }
                         },
                     )

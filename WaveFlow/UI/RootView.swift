@@ -120,10 +120,13 @@ struct RootView: View {
                 // pour mettre en pause. Sans barre d'onglets pour le porter,
                 // il se pose en bas de l'écran, dans le même verre natif.
                 ServerScreen(path: $serverPath, catalogView: $catalogView)
+                    // Avant le mini-lecteur : l'avis se pose au-dessus de lui.
+                    .bookmarkNotices()
                     .floatingMiniPlayer(isEnabled: player.currentTrack != nil) { showPlayer = true }
             }
         }
         .environment(\.musicSource, $source)
+        .announcesBookmarkNotices()
         // Le choix vaut pour la fenêtre entière — le lecteur plein écran et
         // les sheets compris. Posé dès l'apparition, `initial` : chaque
         // fenêtre a sa `RootView`, une seconde fenêtre (iPad) le reçoit donc
@@ -270,15 +273,20 @@ struct RootView: View {
                 HomeScreen(path: $homePath, openCategory: openLibrary) {
                     showPlayer = true
                 }
+                // Dans l'onglet et non sur le `TabView` : la zone sûre d'un
+                // onglet s'arrête au-dessus du mini-lecteur, et l'avis aussi.
+                .bookmarkNotices()
             }
             Tab("Bibliothèque", systemImage: "square.stack", value: RootTab.library) {
                 LibraryScreen(path: $libraryPath, category: $libraryCategory, sortChoices: $librarySorts)
+                    .bookmarkNotices()
             }
             // `role: .search` plutôt qu'un onglet ordinaire : iOS 26 le
             // détache des autres et le laisse se réduire en champ quand la
             // barre se minimise au défilement.
             Tab("Recherche", systemImage: "magnifyingglass", value: RootTab.search, role: .search) {
                 SearchScreen(path: $searchPath)
+                    .bookmarkNotices()
             }
         }
     }
