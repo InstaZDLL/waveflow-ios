@@ -493,12 +493,13 @@ private struct PlayerPage: View {
         }
         .announcesBookmarkNotices()
         .task {
+            // `resume` ne change que la file : `queue` et `paused` valent
+            // aussi pour elle.
             if ProcessInfo.processInfo.arguments.contains("resume") {
                 await ServerGalleryPage.playResumableMix(on: player, with: personalData)
-                return
+            } else {
+                player.play(GallerySamples.songs(), startIndex: page == .bare ? 3 : 0)
             }
-            let start = page == .bare ? 3 : 0
-            player.play(GallerySamples.songs(), startIndex: start)
             if page == .queue {
                 // La file a quelque chose avant et après le morceau en cours.
                 player.skipNext()
