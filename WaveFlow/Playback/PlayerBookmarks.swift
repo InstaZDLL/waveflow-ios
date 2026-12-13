@@ -100,6 +100,11 @@ final class PlayerBookmarks {
     ///   début, et que son signet le dit. Le saut est à faire par
     ///   l'appelant, par le seul chemin des sauts du lecteur.
     func trackStarted(_ track: QueueTrack?, at position: TimeInterval) -> BookmarkResume? {
+        // La même piste qui recommence juste après être allée au bout — une
+        // répétition — est écoutée : elle part du début, même si la base a
+        // refusé d'effacer son signet. Android relit le signet après
+        // l'effacement, et reprendrait sur ce refus.
+        let afterItsEnd = finished && started?.trackID == track?.remoteTrack?.song.id
         reading += 1
         finished = false
         guard let store, let remote = track?.remoteTrack else {
@@ -113,7 +118,8 @@ final class PlayerBookmarks {
             durationMs: Int64(remote.song.durationMs),
         )
         started = piece
-        guard let bookmark = store.bookmark(trackID: piece.trackID, under: piece.account),
+        guard !afterItsEnd,
+              let bookmark = store.bookmark(trackID: piece.trackID, under: piece.account),
               let point = BookmarkRules.resumePoint(
                   durationMs: piece.durationMs,
                   positionMs: BookmarkRules.milliseconds(position),
@@ -131,10 +137,14 @@ final class PlayerBookmarks {
 
     /// La piste est mise en pause, quittée pour une autre ou arrêtée à
     /// `position` : son signet suit la position atteinte.
-    func trackLeft(at position: TimeInterval) {
-        guard let started, !finished else { return }
+    ///
+    /// - Returns: vrai si la base a pris une écriture du signet — un échec
+    ///   d'effacement affiché ne vaut alors plus.
+    @discardableResult
+    func trackLeft(at position: TimeInterval) -> Bool {
+        guard let started, !finished else { return false }
         let write = BookmarkRules.write(durationMs: started.durationMs, positionMs: BookmarkRules.milliseconds(position))
-        apply(write, to: started)
+        return apply(write, to: started)
     }
 
     /// La piste est allée à son terme : elle est écoutée, son signet s'efface.
@@ -176,23 +186,24 @@ final class PlayerBookmarks {
         return store.removeBookmark(trackID: resume.trackID, as: resume.account, epoch: resume.epoch)
     }
 
-    private func apply(_ write: BookmarkRules.Write, to started: Started) {
-        guard let store else { return }
+    @discardableResult
+    private func apply(_ write: BookmarkRules.Write, to started: Started) -> Bool {
+        guard let store else { return false }
         // Un refus — données effacées depuis le début de la piste, file
         // fermée (D21 bis) — ne se dit pas : la lecture continue, comme sur
         // Android, où un signet perdu ne vaut pas une piste arrêtée.
         switch write {
         case .set(let positionMs):
-            store.setBookmark(
+            return store.setBookmark(
                 trackID: started.trackID,
                 at: .milliseconds(positionMs),
                 as: started.account,
                 epoch: started.epoch,
             )
         case .remove:
-            store.removeBookmark(trackID: started.trackID, as: started.account, epoch: started.epoch)
+            return store.removeBookmark(trackID: started.trackID, as: started.account, epoch: started.epoch)
         case .nothing:
-            break
+            return false
         }
     }
 }

@@ -270,6 +270,27 @@ struct RemoteBookmarkTests {
         #expect(player.resumeNotice == nil)
     }
 
+    /// « Répéter le morceau » : la base refuse d'effacer le signet au terme,
+    /// et la répétition part pourtant du début, sans avis.
+    @Test func repeatAfterARefusedRemovalStartsFromTheBeginning() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+        #expect(player.position == 600)
+        while player.repeatMode != .one { player.cycleRepeatMode() }
+
+        repository.keepsWrites = false
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.resumeNotice == nil }
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == Self.firstID)
+        #expect(bookmarkMs(store) == 600_000)
+        #expect(player.position == 0)
+    }
+
     /// Une file orpheline — son compte quitté — écrit encore, sous le compte
     /// du début de sa piste : l'arrêt qui la vide garde la position, qui
     /// attend le retour de ce compte (D18), comme sur Android (N3).
@@ -347,6 +368,71 @@ struct RemoteBookmarkTests {
         player.retryBookmarkRemoval(resume)
         #expect(player.bookmarkRemovalFailure == nil)
         #expect(bookmarkMs(store) == nil)
+    }
+
+    /// Le compte quitté emporte l'avis de reprise, et « Depuis le début »
+    /// touché en route ne ramène rien au début ni n'efface : la file
+    /// orpheline finit son morceau, sans geste sous un compte fermé.
+    @Test func leavingTheAccountDropsTheResumeNotice() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+        let resume = try #require(player.resumeNotice)
+
+        player.serverAccountChanged(to: Self.bea)
+        #expect(player.currentTrack != nil)
+        #expect(player.resumeNotice == nil)
+
+        player.restartFromBeginning(resume)
+        #expect(player.position == 600)
+        #expect(bookmarkMs(store) == 600_000)
+    }
+
+    /// Le compte quitté emporte aussi l'échec d'un effacement, et
+    /// « Réessayer » touché en route n'efface rien sous ce compte.
+    @Test func leavingTheAccountDropsTheRemovalFailure() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+        let resume = try #require(player.resumeNotice)
+        repository.keepsWrites = false
+        player.restartFromBeginning(resume)
+        #expect(player.bookmarkRemovalFailure == resume)
+        repository.keepsWrites = true
+
+        player.serverAccountChanged(to: Self.bea)
+        #expect(player.currentTrack != nil)
+        #expect(player.bookmarkRemovalFailure == nil)
+
+        player.retryBookmarkRemoval(resume)
+        #expect(bookmarkMs(store) == 600_000)
+    }
+
+    /// Un signet écrit après l'échec — la base rétablie, une pause plus
+    /// loin — rend « Réessayer » caduc : la nouvelle progression reste.
+    @Test func aBookmarkWrittenAfterTheFailureDropsTheRetry() async throws {
+        let (player, store, _) = await startedAndHeld()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        let resume = try #require(player.resumeNotice)
+        repository.keepsWrites = false
+        player.restartFromBeginning(resume)
+        #expect(player.bookmarkRemovalFailure == resume)
+
+        repository.keepsWrites = true
+        player.seek(to: 900)
+        player.togglePlayPause()
+        #expect(player.bookmarkRemovalFailure == nil)
+        #expect(bookmarkMs(store) == 900_000)
+
+        player.retryBookmarkRemoval(resume)
+        #expect(bookmarkMs(store) == 900_000)
     }
 
     /// Le réessai d'une lecture passée ne fait rien, et retire l'avis.
