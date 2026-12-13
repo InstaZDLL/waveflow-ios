@@ -14,7 +14,9 @@ import Observation
 /// - une même fiche n'est jamais demandée deux fois à la fois, et
 ///   [maxConcurrentRequests] requêtes au plus courent ensemble ([RequestGate]) ;
 /// - une fiche lue, ou que le serveur ne connaît pas (404), ne se redemande
-///   pas ; celles que le catalogue vient de rendre non plus ([remember(_:)]).
+///   pas ; celles que le catalogue vient de rendre non plus ([remember(_:)]) :
+///   les albums et les artistes de ses listes, ce qu'ouvre un détail, et les
+///   albums et les titres d'une recherche.
 ///   Une fiche en échec se redemande à la prochaine apparition de sa ligne,
 ///   ou quand on la touche.
 ///

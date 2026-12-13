@@ -325,9 +325,12 @@ relance une relève à son ouverture et demande la fiche de chaque ligne quand e
 (`FavoriteCards`, tenu par `CatalogStore` : quatre requêtes au plus, une seule par fiche, un
 404 masqué, un échec « Fiche indisponible » qu'on touche pour réessayer, rien sous un autre
 compte), par `CatalogSource.card(of:for:)`. Les fiches ne vivent qu'en mémoire, le temps de la
-session ; Android les range sur disque. « Se déconnecter et effacer ses données », sur la page
-Compte, lit les ouvertures du compte avant la déconnexion puis efface ; un refus de la base se
-dit sur l'écran serveur, avec « Réessayer ».
+session ; Android les range sur disque. Les albums et artistes des listes, ce qu'ouvre un
+détail et les résultats d'une recherche y entrent sans requête. « Se déconnecter et effacer ses
+données », sur la page Compte (`AccountErasure`), lit les ouvertures du compte, ferme la session
+sur l'appareil (`ServerConnection.signOutLocally()`), efface, et seulement ensuite lance la
+révocation au serveur, sans l'attendre : un logout qui ne répond pas ne retarde jamais
+l'effacement. Un refus de la base se dit sur l'écran serveur, avec « Réessayer ».
 
 **La lecture du serveur** passe par le même `PlaybackController`. Une page d'album a « Lire »,
 « Aléatoire » et des pistes qui lancent l'album à partir d'elles ; un titre de la recherche se
@@ -433,7 +436,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Trente-neuf suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante et une suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -467,7 +470,7 @@ ou sous un autre serveur, lignes de méta, message d'un échec) et `CatalogStore
 frappe retenue par le test, sans horloge, réponse d'une requête dépassée écartée, détail lu
 une fois, tout vidé au changement de compte, requête oubliée hors de son serveur, page de
 doublons enchaînée et bornée, abandon de la source noté en échec réessayable, fiches rendues
-par un détail). Celles des favoris et des notes : `PersonalRulesTests` (quand le cœur et
+par un détail et par les pages des listes). Celles des favoris et des notes : `PersonalRulesTests` (quand le cœur et
 « Noter… » s'offrent, l'étoile qui efface, la feuille cachée ou fermée, la pastille Favoris et
 ses lignes) et `FavoriteCardsTests` (une fiche lue une fois, 404 gardé, échec redemandé, jamais
 deux fois à la fois, quatre requêtes au plus, attente annulée, rien sous un autre compte, fiche
@@ -480,7 +483,7 @@ par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, es
 plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
 `PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque).
 
-Dix-sept exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Dix-huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -493,8 +496,8 @@ item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : ticket
 chargement, une source à la fois, compte quitté, même revenu),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
-`AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests` et
-`SyncClientTests` (interception par `URLProtocol`, via le helper commun
+`AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
+`SyncClientTests` et `AccountErasureTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests

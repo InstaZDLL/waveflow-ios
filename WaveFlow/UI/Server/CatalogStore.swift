@@ -144,6 +144,7 @@ final class CatalogStore {
             \.albums,
             afterPagesWithoutNews: count,
             fetch: { try await $0.albums(offset: $1.offset, limit: $1.limit) },
+            cards: { $0.map(RemoteCard.album) },
             next: { $0.loadAlbums(afterPagesWithoutNews: $1) },
         )
         if let task { albumsTask = task }
@@ -154,6 +155,7 @@ final class CatalogStore {
             \.artists,
             afterPagesWithoutNews: count,
             fetch: { try await $0.artists(offset: $1.offset, limit: $1.limit) },
+            cards: { $0.map(RemoteCard.artist) },
             next: { $0.loadArtists(afterPagesWithoutNews: $1) },
         )
         if let task { artistsTask = task }
@@ -180,10 +182,16 @@ final class CatalogStore {
     /// abandonne d'elle-même — devient un échec : `CatalogPaging` la tairait,
     /// et une première page vide resterait « en chargement », sans rien pour
     /// réessayer.
+    ///
+    /// Les éléments d'une page acceptée deviennent des fiches ([cards]) : un
+    /// album ou un artiste déjà vu dans sa liste ne se redemande pas à
+    /// l'ouverture des favoris (D27). Les artistes d'une liste portent leur
+    /// nombre d'albums, comme la fiche ; ceux de la recherche, non.
     private func loadNextPage<Item>(
         _ list: ReferenceWritableKeyPath<CatalogStore, CatalogPaging<Item>>,
         afterPagesWithoutNews count: Int,
         fetch: @escaping (any CatalogSource, CatalogPageRequest) async throws -> [Item],
+        cards: @escaping ([Item]) -> [RemoteCard],
         next: @escaping (CatalogStore, Int) -> Void,
     ) -> Task<Void, Never>? {
         guard let source, let request = self[keyPath: list].nextPage() else { return nil }
@@ -193,6 +201,7 @@ final class CatalogStore {
                 guard let self else { return }
                 let known = self[keyPath: list].items.count
                 guard self[keyPath: list].receive(page, for: request) else { return }
+                self.cards.remember(cards(page))
                 let paging = self[keyPath: list]
                 if CatalogPrefetch.shouldContinue(
                     endReached: paging.endReached,

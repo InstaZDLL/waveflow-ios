@@ -593,6 +593,26 @@ struct CatalogStoreTests {
         #expect(!source.calls.contains { if case .card = $0 { true } else { false } })
     }
 
+    /// Les albums et les artistes des listes sont des fiches (D27) : un
+    /// favori déjà vu dans sa grille ne se redemande pas.
+    @Test func listedAlbumsAndArtistsGiveTheirCards() async {
+        let detail = Fixture.detail(Fixture.album("a"), songs: 1)
+        let artist = Fixture.detail(Fixture.artist("mara", albumCount: 3))
+        let source = InMemoryCatalogSource(albums: [detail], artists: [artist], holder: first)
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+
+        await store.cards.load(ServerEntity(.album, id: "a"))
+        await store.cards.load(ServerEntity(.artist, id: "mara"))
+
+        #expect(store.cards.lookups[ServerEntity(.album, id: "a")] == .loaded(.album(detail.album)))
+        #expect(store.cards.lookups[ServerEntity(.artist, id: "mara")] == .loaded(.artist(artist.artist)))
+        #expect(!source.calls.contains { if case .card = $0 { true } else { false } })
+    }
+
     /// Les fiches suivent le compte du catalogue.
     @Test func cardsFollowTheAccount() async {
         let detail = Fixture.detail(Fixture.album("a"), songs: 1)
