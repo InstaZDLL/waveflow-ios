@@ -406,6 +406,32 @@ struct PersonalDataStoreTests {
         }
     }
 
+    /// D17, D20 : une session qui ne s'obtient pas sans être refusée — un
+    /// renouvellement en 404, en 500, ou qui rend une page — laisse
+    /// l'écriture, jamais partie, sans essai compté.
+    @Test func writeWhoseSessionCannotBeObtainedStaysUncounted() async throws {
+        let failures: [any Error] = [
+            ServerError.notFound,
+            ServerError.unexpected(status: 500, code: nil),
+            DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "HTML")),
+        ]
+        for failure in failures {
+            let source = InMemoryPersonalDataSource(holder: first)
+            source.obtainingSession = { throw SessionUnavailable(underlying: failure) }
+            let repository = InMemoryPersonalDataRepository()
+            let store = store(source, repository)
+            store.update(account: first)
+            await settle(store)
+
+            store.setFavorite(track, true, as: first)
+            await settle(store)
+
+            let items = try #require(repository.stored(first.storageKey)?.writes.items)
+            #expect(items.map(\.attempts) == [0], "\(failure)")
+            #expect(items.map(\.isDelivered) == [false], "\(failure)")
+        }
+    }
+
     @Test func waitAfterAFailureDoubles() async {
         let source = InMemoryPersonalDataSource(holder: first)
         let store = store(source)

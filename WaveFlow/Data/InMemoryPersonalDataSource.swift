@@ -66,8 +66,9 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     /// Le temps que met le client réel à obtenir la session d'une écriture —
     /// un renouvellement, par exemple —, avant la marque et l'envoi : la
     /// fenêtre où une nouvelle écriture peut remplacer celle qui va partir
-    /// (D17). `nil` l'obtient aussitôt.
-    var obtainingSession: (() async -> Void)?
+    /// (D17). `nil` l'obtient aussitôt. Ce qu'elle lève remonte tel quel,
+    /// sans marque ni envoi, comme un renouvellement en échec.
+    var obtainingSession: (() async throws -> Void)?
 
     /// Les sortes d'appels, pour [fail(_:with:)].
     enum CallKind: Hashable, Sendable {
@@ -142,7 +143,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         // l'envoi. Sans session du compte, rien n'est noté ni marqué.
         try ensureHeld(by: account)
         if let obtainingSession {
-            await obtainingSession()
+            try await obtainingSession()
             try ensureHeld(by: account)
         }
         guard beforeSending() else { return .withdrawn }

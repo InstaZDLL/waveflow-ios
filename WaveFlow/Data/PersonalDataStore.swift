@@ -498,6 +498,10 @@ final class PersonalDataStore {
         // en `redirected` ; un autre client pourrait rendre le 3xx tel quel.
         // Dans les deux cas l'écriture attend que le chemin se rouvre.
         case ServerError.redirected: .stays
+        // La session n'a pas pu être obtenue sans être refusée : l'écriture
+        // n'est pas partie, et le 404 ou le 500 du renouvellement n'est pas
+        // une réponse de sa route (D17, D20).
+        case is SessionUnavailable: .stays
         case ServerError.unexpected(let status, _) where (300..<400).contains(status): .stays
         case is URLError: .stays
         default: .counted

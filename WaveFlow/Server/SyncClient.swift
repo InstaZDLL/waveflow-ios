@@ -69,6 +69,7 @@ extension CatalogClient: PersonalDataSource {
                         body: request.body.map { Data($0.utf8) },
                         headers: ["X-WaveFlow-Operation-Id": operationID.uuidString.lowercased()],
                         beforeSending: beforeSending,
+                        separatesSessionFailures: true,
                     ),
                 )
                 return .delivered
@@ -100,10 +101,23 @@ nonisolated struct OutgoingRequest {
     /// en levant [Withdrawn].
     var beforeSending: () -> Bool
 
-    init(body: Data? = nil, headers: [String: String] = [:], beforeSending: @escaping () -> Bool = { true }) {
+    /// Vrai : un renouvellement de session qui échoue sans refus lève
+    /// [SessionUnavailable] plutôt que son erreur brute. Pour une écriture,
+    /// dont la file doit savoir qu'elle n'est pas partie ; les lectures du
+    /// catalogue, elles, rendent l'échec tel quel, comme le dit
+    /// `CatalogSource`.
+    var separatesSessionFailures: Bool
+
+    init(
+        body: Data? = nil,
+        headers: [String: String] = [:],
+        beforeSending: @escaping () -> Bool = { true },
+        separatesSessionFailures: Bool = false,
+    ) {
         self.body = body
         self.headers = headers
         self.beforeSending = beforeSending
+        self.separatesSessionFailures = separatesSessionFailures
     }
 
     /// L'appelant a retiré la requête avant son envoi.

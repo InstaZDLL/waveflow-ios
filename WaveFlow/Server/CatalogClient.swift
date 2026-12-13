@@ -154,7 +154,7 @@ final class CatalogClient: CatalogSource {
         heldBy account: CatalogAccount?,
         request: OutgoingRequest,
     ) async throws -> (payload: Payload, address: ServerAddress) {
-        let first = try await connection.validConnection()
+        let first = try await obtainConnection(for: request)
         // `validConnection()` a pu attendre un rafraîchissement : la session
         // qu'il rend est relue ici, juste avant l'envoi. Garde défensive,
         // qu'aucun test ne peut atteindre : la génération de
@@ -208,7 +208,7 @@ final class CatalogClient: CatalogSource {
             connection.expireAccessToken(first.session.accessToken)
             let renewed: StoredConnection
             do {
-                renewed = try await connection.validConnection()
+                renewed = try await obtainConnection(for: request)
             } catch ServerError.unauthorized {
                 // Après la garde ci-dessus, ce refus ne peut porter que sur la
                 // session de `first` : celui d'un rafraîchissement lancé pour
@@ -223,6 +223,23 @@ final class CatalogClient: CatalogSource {
             // défensive, qu'aucun test ne peut atteindre.
             guard Self.sameHolder(renewed, first) else { throw CancellationError() }
             return try await send(method, path, query: query, request: request, with: renewed)
+        }
+    }
+
+    /// La connexion valide, le jeton renouvelé s'il le faut.
+    ///
+    /// Pour une requête qui le demande (`separatesSessionFailures`, une
+    /// écriture), un échec du renouvellement autre qu'un refus
+    /// (`unauthorized`) ou qu'une connexion qui a changé (`CancellationError`)
+    /// devient [SessionUnavailable] : la requête n'est pas partie, et le 404
+    /// ou le 500 de `auth/refresh` n'est pas une réponse de la route visée.
+    /// Les autres reçoivent l'échec tel quel.
+    private func obtainConnection(for request: OutgoingRequest) async throws -> StoredConnection {
+        do {
+            return try await connection.validConnection()
+        } catch let error where request.separatesSessionFailures
+            && !(error is CancellationError) && error as? ServerError != .unauthorized {
+            throw SessionUnavailable(underlying: error)
         }
     }
 

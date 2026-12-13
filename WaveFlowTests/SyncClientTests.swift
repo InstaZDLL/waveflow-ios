@@ -207,6 +207,49 @@ struct SyncClientTests {
         #expect(stub.served.isEmpty)
     }
 
+    /// D17, D20 : un renouvellement qui échoue sans être refusé — absent,
+    /// en panne, ou une page qui n'est pas du JSON — ne laisse partir aucune
+    /// écriture, et son échec n'est pas lu comme une réponse de la route :
+    /// le 404 de `auth/refresh` ferait sinon abandonner l'écriture.
+    @Test func writeWhoseSessionCannotBeObtainedIsNotSent() async throws {
+        let answers: [(Int, Data)] = [
+            (404, Data()),
+            (500, Data()),
+            (200, Data("<html>Connexion</html>".utf8)),
+        ]
+        for (status, body) in answers {
+            let stub = StubServer()
+            stub.respond(status: status, body: body)
+            let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+            let asked = Counter()
+
+            await #expect(throws: SessionUnavailable.self, "\(status)") {
+                try await make(stub, expiresAt: .distantPast).deliver(write, operationID: operationID, for: account) {
+                    asked.value += 1
+                    return true
+                }
+            }
+            #expect(asked.value == 0, "\(status)")
+            #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"], "\(status)")
+        }
+    }
+
+    /// Le même renouvellement, après un 401 : l'écriture est partie une fois,
+    /// mais le rejeu n'a pas eu lieu, et le 404 de `auth/refresh` n'est pas
+    /// celui de la route.
+    @Test func writeWhoseRenewalFailsAfterARefusalIsNotAbsent() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/auth/refresh" ? (404, Data()) : (401, Data())
+        }
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+
+        await #expect(throws: SessionUnavailable.self) {
+            try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+        }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/favorites/track/\(trackID)", "/api/v2/auth/refresh"])
+    }
+
     // MARK: - Outils
 
     /// Compté depuis la fermeture de `beforeSending`, appelée sur le main
@@ -230,7 +273,7 @@ struct SyncClientTests {
         }
         """.utf8)
 
-    private func make(_ stub: StubServer) -> CatalogClient {
+    private func make(_ stub: StubServer, expiresAt: Date = Date(timeIntervalSince1970: 10_000)) -> CatalogClient {
         let session = stub.session
         let now = Date(timeIntervalSince1970: 0)
         let stored = StoredConnection(
@@ -238,7 +281,7 @@ struct SyncClientTests {
             session: ServerSession(
                 accessToken: "wfa_stocke",
                 refreshToken: "wfr_stocke",
-                expiresAt: Date(timeIntervalSince1970: 10_000),
+                expiresAt: expiresAt,
                 deviceId: UUID(uuidString: "6BA7B811-9DAD-11D1-80B4-00C04FD430C8")!,
                 userId: UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8")!,
                 username: "listener",
