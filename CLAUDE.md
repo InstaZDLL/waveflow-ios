@@ -360,7 +360,8 @@ dans la vue du compte ouvert ; s'il est à 30 s au moins du début et à plus de
 piste y reprend **par `seek(to:)`** — juste après le chargement, le ticket est en route, et le
 saut devient l'endroit où elle part. Le signet s'écrit à la pause — celles qu'impose le système
 compris (interruption audio, sortie perdue), où `AVPlayer` s'arrête sans passer par le lecteur —,
-quand on quitte la piste (`loadCurrent`), quand la file se vide et à `willTerminate`, à 30 s au moins du début ; à 60 s de
+quand on quitte la piste (`loadCurrent`), quand la file se vide et à `willTerminate`, à 30 s au moins du début
+(la cible d'un saut encore en vol plutôt que la position d'avant, garde non éprouvée) ; à 60 s de
 la fin ou moins, ou au terme de la piste, il s'efface — et la piste finie ne le réécrit pas avant
 d'être relancée. Une file orpheline écrit encore, sous son compte et son époque : D18 la fait
 attendre le retour de ce compte, D8 bis la refuse après un effacement. La reprise s'annonce
