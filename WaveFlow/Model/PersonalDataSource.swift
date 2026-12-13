@@ -51,7 +51,8 @@ protocol PersonalDataSource: AnyObject {
 /// Ce qu'est devenue une écriture envoyée.
 nonisolated enum WriteDelivery: Equatable, Sendable {
 
-    /// Le serveur l'a prise (2xx).
+    /// Le serveur en a confirmé la remise : `204`, la seule réponse de ses
+    /// routes d'écriture. Tout autre `2xx` lève `ServerError.unexpected`.
     case delivered
 
     /// Retirée de la file avant de partir : rien n'a été envoyé.

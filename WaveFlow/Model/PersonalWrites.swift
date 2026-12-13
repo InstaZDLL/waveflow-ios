@@ -143,7 +143,7 @@ nonisolated struct PendingWrite: Codable, Hashable, Sendable, Identifiable {
 nonisolated struct WriteQueue: Codable, Equatable, Sendable {
 
     /// D21 : au-delà, la plus ancienne sort — sauf la tête essayée et pas
-    /// encore remise, qui ne compte pas dans le plafond.
+    /// encore remise, qui reste même hors des 1 000 plus récentes.
     static let capacity = 1000
 
     /// D21 : dix essais comptés, puis l'écriture est abandonnée.
@@ -169,9 +169,11 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     /// essayée et pas encore remise (D21, comme `retirerAuDelaDe`
     /// d'Android) : le serveur a pu l'appliquer, et elle est peut-être en
     /// cours d'envoi. Elle ne sort que par sa réponse, ses dix essais ou
-    /// l'effacement du compte. La tournée s'arrête à la tête sur tout échec
-    /// qui la garde : il n'y en a qu'une, et la file ne dépasse le plafond
-    /// que d'elle.
+    /// l'effacement du compte. Comme la requête d'Android, les 1 000 plus
+    /// récentes restent, la tête comprise si elle en est ; plus ancienne,
+    /// elle reste en plus. La tournée s'arrête à la tête sur tout échec qui
+    /// la garde : il n'y en a qu'une, et la file ne dépasse le plafond que
+    /// d'elle.
     @discardableResult
     mutating func enqueue(_ write: PersonalWrite, operationID: UUID = UUID()) -> PendingWrite {
         items.removeAll { $0.write.target == write.target && !$0.wasTried && !$0.isDelivered }

@@ -79,8 +79,9 @@ struct WriteQueueTests {
     }
 
     /// D21 : la tête essayée et pas encore remise ne sort pas par le
-    /// plafond — le serveur a pu l'appliquer — et n'y compte pas : la
-    /// suivante sort à sa place. Remise, elle sort comme les autres.
+    /// plafond — le serveur a pu l'appliquer. Plus ancienne que les 1 000
+    /// dernières, elle reste en plus, et la suivante sort à sa place.
+    /// Remise, elle sort comme les autres.
     @Test func capacitySparesTheTriedHead() {
         func favorite(_ index: Int) -> PersonalWrite {
             .setFavorite(ServerEntity(.track, id: String(format: "00000000-0000-4000-8000-%012d", index)), isFavorite: true)
