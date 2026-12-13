@@ -335,4 +335,44 @@ struct InMemoryCatalogSourceTests {
 
         await #expect(throws: CancellationError.self) { try await ticket.value }
     }
+
+    // MARK: - Fiches
+
+    /// La fiche d'une piste, d'un album ou d'un artiste, seule (D27).
+    @Test func readsTheCardOfEachKind() async throws {
+        let album = Fixture.album("a", title: "Marée")
+        let artist = Fixture.artist("r", name: "Zéphyr", albumCount: 1)
+        let detail = Fixture.detail(album, songs: 2)
+        let source = InMemoryCatalogSource(albums: [detail], artists: [Fixture.detail(artist)], holder: Self.account)
+
+        #expect(try await source.card(of: ServerEntity(.track, id: "a-2"), for: Self.account) == .track(detail.songs[1]))
+        #expect(try await source.card(of: ServerEntity(.album, id: "a"), for: Self.account) == .album(album))
+        #expect(try await source.card(of: ServerEntity(.artist, id: "r"), for: Self.account) == .artist(artist))
+        await #expect(throws: ServerError.notFound) {
+            try await source.card(of: ServerEntity(.album, id: "inconnu"), for: Self.account)
+        }
+        #expect(source.calls.count == 4)
+    }
+
+    /// Sous un autre compte, rien ne part — comme le ticket de flux.
+    @Test func sendsNoCardRequestForAnAccountThatIsNotConnected() async {
+        let source = ticketSource()
+
+        await #expect(throws: CancellationError.self) {
+            try await source.card(of: ServerEntity(.track, id: "a-1"), for: Self.other)
+        }
+        #expect(source.calls.isEmpty)
+    }
+
+    @Test func cancelsACardWhoseAccountChangesDuringTheCall() async {
+        let source = ticketSource()
+        source.hold()
+
+        let card = Task { try await source.card(of: ServerEntity(.track, id: "a-1"), for: Self.account) }
+        await source.callReceived()
+        source.holder = Self.other
+        source.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await card.value }
+    }
 }

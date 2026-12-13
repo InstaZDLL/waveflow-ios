@@ -30,11 +30,14 @@ import SwiftUI
 /// lecteur montre le morceau, puis l'arrêt d'un morceau illisible.
 ///
 /// D'autres mots ouvrent un état sans toucher l'écran : `artists` (la
-/// pastille Artistes), `search:<requête>`, `album:<id>` et `artist:<id>` (les
+/// pastille Artistes), `favorites` (la pastille Favoris, voir
+/// `GalleryPersonalData` pour ses mots), `search:<requête>`, `album:<id>` et `artist:<id>` (les
 /// identifiants du catalogue d'essai : `album-0`…`album-129`,
 /// `artist-0`…`artist-69`, `guest-Zéphyr`), `account` (la page du compte), `end` (la grille suivie jusqu'à sa fin),
 /// `remote:<id>` (l'album lancé comme par son bouton « Lire » : une file du
-/// serveur, son ticket demandé au chargement).
+/// serveur, son ticket demandé au chargement), `nowplaying` (le lecteur plein
+/// écran ouvert sur cette file), `rate` (« Noter… » sur `album-4`),
+/// `erasefail` (le vrai `ServerScreen`, voir `GalleryErasure`).
 ///
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server album:album-4 playing
 struct ServerGalleryPage: View {
@@ -47,6 +50,7 @@ struct ServerGalleryPage: View {
 
     @Environment(PlaybackController.self) private var player
     @State private var catalog: CatalogStore
+    @State private var personalData = GalleryPersonalData.store()
     @State private var path: [RemoteRoute] = []
     @State private var view = CatalogView.albums
     @State private var showsPlayer = false
@@ -57,27 +61,54 @@ struct ServerGalleryPage: View {
     }
 
     var body: some View {
-        ServerCatalogScreen(
-            path: $path,
-            view: $view,
-            account: ServerAccount(server: GalleryCatalog.account.server.host() ?? "", username: "nayeon") {},
-        )
+        screen
         .floatingMiniPlayer(isEnabled: player.currentTrack != nil) { showsPlayer = true }
         .fullScreenCover(isPresented: $showsPlayer) { NowPlayingScreen() }
         .environment(catalog)
+        .environment(personalData)
         .environment(\.serverArtwork, GalleryArtwork.shared)
         .environment(\.catalogAccount, GalleryCatalog.account)
         .task {
             catalog.update(account: GalleryCatalog.account)
             player.serverAccountChanged(to: GalleryCatalog.account)
+            // `personalloading` : la vue ne s'ouvre jamais — « Lecture des
+            // favoris… », et ni cœur ni « Noter… ».
+            if !ProcessInfo.processInfo.arguments.contains("personalloading") {
+                personalData.update(account: GalleryCatalog.account)
+            }
             if playing { player.play(GallerySamples.songs(), startIndex: 0) }
             openRequested()
             await playRequestedAlbum()
+            // `nowplaying` : le lecteur plein écran ouvert sur la file lancée
+            // (`remote:<id>` ou `playing`), comme le toucher du mini-lecteur.
+            if ProcessInfo.processInfo.arguments.contains("nowplaying"), player.currentTrack != nil {
+                showsPlayer = true
+            }
         }
     }
 }
 
 extension ServerGalleryPage {
+
+    /// Le catalogue seul, sa déconnexion sans effet ; ou, avec `erasefail`,
+    /// le vrai `ServerScreen` : c'est lui qui dit l'échec d'un effacement.
+    @ViewBuilder private var screen: some View {
+        if GalleryErasure.isRequested {
+            ServerScreen(path: $path, catalogView: $view)
+                .environment(GalleryErasure.connection)
+        } else {
+            ServerCatalogScreen(
+                path: $path,
+                view: $view,
+                account: ServerAccount(
+                    server: GalleryCatalog.account.server.host() ?? "",
+                    username: "nayeon",
+                    signOut: {},
+                    signOutErasingData: {},
+                ),
+            )
+        }
+    }
 
     /// Les tickets de flux du lecteur de l'app quand la galerie est ouverte :
     /// le catalogue d'essai, servi au compte de la galerie.
@@ -94,6 +125,17 @@ extension ServerGalleryPage {
         SonicGallery.isRequested && ProcessInfo.processInfo.arguments.contains("end")
     }
 
+    /// `rate` : « Noter… » ouvert sur `album-4`, comme par l'étoile de sa
+    /// page — cachée tant que la vue des favoris se lit, puis montrée.
+    static var requestedRating: RatingTarget? {
+        guard SonicGallery.isRequested, ProcessInfo.processInfo.arguments.contains("rate") else { return nil }
+        return RatingTarget(
+            entity: ServerEntity(.album, id: GalleryID.album(4)),
+            title: "Feu profond",
+            account: GalleryCatalog.account,
+        )
+    }
+
     /// Ouvre ce que demandent les mots qui suivent la page.
     private func openRequested() {
         let server = GalleryCatalog.account.server
@@ -101,9 +143,10 @@ extension ServerGalleryPage {
             let (kind, value) = Self.split(word)
             switch kind {
             case "artists": view = .artists
+            case "favorites": view = .favorites
             case "search": catalog.setSearchQuery(value)
-            case "album": path.append(.album(value, from: server))
-            case "artist": path.append(.artist(value, from: server))
+            case "album": path.append(.album(GalleryID.resolve(value), from: server))
+            case "artist": path.append(.artist(GalleryID.resolve(value), from: server))
             case "account": path.append(.account)
             default: break
             }
@@ -114,13 +157,131 @@ extension ServerGalleryPage {
     /// de la galerie.
     private func playRequestedAlbum() async {
         guard let id = ProcessInfo.processInfo.arguments.lazy.map(Self.split).first(where: { $0.0 == "remote" })?.1,
-              let detail = try? await GalleryCatalog.source(.full).album(id: id) else { return }
+              let detail = try? await GalleryCatalog.source(.full).album(id: GalleryID.resolve(id)) else { return }
         player.play(detail.songs, startIndex: 0, account: GalleryCatalog.account)
     }
 
     private static func split(_ word: String) -> (String, String) {
         guard let colon = word.firstIndex(of: ":") else { return (word, "") }
         return (String(word[..<colon]), String(word[word.index(after: colon)...]))
+    }
+}
+
+/// Les identifiants du catalogue d'essai : des UUID, comme ceux du serveur —
+/// les données personnelles n'en prennent pas d'autres (un favori sur
+/// `album-4` serait refusé comme le 404 du serveur). Chacun est tiré de son
+/// numéro, pour que deux lancements se comparent, et les mots de lancement
+/// gardent leurs noms courts (`album-4`, `artist-2`, `album-4-1`,
+/// `guest-Zéphyr`) : [resolve(_:)] les traduit.
+private enum GalleryID {
+
+    /// Les artistes crédités seulement en invités.
+    static let guests = ["Quelqu'un d'autre", "Zéphyr"]
+
+    static func album(_ index: Int) -> String { uuid(1, index) }
+    static func artist(_ index: Int) -> String { uuid(3, index) }
+    static func guest(_ index: Int) -> String { uuid(4, index) }
+
+    /// La piste `track` (à partir de 1) de l'album `album`.
+    static func song(_ album: Int, _ track: Int) -> String { uuid(2, album * 1000 + track) }
+
+    /// L'UUID d'un nom court, ou le mot tel quel.
+    static func resolve(_ word: String) -> String {
+        let parts = word.split(separator: "-").map(String.init)
+        switch (parts.first, parts.count) {
+        case ("album", 2): if let index = Int(parts[1]) { return album(index) }
+        case ("album", 3): if let index = Int(parts[1]), let track = Int(parts[2]) { return song(index, track) }
+        case ("artist", 2): if let index = Int(parts[1]) { return artist(index) }
+        case ("guest", 2): if let index = guests.firstIndex(of: parts[1]) { return guest(index) }
+        default: break
+        }
+        return word
+    }
+
+    private static func uuid(_ kind: Int, _ number: Int) -> String {
+        String(format: "00000000-0000-4000-8000-%d%011d", kind, number)
+    }
+}
+
+/// Les données personnelles du compte de la galerie, sur le faux serveur et un
+/// dépôt en mémoire : huit favoris posés « par un autre appareil » — trois
+/// titres, deux albums, deux artistes et une piste que le catalogue ne
+/// connaît pas, qui ne s'affiche pas — et quatre étoiles sur `album-4`.
+///
+/// Des mots changent ce qu'on voit : `nofavorites` (aucun favori),
+/// `unreadable` (la base refuse la lecture : « Réessayer »), `cardsfail`
+/// (toute fiche échoue), `personalloading` (la vue ne s'ouvre jamais),
+/// `writefail` (la file ne prend rien, comme sur la base de repli : le cœur et
+/// la note refusés se disent).
+private enum GalleryPersonalData {
+
+    static func store() -> PersonalDataStore {
+        let account = GalleryCatalog.account
+        let arguments = ProcessInfo.processInfo.arguments
+        let source = InMemoryPersonalDataSource(holder: account)
+        if !arguments.contains("nofavorites") {
+            // Le plus ancien d'abord : la page montre le plus récent en tête.
+            let favorites = [
+                ServerEntity(.artist, id: GalleryID.guest(1)),
+                ServerEntity(.artist, id: GalleryID.artist(1)),
+                ServerEntity(.album, id: GalleryID.album(2)),
+                ServerEntity(.track, id: "00000000-0000-4000-8000-999999999999"),
+                ServerEntity(.track, id: GalleryID.song(3, 1)),
+                ServerEntity(.album, id: GalleryID.album(4)),
+                ServerEntity(.track, id: GalleryID.song(9, 4)),
+                ServerEntity(.track, id: GalleryID.song(1, 2)),
+            ]
+            for favorite in favorites { source.setFavorite(favorite, true, by: account) }
+            source.setRating(ServerEntity(.album, id: GalleryID.album(4)), stars: 4, by: account)
+        }
+        let repository = InMemoryPersonalDataRepository()
+        if arguments.contains("unreadable") { repository.readFailure = CocoaError(.fileReadCorruptFile) }
+        if GalleryErasure.isRequested { repository.eraseFailure = CocoaError(.fileWriteNoPermission) }
+        if arguments.contains("writefail") { repository.keepsWrites = false }
+        return PersonalDataStore(source: source, repository: repository)
+    }
+}
+
+/// `erasefail` : « Se déconnecter et effacer ses données » sur le vrai
+/// `ServerScreen`, dont la base refuse chaque effacement — l'alerte, puis
+/// « Réessayer » qui échoue encore et la rouvre. La session est celle du
+/// compte de la galerie, tenue en mémoire, jamais dans le trousseau ; la
+/// révocation qui part après l'effacement échoue sur place, sans réseau.
+///
+///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server account erasefail
+@MainActor
+private enum GalleryErasure {
+
+    static var isRequested: Bool {
+        SonicGallery.isRequested && ProcessInfo.processInfo.arguments.contains("erasefail")
+    }
+
+    static let connection: ServerConnection = {
+        let session = ServerSession(
+            accessToken: "galerie",
+            refreshToken: "galerie",
+            expiresAt: .distantFuture,
+            deviceId: UUID(),
+            userId: UUID(),
+            username: GalleryCatalog.account.username,
+        )
+        let stored = StoredConnection(address: ServerAddress(GalleryCatalog.account.server.absoluteString)!, session: session)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let offline = URLSession(configuration: configuration)
+        return ServerConnection(
+            storage: InMemorySessionStorage(stored),
+            signOutMarker: InMemorySignOutMarker(),
+            makeClient: { AuthClient(server: $0, session: offline) },
+        )
+    }()
+
+    /// Toute requête échoue aussitôt, hors ligne : rien ne quitte l'appareil.
+    private nonisolated final class OfflineProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+        override func stopLoading() {}
     }
 }
 
@@ -160,12 +321,12 @@ private enum GalleryCatalog {
         let artistCount = 70
         let albums = (0..<130).map { index in album(index, artistIndex: index % artistCount) }
         var artists = (0..<artistCount).map { index in
-            let own = albums.map(\.album).filter { $0.artistId == "artist-\(index)" }
+            let own = albums.map(\.album).filter { $0.artistId == GalleryID.artist(index) }
             return RemoteArtistDetail(
                 // Le portrait d'un artiste est la pochette d'un de ses albums,
                 // comme le serveur le choisit.
                 artist: RemoteArtist(
-                    id: "artist-\(index)",
+                    id: GalleryID.artist(index),
                     name: artistName(index),
                     albumCount: own.count,
                     artworkHash: own.lazy.compactMap(\.artworkHash).first,
@@ -176,9 +337,9 @@ private enum GalleryCatalog {
         }
         // Deux artistes crédités seulement en invités : leur page n'a aucun
         // album à montrer.
-        for name in ["Quelqu'un d'autre", "Zéphyr"] {
+        for (index, name) in GalleryID.guests.enumerated() {
             artists.append(RemoteArtistDetail(
-                artist: RemoteArtist(id: "guest-\(name)", name: name, albumCount: 0, artworkHash: nil),
+                artist: RemoteArtist(id: GalleryID.guest(index), name: name, albumCount: 0, artworkHash: nil),
                 albums: [],
                 appearsOn: [],
             ))
@@ -193,15 +354,15 @@ private enum GalleryCatalog {
         // Un album sans crédit : « Artiste inconnu ».
         let anonymous = index == 7
         let artist = anonymous ? nil : artistName(artistIndex)
-        let id = "album-\(index)"
+        let id = GalleryID.album(index)
         let artworkHash = GalleryArtwork.hash(forAlbum: index)
         let songs = (0..<(3 + index % 10)).map { track in
             RemoteSong(
-                id: "\(id)-\(track + 1)",
+                id: GalleryID.song(index, track + 1),
                 title: songTitles[(index + track) % songTitles.count],
                 // Un invité sur la deuxième piste d'un album sur quatre.
                 artist: track == 1 && index % 4 == 0 ? "\(artist ?? "Inconnu") feat. Zéphyr" : artist,
-                artistId: anonymous ? nil : "artist-\(artistIndex)",
+                artistId: anonymous ? nil : GalleryID.artist(artistIndex),
                 album: title,
                 albumId: id,
                 year: nil,
@@ -215,7 +376,7 @@ private enum GalleryCatalog {
             id: id,
             title: title,
             artist: artist,
-            artistId: anonymous ? nil : "artist-\(artistIndex)",
+            artistId: anonymous ? nil : GalleryID.artist(artistIndex),
             year: index % 6 == 0 ? nil : 1995 + index % 30,
             songCount: songs.count,
             durationMs: songs.reduce(0) { $0 + $1.durationMs },
@@ -362,6 +523,13 @@ private final class SlowSource: CatalogSource {
     func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
         try await wait()
         return try await base.streamTicket(trackID: trackID, for: account)
+    }
+
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
+        try await wait()
+        // `cardsfail` : toute fiche échoue — « Fiche indisponible ».
+        if ProcessInfo.processInfo.arguments.contains("cardsfail") { throw ServerError.unavailable }
+        return try await base.card(of: entity, for: account)
     }
 
     private func wait() async throws {

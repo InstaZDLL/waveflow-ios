@@ -585,7 +585,7 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   l'écran du serveur, jamais les deux mêlés (RFC-003). L'écran du serveur
   est unique, sans barre d'onglets : une pile (`ServerCatalogScreen`) dont
   la racine porte le titre « Serveur », le champ de recherche et les
-  pastilles Albums · Artistes. Sa pile (`[RemoteRoute]`) et sa pastille
+  pastilles Albums · Artistes · Favoris. Sa pile (`[RemoteRoute]`) et sa pastille
   vivent dans `RootView`, comme celles des onglets ; une déconnexion la
   ramène à sa racine.
 - **Des routes à part** : `RemoteRoute` et `openRemoteRoute`, pas des cas de
@@ -609,8 +609,12 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   autre.
 - **Le compte est une page de la pile**, ouverte par le bouton de barre
   (`person.crop.circle`, l'icône de compte d'Android) : serveur,
-  utilisateur, « Se déconnecter ». La ligne « Compte » des réglages
-  l'ouvre aussi, en passant en mode serveur.
+  utilisateur, « Se déconnecter » et « Se déconnecter et effacer ses
+  données » (D8 bis), deux boutons destructifs du `Form`. Le second passe
+  par une confirmation native (`confirmationDialog`, le texte d'Android) ;
+  son échec se dit dans une alerte de l'écran serveur, avec « Réessayer »,
+  puisque la déconnexion a déjà refermé la page. La ligne « Compte » des
+  réglages l'ouvre aussi, en passant en mode serveur.
 - **La grille d'albums** est celle de la bibliothèque (`LibraryGrid`, une
   colonne aux tailles d'accessibilité), les artistes en lignes. La page
   suivante se demande quand une rangée parmi les cinq derniers éléments
@@ -638,9 +642,8 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   (décidé) — une même pochette pour un même album, de part et d'autre.
 - **Les morceaux se jouent** : la page d'un album du serveur a « Lire » et
   « Aléatoire », et une piste touchée lance l'album à partir d'elle,
-  allumée en accent comme la piste courante de l'appareil ; toujours sans
-  menu de ligne. Un titre touché dans la recherche se joue **seul**, comme
-  sur Android. La page d'un artiste montre ses albums, l'année sous chaque
+  allumée en accent comme la piste courante de l'appareil. Un titre touché
+  dans la recherche se joue **seul**, comme sur Android. La page d'un artiste montre ses albums, l'année sous chaque
   tuile, **sans** « Lire » ni « Aléatoire », comme Android (décidé) : le
   serveur rend ses albums, pas ses pistes. Les albums où il n'est
   qu'invité (`appearsOn`) ne sont pas montrés, pas plus que sur Android
@@ -675,6 +678,33 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   (`glassEffect(.regular.interactive())` en capsule) — le même que celui de
   `tabViewBottomAccessory`, pas un verre recréé. Le `TabView` local, lui, ne
   change pas d'identité (§ 10).
+- **Les favoris et les notes** (D23 à D28 d'Android) : le verre natif sert
+  leurs gestes, le contenu reste Sonic.
+  - Le **cœur** de Now Playing est à droite du titre, au trait en
+    deuxième encre, plein à l'accent en favori. « Noter… » vit dans
+    **« Plus »** (`ellipsis`), à la place restée vide à droite de la barre
+    du lecteur : c'est le menu des options de Now Playing d'Android. Sans
+    rien à offrir — un fichier de l'appareil, un morceau d'un autre compte,
+    une file orpheline —, la place reste vide.
+  - La barre d'une page d'album ou d'artiste du serveur, une fois chargée,
+    porte le cœur et l'étoile comme **boutons de barre natifs** (verre
+    d'iOS 26, teinte d'accent quand ils sont allumés), à droite du retour.
+  - Une ligne de piste du serveur a un **menu ⋮** (album, recherche,
+    Favoris) : « Ajouter aux favoris » ou « Retirer des favoris »,
+    « Noter… ». Pas de cœur sur la ligne, pas d'étoiles dans les listes.
+  - « Noter… » est une **feuille native** (détentes moyenne et grande,
+    bouton de fermeture du système) : le titre, la note dite en toutes lettres, cinq
+    étoiles d'au moins 44 pt à l'accent, et « Touche la note en cours pour
+    l'effacer. ». Le contenu défile.
+  - La pastille **Favoris** est dans l'écran serveur, à côté d'Albums et
+    Artistes — **écart** : Android la met dans la bibliothèque, après
+    Playlists, mais sur iOS le serveur est un écran à part, sans les
+    pastilles de l'appareil. Sections Titres, Albums, Artistes (titres de
+    section de Sonic, lignes de la recherche) ; « Chargement… » ou « Fiche
+    indisponible / Touche pour réessayer » tant que la fiche manque. Les
+    fiches ne sont gardées qu'en mémoire, le temps de la session
+    (**écart** : Android les range sur disque, par compte) : hors réseau,
+    les lignes disent « Fiche indisponible ».
 - **Un changement de compte repart de zéro** : `CatalogStore` suit le
   compte de la session (serveur et utilisateur, pas le jeton), vide listes,
   recherche et pages, puis relit la première page. Une réponse arrivée pour
@@ -698,3 +728,12 @@ serveur arrêté faute de vrai flux, la page d'artiste sans boutons ; en
 clair et en sombre. **Non vu** : le lecteur plein écran et sa file, le
 titre de la recherche joué seul (ils demandent un appui), l'écran
 verrouillé, et un vrai flux du serveur.
+
+Vu au simulateur le 13 décembre 2026, sur la galerie (`favorites`,
+`nofavorites`, `personalloading`, `unreadable`, `cardsfail`, `rate`,
+`nowplaying`), en clair et en sombre : la pastille Favoris prête, vide, en
+lecture, illisible avec « Réessayer », et ses lignes sans fiche ; le cœur et
+l'étoile allumés dans la barre d'une page d'album ; la feuille « Noter… » ;
+le cœur et « Plus » du lecteur plein écran ; les deux boutons de la page
+Compte. **Non vu** : le menu ⋮ d'une ligne de piste, la confirmation et
+l'alerte de l'effacement (ils demandent un appui).

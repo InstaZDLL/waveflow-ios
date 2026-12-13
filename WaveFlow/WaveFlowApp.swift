@@ -74,6 +74,9 @@ struct WaveFlowApp: App {
             if SonicGallery.isRequested {
                 SonicGallery(pages: SonicGallery.requestedPages)
                     .environment(player)
+                    // Le lecteur lit les favoris : sans compte ouvert, il
+                    // n'en montre aucun. L'écran serveur pose les siens.
+                    .environment(personalData)
             } else {
                 root
             }

@@ -24,7 +24,10 @@ import Foundation
 ///   valable [ticketLifetime] selon son horloge, `.notFound` pour un morceau
 ///   inconnu, et `CancellationError` pour un compte qui n'est pas son
 ///   [holder] — sans noter d'appel, puisque le client réel n'envoie rien —,
-///   ou qui cesse de l'être pendant que l'appel attend.
+///   ou qui cesse de l'être pendant que l'appel attend ;
+/// - la fiche d'une entité (D27) : la piste, l'album ou l'artiste seuls,
+///   `.notFound` pour un inconnu, et le même refus que le ticket sous un
+///   autre compte que [holder].
 ///
 /// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
 /// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
@@ -40,6 +43,7 @@ final class InMemoryCatalogSource: CatalogSource {
         case artist(id: String)
         case search(query: String, offset: Int, limit: Int)
         case streamTicket(trackID: String)
+        case card(ServerEntity)
     }
 
     /// Les appels reçus, dans l'ordre, refusés compris.
@@ -55,6 +59,11 @@ final class InMemoryCatalogSource: CatalogSource {
     /// attend, c'est changer de compte pendant la requête.
     var holder: CatalogAccount?
 
+    /// La fiche d'une autre entité, rendue à la place de celle demandée : un
+    /// serveur qui se trompe, ce que `FavoriteCards` ne doit pas poser sur la
+    /// ligne demandée.
+    var cardSubstitutes: [ServerEntity: ServerEntity] = [:]
+
     /// La durée de vie d'un ticket, celle du serveur par défaut.
     var ticketLifetime: TimeInterval = 3600
 
@@ -66,7 +75,7 @@ final class InMemoryCatalogSource: CatalogSource {
     private let songsByTitle: [RemoteSong]
     private let albumDetails: [String: RemoteAlbumDetail]
     private let artistDetails: [String: RemoteArtistDetail]
-    private let songIDs: Set<String>
+    private let songsByID: [String: RemoteSong]
 
     private var isHolding = false
     private var held: [(id: Int, continuation: CheckedContinuation<Void, Never>)] = []
@@ -87,7 +96,7 @@ final class InMemoryCatalogSource: CatalogSource {
     ) {
         self.holder = holder
         self.now = now
-        songIDs = Set(albums.flatMap(\.songs).map(\.id))
+        songsByID = Dictionary(albums.flatMap(\.songs).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         albumsByTitle = albums.map(\.album).sorted(by: Self.byNoCase(\.title))
         artistsByName = artists.map(\.artist).sorted(by: Self.byNoCase(\.name))
         songsByTitle = albums.flatMap(\.songs).sorted(by: Self.byNoCase(\.title))
@@ -156,7 +165,7 @@ final class InMemoryCatalogSource: CatalogSource {
             throw error
         }
         guard holder == account else { throw CancellationError() }
-        guard songIDs.contains(trackID) else { throw ServerError.notFound }
+        guard songsByID[trackID] != nil else { throw ServerError.notFound }
 
         ticketsIssued += 1
         let expiresAt = now().addingTimeInterval(ticketLifetime)
@@ -165,6 +174,30 @@ final class InMemoryCatalogSource: CatalogSource {
             url: "/api/v2/stream/ticket-\(ticketsIssued)",
             expiresAt: Int64((expiresAt.timeIntervalSince1970 * 1000).rounded()),
         ).ticket(origin: account.server)
+    }
+
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
+        try Task.checkCancellation()
+        // Les gardes du ticket de flux, pour les mêmes raisons : le client
+        // réel n'envoie rien sous un autre compte, et rien de ce qui revient
+        // après un changement de titulaire n'est à personne.
+        guard holder == account else { throw CancellationError() }
+        do {
+            try await answer(.card(entity))
+        } catch {
+            guard holder == account else { throw CancellationError() }
+            throw error
+        }
+        guard holder == account else { throw CancellationError() }
+
+        let served = cardSubstitutes[entity] ?? entity
+        let card: RemoteCard? = switch served.kind {
+        case .track: songsByID[served.id].map(RemoteCard.track)
+        case .album: albumDetails[served.id].map { .album($0.album) }
+        case .artist: artistDetails[served.id].map { .artist($0.artist) }
+        }
+        guard let card else { throw ServerError.notFound }
+        return card
     }
 
     // MARK: - Retenue
@@ -192,6 +225,14 @@ final class InMemoryCatalogSource: CatalogSource {
     func callReceived() async {
         guard calls.isEmpty else { return }
         await withCheckedContinuation { callWaiters.append($0) }
+    }
+
+    /// Attend que `count` appels soient arrivés en tout. Rend la main tout de
+    /// suite s'ils y sont déjà.
+    func callsReceived(_ count: Int) async {
+        while calls.count < count {
+            await withCheckedContinuation { callWaiters.append($0) }
+        }
     }
 
     // MARK: - Interne

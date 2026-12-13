@@ -43,6 +43,11 @@ final class CatalogStore {
     /// Le compte dont tout ce qui est tenu ici est tiré, `nil` sans session.
     private(set) var account: CatalogAccount?
 
+    /// Les fiches des favoris de ce compte, que la pastille Favoris pose sur
+    /// ses lignes (D27). Elles suivent le compte du catalogue, et prennent ce
+    /// qu'il rend : un détail ouvert, une recherche.
+    let cards = FavoriteCards()
+
     @ObservationIgnored private let makeSource: (CatalogAccount) -> any CatalogSource
     @ObservationIgnored private let typingPause: () async throws -> Void
     @ObservationIgnored private var source: (any CatalogSource)?
@@ -92,6 +97,7 @@ final class CatalogStore {
         account = next
         dropEverything(forgettingQuery: leavesServer)
         source = next.map(makeSource)
+        cards.update(account: next, source: source)
         // Sur le même serveur, la requête reste dans le champ — c'est ce que
         // l'utilisateur a tapé pour lui —, mais ses résultats venaient de
         // l'autre compte : elle repart, sous celui-ci.
@@ -138,6 +144,7 @@ final class CatalogStore {
             \.albums,
             afterPagesWithoutNews: count,
             fetch: { try await $0.albums(offset: $1.offset, limit: $1.limit) },
+            cards: { $0.map(RemoteCard.album) },
             next: { $0.loadAlbums(afterPagesWithoutNews: $1) },
         )
         if let task { albumsTask = task }
@@ -148,6 +155,7 @@ final class CatalogStore {
             \.artists,
             afterPagesWithoutNews: count,
             fetch: { try await $0.artists(offset: $1.offset, limit: $1.limit) },
+            cards: { $0.map(RemoteCard.artist) },
             next: { $0.loadArtists(afterPagesWithoutNews: $1) },
         )
         if let task { artistsTask = task }
@@ -174,10 +182,16 @@ final class CatalogStore {
     /// abandonne d'elle-même — devient un échec : `CatalogPaging` la tairait,
     /// et une première page vide resterait « en chargement », sans rien pour
     /// réessayer.
+    ///
+    /// Les éléments d'une page acceptée deviennent des fiches ([cards]) : un
+    /// album ou un artiste déjà vu dans sa liste ne se redemande pas à
+    /// l'ouverture des favoris (D27). Les artistes d'une liste portent leur
+    /// nombre d'albums, comme la fiche ; ceux de la recherche, non.
     private func loadNextPage<Item>(
         _ list: ReferenceWritableKeyPath<CatalogStore, CatalogPaging<Item>>,
         afterPagesWithoutNews count: Int,
         fetch: @escaping (any CatalogSource, CatalogPageRequest) async throws -> [Item],
+        cards: @escaping ([Item]) -> [RemoteCard],
         next: @escaping (CatalogStore, Int) -> Void,
     ) -> Task<Void, Never>? {
         guard let source, let request = self[keyPath: list].nextPage() else { return nil }
@@ -187,6 +201,7 @@ final class CatalogStore {
                 guard let self else { return }
                 let known = self[keyPath: list].items.count
                 guard self[keyPath: list].receive(page, for: request) else { return }
+                self.cards.remember(cards(page))
                 let paging = self[keyPath: list]
                 if CatalogPrefetch.shouldContinue(
                     endReached: paging.endReached,
@@ -253,6 +268,7 @@ final class CatalogStore {
             // Une réponse arrivée après une frappe suivante n'a plus de
             // requête à qui appartenir.
             guard !Task.isCancelled, let self else { return }
+            self.cards.remember(results.cards)
             self.search.results = results
             self.search.failure = failure
             self.search.isSearching = false
@@ -265,18 +281,19 @@ final class CatalogStore {
     /// revenir sur sa page ne la vide pas le temps d'un appel. Un échec, lui,
     /// se redemande — c'est « Réessayer ».
     func openAlbum(_ id: String) {
-        open(id, key: .album(id), in: \.albumDetails) { try await $0.album(id: id) }
+        open(id, key: .album(id), in: \.albumDetails, cards: \.cards) { try await $0.album(id: id) }
     }
 
     /// Comme [openAlbum(_:)], pour la page d'un artiste.
     func openArtist(_ id: String) {
-        open(id, key: .artist(id), in: \.artistDetails) { try await $0.artist(id: id) }
+        open(id, key: .artist(id), in: \.artistDetails, cards: \.cards) { try await $0.artist(id: id) }
     }
 
     private func open<Value>(
         _ id: String,
         key: DetailKey,
         in details: ReferenceWritableKeyPath<CatalogStore, [String: RemoteDetail<Value>]>,
+        cards: KeyPath<Value, [RemoteCard]>,
         fetch: @escaping (any CatalogSource) async throws -> Value,
     ) {
         let current = self[keyPath: details][id]
@@ -296,6 +313,7 @@ final class CatalogStore {
                 outcome = RemoteDetail(failure: catalogFailureMessage(error))
             }
             guard !Task.isCancelled, let self else { return }
+            if let value = outcome.value { self.cards.remember(value[keyPath: cards]) }
             self[keyPath: details][id] = outcome
             self.detailTasks[key] = nil
         }

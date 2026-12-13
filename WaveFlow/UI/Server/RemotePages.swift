@@ -8,6 +8,9 @@ import SwiftUI
 /// lu la page. Une page d'un autre serveur ne montre pas son détail : elle n'a
 /// rien à lancer.
 ///
+/// Chargée, sa barre porte le cœur de l'album et « Noter… », et chaque piste
+/// les siens dans son menu (D24, D25) ; en attente ou en échec, rien.
+///
 /// La page demande son détail à son ouverture, puis chaque fois que le compte
 /// change : un autre compte vide le store, et la page, encore dans la pile,
 /// attendrait sinon pour toujours. Elle ne le demande qu'au serveur d'où elle
@@ -69,10 +72,10 @@ struct RemoteAlbumScreen: View {
                     .sonicListBlock()
             } else {
                 ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                    TrackRow(
-                        title: song.title,
+                    RemoteTrackRow(
+                        song: song,
+                        shownAccount: account,
                         subtitle: remoteTrackSubtitle(song, on: album),
-                        duration: song.duration,
                         isCurrent: player.currentTrack?.isRemote(song.id, under: account) == true,
                         action: account.map { account in
                             { player.play(songs, startIndex: index, account: account) }
@@ -82,6 +85,7 @@ struct RemoteAlbumScreen: View {
                 }
             }
         }
+        .personalToolbar(for: ServerEntity(.album, id: album.id), title: album.title, shownAccount: account)
     }
 }
 
@@ -89,7 +93,7 @@ struct RemoteAlbumScreen: View {
 /// tuiles, comme la grille de la bibliothèque.
 ///
 /// Sans Lire ni Aléatoire, comme sur Android : le serveur rend ses albums, pas
-/// ses pistes. Ses apparitions sur les albums des autres (`appearsOn`) ne
+/// ses pistes. Chargée, sa barre porte son cœur et « Noter… » (D24). Ses apparitions sur les albums des autres (`appearsOn`) ne
 /// sont pas montrées : Android ne les montre pas, et c'est une décision à
 /// prendre avec lui.
 struct RemoteArtistScreen: View {
@@ -137,6 +141,11 @@ struct RemoteArtistScreen: View {
                 ArtistAlbumGrid(albums: detail.albums, gutter: gutter, origin: origin)
             }
         }
+        .personalToolbar(
+            for: ServerEntity(.artist, id: detail.artist.id),
+            title: detail.artist.name,
+            shownAccount: catalog.account,
+        )
     }
 }
 

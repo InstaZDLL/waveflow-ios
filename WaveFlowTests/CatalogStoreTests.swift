@@ -570,6 +570,65 @@ struct CatalogStoreTests {
         #expect(remotePage(store.albumDetails["absent"], account: store.account, origin: first.server)
             == .failed("Le serveur n'a pas pu répondre.", canRetry: true))
     }
+
+    // MARK: - Fiches des favoris
+
+    /// D27 : un détail ouvert range les fiches qu'il donne — l'album et ses
+    /// pistes —, et la pastille Favoris ne les redemande pas.
+    @Test func openedDetailGivesItsCards() async {
+        let detail = Fixture.detail(Fixture.album("a"), songs: 2)
+        let source = InMemoryCatalogSource(albums: [detail], holder: first)
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+
+        store.openAlbum("a")
+        await settle(store)
+        await store.cards.load(ServerEntity(.track, id: "a-2"))
+
+        #expect(store.cards.lookups[ServerEntity(.album, id: "a")] == .loaded(.album(detail.album)))
+        #expect(store.cards.lookups[ServerEntity(.track, id: "a-2")] == .loaded(.track(detail.songs[1])))
+        #expect(!source.calls.contains { if case .card = $0 { true } else { false } })
+    }
+
+    /// Les albums et les artistes des listes sont des fiches (D27) : un
+    /// favori déjà vu dans sa grille ne se redemande pas.
+    @Test func listedAlbumsAndArtistsGiveTheirCards() async {
+        let detail = Fixture.detail(Fixture.album("a"), songs: 1)
+        let artist = Fixture.detail(Fixture.artist("mara", albumCount: 3))
+        let source = InMemoryCatalogSource(albums: [detail], artists: [artist], holder: first)
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        await settle(store)
+
+        await store.cards.load(ServerEntity(.album, id: "a"))
+        await store.cards.load(ServerEntity(.artist, id: "mara"))
+
+        #expect(store.cards.lookups[ServerEntity(.album, id: "a")] == .loaded(.album(detail.album)))
+        #expect(store.cards.lookups[ServerEntity(.artist, id: "mara")] == .loaded(.artist(artist.artist)))
+        #expect(!source.calls.contains { if case .card = $0 { true } else { false } })
+    }
+
+    /// Les fiches suivent le compte du catalogue.
+    @Test func cardsFollowTheAccount() async {
+        let detail = Fixture.detail(Fixture.album("a"), songs: 1)
+        let sources = Sources()
+        sources.byAccount[first] = InMemoryCatalogSource(albums: [detail], holder: first)
+        let store = store(sources)
+        store.update(account: first)
+        store.openAlbum("a")
+        await settle(store)
+        #expect(!store.cards.lookups.isEmpty)
+
+        store.update(account: second)
+
+        #expect(store.cards.lookups.isEmpty)
+        #expect(store.cards.account == second)
+    }
 }
 
 /// Une source dont la recherche ne répond que quand le test le dit, et qui
@@ -603,6 +662,10 @@ private final class StubbornSearchSource: CatalogSource {
     func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
     func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
     func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        throw ServerError.notFound
+    }
+
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
         throw ServerError.notFound
     }
 }
@@ -691,6 +754,10 @@ private final class ScriptedPagesSource: CatalogSource {
     func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
     func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
     func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        throw ServerError.notFound
+    }
+
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
         throw ServerError.notFound
     }
 }
