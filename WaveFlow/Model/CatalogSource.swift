@@ -76,9 +76,10 @@ protocol CatalogSource: AnyObject {
     /// La fiche de `entity` : `GET /api/v2/tracks/{id}`, `/albums/{id}` ou
     /// `/artists/{id}` selon sa sorte (D27). Une entité absente ou devenue
     /// inaccessible lève `.notFound` — le serveur la cache peut-être
-    /// seulement, et elle reste en favori. Ce `.notFound` est toujours celui
-    /// de la route : un renouvellement de session qui échoue sans refus lève
-    /// `SessionUnavailable`, que la pastille réessaie.
+    /// seulement, et elle reste en favori. Un renouvellement de session qui
+    /// échoue sans refus n'en est pas un : il lève `SessionUnavailable`, que
+    /// la pastille réessaie. Une redirection, suivie comme pour toute lecture
+    /// du catalogue, rend en revanche le statut de sa destination.
     ///
     /// `account` est le compte de la page des favoris : comme pour
     /// [streamTicket(trackID:for:)], **aucune demande ne part sous un
