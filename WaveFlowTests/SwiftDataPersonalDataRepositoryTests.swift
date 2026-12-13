@@ -132,6 +132,19 @@ struct SwiftDataPersonalDataRepositoryTests {
         }
     }
 
+    /// Rien d'ouvrable — ici, un fichier à la place du dossier — : une base en
+    /// mémoire, qui refuse les écritures, perdues sinon avec le processus.
+    @Test func memoryFallbackRefusesWrites() throws {
+        try withDirectory { directory in
+            try Data().write(to: directory)
+
+            let repository = PersonalDatabase.open(in: directory)
+
+            #expect(repository is InMemoryPersonalDataRepository)
+            #expect(repository.canKeepWrites() == false)
+        }
+    }
+
     /// Sans exclusion possible — ici, un dossier qui n'existe pas —, la file
     /// refuse les écritures.
     @Test func refusesWritesWhenTheExclusionCannotBeSet() throws {
@@ -145,14 +158,22 @@ struct SwiftDataPersonalDataRepositoryTests {
         #expect(repository.canKeepWrites() == false)
     }
 
-    /// Une base qui ne s'ouvre plus s'efface et se recrée : une copie du
-    /// serveur, que la relève suivante reconstruit.
-    @Test func unreadableStoreIsRecreated() throws {
+    /// Une base qui ne s'ouvre plus s'écarte et se recrée : la relève
+    /// suivante reconstruit la projection, et l'ancienne base reste sur le
+    /// disque, sa file comprise.
+    @Test func unreadableStoreIsSetAsideAndRecreated() throws {
         try withDirectory { directory in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try Data("pas une base".utf8).write(to: directory.appending(path: "PersonalData.store"))
+            let unreadable = Data("pas une base".utf8)
+            try unreadable.write(to: directory.appending(path: "PersonalData.store"))
 
             let repository = PersonalDatabase.open(in: directory)
+
+            let aside = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+                .filter { $0.hasPrefix("Damaged-") }
+            #expect(aside.count == 1)
+            let kept = try aside.first.map { try Data(contentsOf: directory.appending(path: $0).appending(path: "PersonalData.store")) }
+            #expect(kept == unreadable)
 
             #expect(repository is SwiftDataPersonalDataRepository)
             let recreated = try repository.load(listener)

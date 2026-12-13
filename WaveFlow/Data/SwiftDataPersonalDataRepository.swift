@@ -30,7 +30,7 @@ final class PersonalAccountRecord {
 /// À part de `Playlists.store` ([LocalDatabase]) : la projection n'est
 /// qu'une copie du serveur, qui se jette et se reconstruit, et ne doit jamais
 /// mettre en danger les playlists ni l'historique local. Une base illisible
-/// s'efface et se recrée sans rien toucher d'autre.
+/// s'écarte et se recrée sans rien toucher d'autre.
 ///
 /// Sur le main actor, comme `PersonalDataStore` qui la tient : son contexte
 /// est celui du fil principal, et une sauvegarde ne suspend pas.
@@ -140,25 +140,57 @@ enum PersonalDatabase {
 
     static var schema: Schema { Schema([PersonalAccountRecord.self]) }
 
-    /// La base sur disque ; à défaut, la base effacée puis recréée ; à défaut,
-    /// une base en mémoire, le temps du lancement.
+    /// La base sur disque ; à défaut, une base neuve, l'ancienne écartée ; à
+    /// défaut, une base en mémoire, le temps du lancement.
     ///
-    /// Effacée plutôt qu'écartée comme les playlists : ce n'est qu'une copie
-    /// du serveur, que la relève suivante reconstruit. Seules les écritures
-    /// pas encore remises s'y perdent, et une base qui ne se relit plus ne
-    /// les aurait de toute façon jamais rendues.
-    static func open(in directory: URL = directory) -> any PersonalDataRepository {
+    /// Écartée comme les playlists, jamais effacée : la projection n'est
+    /// qu'une copie du serveur, que la relève suivante reconstruit, mais la
+    /// file tient des écritures pas encore remises, et un échec passager —
+    /// un disque plein — n'est pas une base morte. Ses fichiers, journal
+    /// `-wal` compris, restent dans `Damaged-<horodatage>-<tirage>/`, toujours
+    /// hors des sauvegardes.
+    ///
+    /// La base en mémoire refuse toute écriture : l'utilisateur la croirait
+    /// en file, et elle se perdrait avec le processus (D14).
+    static func open(in directory: URL = directory, now: () -> Date = Date.init) -> any PersonalDataRepository {
         let exclusion = BackupExclusion(directory: directory)
         if let container = try? makeContainer(in: directory, exclusion: exclusion) {
             return SwiftDataPersonalDataRepository(container: container, backupExclusion: exclusion)
         }
-        for name in [storeName, "\(storeName)-wal", "\(storeName)-shm"] {
-            try? FileManager.default.removeItem(at: directory.appending(path: name))
-        }
-        if let container = try? makeContainer(in: directory, exclusion: exclusion) {
+        if displaceStore(in: directory, now: now), let container = try? makeContainer(in: directory, exclusion: exclusion) {
             return SwiftDataPersonalDataRepository(container: container, backupExclusion: exclusion)
         }
-        return InMemoryPersonalDataRepository()
+        let memory = InMemoryPersonalDataRepository()
+        memory.keepsWrites = false
+        return memory
+    }
+
+    /// Déplace la base et ses annexes dans un dossier neuf. `false` si rien
+    /// n'a bougé : rouvrir à l'identique échouerait pareil.
+    ///
+    /// Horodatage et tirage, comme `PlaylistPersistence` : deux reprises dans
+    /// la même seconde ne visent pas le même dossier, et aucune n'écrase
+    /// l'autre.
+    private static func displaceStore(in directory: URL, now: () -> Date) -> Bool {
+        let destination = directory.appending(
+            path: "Damaged-\(Int(now().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))",
+            directoryHint: .isDirectory,
+        )
+        guard (try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)) != nil
+        else { return false }
+
+        var moved = false
+        for name in [storeName, "\(storeName)-wal", "\(storeName)-shm"] {
+            let source = directory.appending(path: name)
+            guard FileManager.default.fileExists(atPath: source.path) else { continue }
+            // Une annexe récalcitrante n'annule pas le déplacement de la base
+            // elle-même : c'est elle qui bloque la recréation.
+            if (try? FileManager.default.moveItem(at: source, to: destination.appending(path: name))) != nil {
+                moved = true
+            }
+        }
+        if !moved { try? FileManager.default.removeItem(at: destination) }
+        return moved
     }
 
     /// Une base sans fichier, pour les tests.
