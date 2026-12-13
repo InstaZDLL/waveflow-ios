@@ -100,9 +100,14 @@ Android garde ses tables dans `waveflow.db`, qui suit la sauvegarde, et purge
 personnelles dans **leur propre base**, `Application Support/PersonalData/PersonalData.store`
 — jamais dans `Playlists.store`, qui tient les playlists et l'historique
 local —, et pose `isExcludedFromBackup` sur le **dossier** avant le premier
-fichier. Une sauvegarde n'emporte donc ni la projection ni la file : une
-restauration repart d'un instantané (D2), et rien de restauré ne part ni ne
-s'affiche. L'effet de D21 bis, sans purge à l'ouverture.
+fichier. Une sauvegarde qui respecte l'exclusion n'emporte ni la projection
+ni la file : une restauration repart d'un instantané (D2), et rien de restauré
+ne part ni ne s'affiche. L'effet de D21 bis, sans purge à l'ouverture — mais
+l'exclusion est une consigne au système, pas un contrôle de l'application :
+une sauvegarde ou un transfert qui ne la respecterait pas ramènerait la file,
+qui partirait (voir « Ce qui n'est pas éprouvé »). Une marque d'installation
+non restaurable, comme celle d'Android, fermerait ce cas ; ce lot ne la pose
+pas.
 
 Le trousseau, lui, suit les sauvegardes chiffrées (`SessionStorage` est en
 `AfterFirstUnlock`, pas `ThisDeviceOnly`) : la session revient, la file non.
