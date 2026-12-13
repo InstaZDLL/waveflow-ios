@@ -66,6 +66,12 @@ struct ServerArtworkLoaderTests {
             let holder = CatalogAccount(server: address.origin, username: "listener")
             #expect(await loader.file(for: hash, expecting: holder) != nil)
             #expect(stub.served.count == 1)
+
+            // Pochette sur disque : un autre compte attendu n'en reçoit pas
+            // davantage, et rien ne repart.
+            #expect(await loader.file(for: hash, expecting: other) == nil)
+            #expect(await loader.file(for: hash, expecting: otherServer) == nil)
+            #expect(stub.served.count == 1)
         }
     }
 
