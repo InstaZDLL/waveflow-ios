@@ -157,7 +157,7 @@ enum PersonalDatabase {
     /// relève y écrit pour l'affichage, sans rien accuser (D13).
     static func open(in directory: URL = directory, now: () -> Date = Date.init) -> any PersonalDataRepository {
         let exclusion = BackupExclusion(directory: directory)
-        if let container = try? makeContainer(in: directory, exclusion: exclusion) {
+        if !hasOrphanAnnexes(in: directory), let container = try? makeContainer(in: directory, exclusion: exclusion) {
             return SwiftDataPersonalDataRepository(container: container, backupExclusion: exclusion)
         }
         if displaceStore(in: directory, now: now), let container = try? makeContainer(in: directory, exclusion: exclusion) {
@@ -182,9 +182,9 @@ enum PersonalDatabase {
     ///
     /// Le retour se fait à rebours et s'arrête au premier échec : la base,
     /// déplacée la première, ne revient qu'après toutes ses annexes, et
-    /// jamais sans elles. Reste un double échec non éprouvé : la base qui ne
-    /// revient pas après ses annexes laisse leur journal à côté d'une base
-    /// absente.
+    /// jamais sans elles. La base qui ne revient pas après ses annexes laisse
+    /// leur journal à côté d'une base absente : l'ouverture suivante le
+    /// reconnaît ([hasOrphanAnnexes(in:)]) et l'écarte avant d'en créer une.
     ///
     /// Horodatage et tirage, comme `PlaylistPersistence` : deux reprises dans
     /// la même seconde ne visent pas le même dossier, et aucune n'écrase
@@ -227,6 +227,17 @@ enum PersonalDatabase {
         }
         if moved.isEmpty { try? FileManager.default.removeItem(at: destination) }
         return complete && !moved.isEmpty
+    }
+
+    /// Une annexe sans sa base : SQLite ouvrirait une base neuve à côté, et
+    /// relirait dans un journal `-wal` les pages d'une autre. Elle part donc
+    /// à l'écart, comme une base qui ne s'ouvre pas ; si elle ne bouge pas,
+    /// le lancement continue en mémoire. SQLite ne laisse jamais un journal
+    /// sans sa base : seul le double échec de [displaceStore(in:now:move:)]
+    /// la produit.
+    static func hasOrphanAnnexes(in directory: URL) -> Bool {
+        let exists = { (name: String) in FileManager.default.fileExists(atPath: directory.appending(path: name).path) }
+        return !exists(storeName) && (exists("\(storeName)-wal") || exists("\(storeName)-shm"))
     }
 
     /// Une base sans fichier, pour les tests.

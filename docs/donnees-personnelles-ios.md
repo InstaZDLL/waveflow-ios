@@ -163,8 +163,11 @@ Une base qui ne s'ouvre pas est **écartée**, comme celle des playlists, puis
 recréée : ses fichiers, journal `-wal` compris, vont dans
 `PersonalData/Damaged-<horodatage>-<tirage>/`, tous ou aucun — la base privée
 de son journal perdrait ce qui n'y est pas encore reporté. Un fichier qui ne
-bouge pas fait remettre les autres en place, et le lancement continue en
-mémoire. La projection se reconstruit à
+bouge pas fait remettre les autres en place, à rebours, la base en dernier, et
+le lancement continue en mémoire. Si c'est la base qui ne revient pas, son
+journal reste seul dans le dossier : l'ouverture suivante écarte toute annexe
+sans sa base avant de créer une base neuve, que SQLite ouvrirait sinon sur le
+journal d'une autre. La projection se reconstruit à
 la relève suivante ; la file d'écritures, elle, n'est pas relue — l'application
 ne sait pas si l'échec était passager (un disque plein) —, mais rien n'est
 détruit.

@@ -238,6 +238,31 @@ struct SwiftDataPersonalDataRepositoryTests {
         }
     }
 
+    /// Un journal resté sans sa base — la base qui n'est pas revenue après
+    /// lui — part à l'écart avant que la base neuve ne s'ouvre : SQLite y
+    /// relirait les pages d'une autre.
+    @Test func orphanJournalIsSetAsideBeforeANewStore() throws {
+        try withDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let journal = Data("journal d'une autre base".utf8)
+            try journal.write(to: directory.appending(path: "PersonalData.store-wal"))
+            try Data("index".utf8).write(to: directory.appending(path: "PersonalData.store-shm"))
+
+            let repository = PersonalDatabase.open(in: directory)
+
+            let aside = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+                .filter { $0.hasPrefix("Damaged-") }
+            #expect(aside.count == 1)
+            let kept = try aside.first.map {
+                try Data(contentsOf: directory.appending(path: $0).appending(path: "PersonalData.store-wal"))
+            }
+            #expect(kept == journal)
+            #expect(repository is SwiftDataPersonalDataRepository)
+            try repository.save(try sample(cursor: 3), for: listener)
+            #expect(try repository.load(listener).cursor == 3)
+        }
+    }
+
     /// Une base qui ne s'ouvre plus s'écarte et se recrée : la relève
     /// suivante reconstruit la projection, et l'ancienne base reste sur le
     /// disque, sa file comprise.
