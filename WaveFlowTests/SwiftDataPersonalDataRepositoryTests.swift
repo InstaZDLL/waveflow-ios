@@ -87,9 +87,11 @@ struct SwiftDataPersonalDataRepositoryTests {
         #expect(try repository.load(other).cursor == 2)
     }
 
-    /// Un enregistrement qui ne se décode plus lève : le store le dit
-    /// illisible (et reprend un instantané), il ne le prend pas pour un
-    /// compte vide dont la file d'écritures serait perdue sans le dire.
+    /// Un enregistrement qui ne se décode plus du tout lève : le store le dit
+    /// illisible, il ne le prend pas pour un compte vide dont la file
+    /// d'écritures serait perdue sans le dire. Une projection seule
+    /// illisible, elle, est jetée et la file gardée
+    /// (`unreadableProjectionIsDroppedButTheQueueKept`, et le test suivant).
     @Test func unreadableRecordThrows() throws {
         let container = try PersonalDatabase.makeInMemoryContainer()
         let context = ModelContext(container)
@@ -101,6 +103,26 @@ struct SwiftDataPersonalDataRepositoryTests {
         )
 
         #expect(throws: (any Error).self) { try repository.load(listener) }
+    }
+
+    /// La base lit ses enregistrements par `PersonalAccountData.decoded` :
+    /// une projection illisible repart d'un instantané, la file reste.
+    @Test func unreadableProjectionLoadsAsAQueueToResnapshot() throws {
+        let data = try sample(cursor: 3)
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(data)) as? [String: Any])
+        object["projection"] = "abîmé"
+        let container = try PersonalDatabase.makeInMemoryContainer()
+        let context = ModelContext(container)
+        context.insert(PersonalAccountRecord(key: listener, payload: try JSONSerialization.data(withJSONObject: object)))
+        try context.save()
+        let repository = SwiftDataPersonalDataRepository(
+            container: container,
+            backupExclusion: BackupExclusion(directory: FileManager.default.temporaryDirectory),
+        )
+
+        let loaded = try repository.load(listener)
+        #expect(loaded.cursor == nil)
+        #expect(loaded.writes == data.writes)
     }
 
     // MARK: - Sur disque

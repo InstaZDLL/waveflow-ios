@@ -25,6 +25,28 @@ nonisolated struct PersonalAccountData: Codable, Equatable, Sendable {
 
     /// Rien de rangé : ce que rend un compte inconnu.
     static let empty = PersonalAccountData()
+
+    /// Lit un enregistrement rangé en JSON.
+    ///
+    /// Une projection qui ne se décode plus — un format changé, une base
+    /// abîmée — n'est qu'une copie : elle est jetée avec son curseur, et la
+    /// relève suivante reprend un instantané (D2). La file, elle, n'existe
+    /// nulle part ailleurs : lue à part, elle est gardée ; illisible elle
+    /// aussi, l'enregistrement entier lève, et le compte se dit illisible
+    /// plutôt que de perdre ses écritures sans le dire.
+    static func decoded(from payload: Data) throws -> PersonalAccountData {
+        let decoder = JSONDecoder()
+        do {
+            return try decoder.decode(PersonalAccountData.self, from: payload)
+        } catch {
+            let queue = try decoder.decode(QueueOnly.self, from: payload)
+            return PersonalAccountData(writes: queue.writes)
+        }
+    }
+
+    private struct QueueOnly: Decodable {
+        let writes: WriteQueue
+    }
 }
 
 /// Le stockage des données personnelles, un enregistrement par compte, rangé

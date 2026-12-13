@@ -49,7 +49,7 @@ final class SwiftDataPersonalDataRepository: PersonalDataRepository {
 
     func load(_ key: String) throws -> PersonalAccountData {
         guard let record = try record(key) else { return .empty }
-        return try JSONDecoder().decode(PersonalAccountData.self, from: record.payload)
+        return try PersonalAccountData.decoded(from: record.payload)
     }
 
     func save(_ data: PersonalAccountData, for key: String) throws {

@@ -132,11 +132,45 @@ struct WriteQueueTests {
         data.projection.apply(.favoriteSet(track, at: Date(timeIntervalSince1970: 12.345)))
         data.projection.apply(.ratingSet(album, stars: 2))
 
-        let decoded = try JSONDecoder().decode(PersonalAccountData.self, from: JSONEncoder().encode(data))
+        let decoded = try PersonalAccountData.decoded(from: JSONEncoder().encode(data))
 
         #expect(decoded == data)
         var next = decoded.writes
         let added = next.enqueue(.setRating(track, stars: 1))
         #expect(added.id == 2)
+    }
+
+    /// D2 : une projection qui ne se relit plus n'est qu'une copie, jetée
+    /// avec son curseur pour qu'un instantané la reprenne ; la file, qui
+    /// n'existe nulle part ailleurs, est gardée.
+    @Test func unreadableProjectionIsDroppedButTheQueueKept() throws {
+        var data = PersonalAccountData(cursor: 7)
+        data.writes.enqueue(.setRating(album, stars: 4))
+        data.projection.apply(.ratingSet(album, stars: 2))
+
+        let decoded = try PersonalAccountData.decoded(from: Self.replacing("projection", in: data))
+
+        #expect(decoded.cursor == nil)
+        #expect(decoded.projection == PersonalProjection())
+        #expect(decoded.writes == data.writes)
+    }
+
+    /// Une file illisible ne se perd pas sans le dire : tout l'enregistrement
+    /// lève, projection lisible ou non.
+    @Test func unreadableQueueFailsTheWholeRecord() throws {
+        var data = PersonalAccountData(cursor: 7)
+        data.writes.enqueue(.setRating(album, stars: 4))
+
+        #expect(throws: (any Error).self) { try PersonalAccountData.decoded(from: Self.replacing("writes", in: data)) }
+        #expect(throws: (any Error).self) { try PersonalAccountData.decoded(from: Data("pas du JSON".utf8)) }
+    }
+
+    /// L'enregistrement de `data`, dont le champ `key` est remplacé par une
+    /// valeur qu'aucun décodeur ne lit.
+    private static func replacing(_ key: String, in data: PersonalAccountData) throws -> Data {
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(data)) as? [String: Any])
+        try #require(object[key] != nil)
+        object[key] = "abîmé"
+        return try JSONSerialization.data(withJSONObject: object)
     }
 }
