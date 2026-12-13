@@ -1,12 +1,5 @@
 import SwiftUI
 
-extension EnvironmentValues {
-    /// Le compte connecté au serveur, posé par `RootView` (et la galerie)
-    /// d'après la même connexion que le chargeur de pochettes : la pochette
-    /// d'un morceau de la file ne se demande que sous le compte de la file.
-    @Entry var catalogAccount: CatalogAccount? = nil
-}
-
 /// La pochette d'un morceau de la file, en fichier : celle du fichier de
 /// l'appareil, ou celle du serveur, résolue par son empreinte comme dans les
 /// écrans du catalogue.

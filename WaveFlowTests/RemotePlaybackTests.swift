@@ -315,7 +315,7 @@ struct RemotePlaybackTests {
 
     /// Une pochette déjà sur disque est posée avec le reste, sans attendre.
     @Test func showsACachedArtworkOfARemoteTrackAtOnce() async throws {
-        let artwork = HeldArtwork()
+        let artwork = HeldArtwork(holder: Self.account)
         let file = try Self.imageFile()
         artwork.cached["h1"] = file
         let player = makePlayer(makeSource(), artwork: artwork)
@@ -329,7 +329,7 @@ struct RemotePlaybackTests {
     /// Une pochette arrivée après un « suivant » ne couvre pas le morceau
     /// d'après : seule la sienne s'y pose.
     @Test func dropsTheArtworkOfATrackLeftBehind() async throws {
-        let artwork = HeldArtwork()
+        let artwork = HeldArtwork(holder: Self.account)
         let first = try Self.imageFile()
         let second = try Self.imageFile()
         let player = makePlayer(makeSource(), artwork: artwork)
@@ -354,7 +354,7 @@ struct RemotePlaybackTests {
     /// Le compte de la file quitté, son morceau finit sans pochette à l'écran
     /// verrouillé, comme dans l'app.
     @Test func dropsTheArtworkWhenTheAccountOfTheQueueIsLeft() async throws {
-        let artwork = HeldArtwork()
+        let artwork = HeldArtwork(holder: Self.account)
         let file = try Self.imageFile()
         artwork.cached["h1"] = file
         let player = makePlayer(makeSource(), artwork: artwork)
@@ -371,7 +371,7 @@ struct RemotePlaybackTests {
     /// Le compte change entre la création du chargement et son départ : la
     /// tâche ne demande rien sous le nouveau compte.
     @Test func asksNoArtworkOnceTheAccountChangedBeforeTheLoadStarts() async {
-        let artwork = HeldArtwork()
+        let artwork = HeldArtwork(holder: Self.account)
         // Une demande partie rend la main tout de suite : la tâche finit, et
         // l'attente ci-dessous aussi, que la garde soit là ou non.
         artwork.answersAtOnce = true
@@ -383,6 +383,23 @@ struct RemotePlaybackTests {
         player.play([Fixture.song("a-1", artworkHash: "h1")], startIndex: 0, account: Self.account)
         let load = player.artworkLoad
         player.serverAccountChanged(to: Self.other)
+
+        #expect(load != nil)
+        await load?.value
+        #expect(artwork.asked.isEmpty)
+    }
+
+    /// La connexion a changé, mais `RootView` ne l'a pas encore dit au
+    /// lecteur : la pochette du morceau qu'on lance ne part pas chez le
+    /// nouveau titulaire.
+    @Test func asksNoArtworkOfTheQueueFromANewHolderNotYetAnnounced() async {
+        let artwork = HeldArtwork(holder: Self.account)
+        artwork.answersAtOnce = true
+        let player = makePlayer(makeSource(), artwork: artwork)
+
+        artwork.holder = Self.other
+        player.play([Fixture.song("a-1", artworkHash: "h1")], startIndex: 0, account: Self.account)
+        let load = player.artworkLoad
 
         #expect(load != nil)
         await load?.value
@@ -676,6 +693,14 @@ private nonisolated final class FailingOnDemand: NSObject, AVAssetResourceLoader
 /// que le vrai, exprès : ce que le lecteur garde, il le garde de lui-même.
 private final class HeldArtwork: ServerArtworkSource {
 
+    /// Le titulaire du chargeur. Comme le vrai, une demande attendue sous un
+    /// autre compte ne part pas : elle n'entre pas dans [asked].
+    var holder: CatalogAccount?
+
+    init(holder: CatalogAccount?) {
+        self.holder = holder
+    }
+
     var cached: [String: URL] = [:]
     /// Rendre `nil` aussitôt au lieu de garder la demande.
     var answersAtOnce = false
@@ -686,8 +711,9 @@ private final class HeldArtwork: ServerArtworkSource {
 
     func cachedFile(for hash: String?) -> URL? { hash.flatMap { cached[$0] } }
 
-    func file(for hash: String?) async -> URL? {
+    func file(for hash: String?, expecting account: CatalogAccount?) async -> URL? {
         guard let hash else { return nil }
+        if let account, account != holder { return nil }
         asked.append(hash)
         if answersAtOnce { return nil }
         return await withCheckedContinuation { waiting[hash] = $0 }

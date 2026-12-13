@@ -49,6 +49,26 @@ struct ServerArtworkLoaderTests {
         }
     }
 
+    /// Une empreinte attendue sous un autre compte que le titulaire ne part
+    /// pas : ni requête, ni disque. Sous le sien, elle se télécharge.
+    @Test func sendsNothingForAnotherAccountThanTheHolder() async throws {
+        try await withCache { cache in
+            let stub = StubServer()
+            stub.respond(status: 200, body: Self.png)
+            let loader = make(stub, cache: cache)
+            let other = CatalogAccount(server: address.origin, username: "autre")
+            let otherServer = CatalogAccount(server: URL(string: "https://autre.example.com")!, username: "listener")
+
+            #expect(await loader.file(for: hash, expecting: other) == nil)
+            #expect(await loader.file(for: hash, expecting: otherServer) == nil)
+            #expect(stub.served.isEmpty)
+
+            let holder = CatalogAccount(server: address.origin, username: "listener")
+            #expect(await loader.file(for: hash, expecting: holder) != nil)
+            #expect(stub.served.count == 1)
+        }
+    }
+
     /// Une empreinte venue de la réponse ne désigne jamais une autre route.
     @Test func sendsNothingForAHashThatWouldLeaveItsSegment() async throws {
         try await withCache { cache in
@@ -421,5 +441,13 @@ private final class WaiterCount {
                 all.forEach { $0.continuation.resume() }
             }
         }
+    }
+}
+
+extension ServerArtworkLoader {
+
+    /// Sans compte attendu : les tests d'ici éprouvent le reste du contrat.
+    fileprivate func file(for hash: String?) async -> URL? {
+        await file(for: hash, expecting: nil)
     }
 }

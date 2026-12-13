@@ -257,8 +257,9 @@ private final class GalleryArtwork: ServerArtworkSource {
         hash.flatMap(existingFile)
     }
 
-    func file(for hash: String?) async -> URL? {
-        guard let hash else { return nil }
+    func file(for hash: String?, expecting account: CatalogAccount?) async -> URL? {
+        // Comme le vrai : rien sous un autre compte que le sien.
+        guard let hash, account == nil || account == GalleryCatalog.account else { return nil }
         // Comme le vrai : une tâche annulée ne reçoit rien, même de ce qui
         // est déjà là.
         if let file = existingFile(hash) { return Task.isCancelled ? nil : file }

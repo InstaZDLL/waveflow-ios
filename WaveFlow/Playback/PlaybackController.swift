@@ -881,15 +881,16 @@ final class PlaybackController {
     /// le morceau d'après. Sans fichier, rien n'est posé.
     private func loadArtwork(_ hash: String, from artwork: any ServerArtworkSource, for track: QueueTrack) {
         artworkLoad = Task { [weak self] in
-            // La tâche s'exécute après sa création, et le compte a pu changer
-            // entre les deux : il se revérifie ici, juste avant l'appel, sans
-            // `await` entre les deux. `file(for:)` lit le titulaire du chargeur
-            // à son entrée, de façon synchrone sur le main actor : la demande
-            // part sous le compte qu'on vient de vérifier, ou pas du tout.
+            // La tâche s'exécute après sa création : une file quittée entre
+            // les deux ne demande plus rien. `serverAccount` n'est toutefois
+            // que la copie du lecteur, que `RootView` met à jour après la
+            // connexion : le titulaire du chargeur peut déjà être un autre.
+            // C'est donc le chargeur qui compare le compte de la file à son
+            // titulaire, à l'instant où il le lit, avant toute requête.
             guard let self,
                   track.serverArtworkHash(under: self.serverAccount, queueLeftItsAccount: self.queueLeftItsAccount) != nil
             else { return }
-            let file = await artwork.file(for: hash)
+            let file = await artwork.file(for: hash, expecting: track.remoteTrack?.account)
             guard let file, self.currentTrack?.id == track.id else { return }
             let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo
             var info = shown ?? [:]

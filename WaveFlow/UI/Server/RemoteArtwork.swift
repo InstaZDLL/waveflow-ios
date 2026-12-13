@@ -5,6 +5,13 @@ extension EnvironmentValues {
     /// `WaveFlowApp`, ou le faux de la galerie. Sans lui, la pochette de
     /// secours.
     @Entry var serverArtwork: (any ServerArtworkSource)? = nil
+
+    /// Le compte connecté au serveur, posé par `RootView` (et la galerie)
+    /// d'après la même connexion que le chargeur de pochettes : la pochette
+    /// d'un morceau de la file ne se demande que sous le compte de la file,
+    /// et chaque pochette ne se télécharge que sous ce compte
+    /// (`ServerArtworkSource.file(for:expecting:)`).
+    @Entry var catalogAccount: CatalogAccount? = nil
 }
 
 /// Résout l'empreinte d'une pochette du serveur en fichier local, et le passe
@@ -25,6 +32,9 @@ struct RemoteArtwork<Content: View>: View {
     @ViewBuilder let content: (URL?) -> Content
 
     @Environment(\.serverArtwork) private var source
+    /// Le compte sous lequel l'écran a été dessiné : le chargeur ne télécharge
+    /// rien si son titulaire n'est déjà plus celui-là.
+    @Environment(\.catalogAccount) private var account
     /// Le fichier chargé, avec l'empreinte et le titulaire pour lesquels il
     /// l'a été : une ligne recyclée pour un autre album, ou un compte qui
     /// change, ne montre pas la pochette d'avant le temps de charger la
@@ -56,7 +66,7 @@ struct RemoteArtwork<Content: View>: View {
                 if let loaded, !FileManager.default.fileExists(atPath: loaded.file.path) {
                     self.loaded = nil
                 }
-                guard let source, let url = await source.file(for: hash) else { return }
+                guard let source, let url = await source.file(for: hash, expecting: account) else { return }
                 // La tâche annulée — la ligne est partie, ou l'empreinte a
                 // changé — n'écrit rien : la suivante écrira la sienne.
                 guard !Task.isCancelled else { return }

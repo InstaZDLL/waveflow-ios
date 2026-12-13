@@ -267,8 +267,12 @@ et ses pistes la partagent. Sans empreinte utilisable — absente, ou qui sortir
 une **URL de fichier** dans `Caches/ServerArtwork/<origine>/<empreinte>` (`ArtworkDiskCache`, un
 dossier par serveur, que le système peut vider ; l'origine y est échappée, et passe à `_` suivi de
 son empreinte FNV-1a quand le nom dépasserait les 255 octets d'un nom de fichier), lue telle quelle par `Artwork`, `ArtworkAccent`
-et l'écran verrouillé (`PlaybackController`, qui reçoit le même chargeur de `WaveFlowApp`) : `await loader.file(for: hash)` pour charger, `cachedFile(for:)` pour ce
-qui est déjà sur disque sans attendre. Ses règles sont celles de `CatalogClient` — jeton et
+et l'écran verrouillé (`PlaybackController`, qui reçoit le même chargeur de `WaveFlowApp`) : `await loader.file(for: hash, expecting: account)` pour charger, `cachedFile(for:)` pour ce
+qui est déjà sur disque sans attendre. `account` est le compte dont vient l'empreinte — celui de la
+file pour le lecteur, celui de l'environnement (`\.catalogAccount`) pour `RemoteArtwork` — : le
+chargeur le compare à son titulaire à l'instant où il le lit, et ne demande rien s'ils diffèrent.
+La connexion change avant que ceux qui la suivent (`onChange` de `RootView`) l'apprennent : c'est
+le seul point où l'empreinte d'un compte ne peut pas partir chez un autre. `nil` ne contrôle rien. Ses règles sont celles de `CatalogClient` — jeton et
 adresse d'une lecture, un 401 renouvelé et rejoué une fois, une réponse arrivée sous un autre
 titulaire (`ArtworkScope` : serveur et compte) ou après une déconnexion jamais rendue, un refus
 tardif sans rafraîchissement —, sauf que tout échec (réseau, refus, 404, corps qu'ImageIO ne

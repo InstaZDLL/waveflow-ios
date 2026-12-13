@@ -29,13 +29,22 @@ protocol ServerArtworkSource: AnyObject {
     /// titulaire courant, sans attendre ni rien demander.
     func cachedFile(for hash: String?) -> URL?
 
-    /// Le fichier de la pochette `hash`, téléchargé au besoin.
+    /// Le fichier de la pochette `hash`, téléchargé au besoin, sous le compte
+    /// `account`.
     ///
-    /// `nil` sans empreinte ou sans connexion (sans requête), en échec —
-    /// réseau, refus, corps qui n'est pas une image —, quand la tâche est
-    /// annulée, ou quand le titulaire a changé pendant le chargement : la
-    /// pochette de secours reste, sans message.
-    func file(for hash: String?) async -> URL?
+    /// `nil` sans empreinte, sans connexion ou sous un autre titulaire que
+    /// `account` (sans requête), en échec — réseau, refus, corps qui n'est
+    /// pas une image —, quand la tâche est annulée, ou quand le titulaire a
+    /// changé pendant le chargement : la pochette de secours reste, sans
+    /// message.
+    ///
+    /// - Parameter account: le compte dont vient l'empreinte — celui de la
+    ///   file du lecteur, ou celui que `RootView` pose dans l'environnement.
+    ///   La connexion change avant que ceux qui la suivent l'apprennent :
+    ///   comparer ici, au moment même où le titulaire est lu, est le seul
+    ///   point où l'empreinte d'un compte ne peut pas partir chez un autre.
+    ///   `nil` : aucun contrôle, pour une vue qui ne connaît aucun compte.
+    func file(for hash: String?, expecting account: CatalogAccount?) async -> URL?
 }
 
 /// Les pochettes du serveur WaveFlow : `GET /api/v2/artwork/{hash}`, avec la
@@ -108,8 +117,13 @@ final class ServerArtworkLoader: ServerArtworkSource {
         return cache.existingFile(hash: hash, server: scope.server)
     }
 
-    func file(for hash: String?) async -> URL? {
-        guard let hash = ArtworkDiskCache.validHash(hash), let scope else { return nil }
+    func file(for hash: String?, expecting account: CatalogAccount?) async -> URL? {
+        guard let hash = ArtworkDiskCache.validHash(hash), let current = connection.connection else { return nil }
+        // Le titulaire et le compte attendu, lus et comparés d'un seul tenant,
+        // avant le disque et avant toute requête : l'empreinte d'un autre
+        // compte ne part pas.
+        if let account, Self.account(of: current) != account { return nil }
+        let scope = Self.scope(of: current)
         // Une tâche déjà annulée n'a rien à recevoir, même du disque : le
         // contrat est `nil` dès l'annulation, quel que soit le chemin.
         if let file = cache.existingFile(hash: hash, server: scope.server) {
@@ -212,6 +226,12 @@ final class ServerArtworkLoader: ServerArtworkSource {
 
     private func isHeld(by first: StoredConnection) -> Bool {
         connection.connection.map(Self.scope(of:)) == Self.scope(of: first)
+    }
+
+    /// Le compte d'une connexion, tel que `RootView` le passe au lecteur et
+    /// au catalogue : le serveur et l'utilisateur.
+    private nonisolated static func account(of connection: StoredConnection) -> CatalogAccount {
+        CatalogAccount(server: connection.address.origin, username: connection.session.username)
     }
 
     private nonisolated static func scope(of connection: StoredConnection) -> ArtworkScope {
