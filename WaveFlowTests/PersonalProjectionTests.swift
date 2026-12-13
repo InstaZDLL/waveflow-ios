@@ -200,6 +200,33 @@ struct PersonalProjectionTests {
         #expect(view.bookmark(trackID: trackID)?.isPending == true)
     }
 
+    /// D16 : la dernière intention de chaque cible l'emporte, et les
+    /// écritures en attente s'affichent de la plus récente à la plus
+    /// ancienne — une cible reprise après un essai remonte en tête.
+    @Test func latestIntentPerTargetWinsInOrder() {
+        let other = ServerEntity(.artist, id: "6f1c1d2e-0000-4000-8000-000000000004")
+        let projection = applied([favorite("upsert", other)])
+        var writes = WriteQueue()
+        // Essayées, elles restent en file quand la même cible revient (D17).
+        let firstTrack = writes.enqueue(.setFavorite(track, isFavorite: true))
+        _ = writes.markTried(firstTrack.id)
+        writes.enqueue(.setFavorite(album, isFavorite: true))
+        writes.enqueue(.setFavorite(track, isFavorite: true))
+        let firstRating = writes.enqueue(.setRating(album, stars: 2))
+        _ = writes.markTried(firstRating.id)
+        writes.enqueue(.setRating(album, stars: 5))
+        let firstBookmark = writes.enqueue(.setBookmark(trackID: trackID, positionMs: 10_000))
+        _ = writes.markTried(firstBookmark.id)
+        writes.enqueue(.setBookmark(trackID: trackID, positionMs: nil))
+
+        let view = projection.view(for: account, with: writes)
+
+        #expect(view.favorites.map(\.entity) == [track, album, other])
+        #expect(view.favorites.map(\.isPending) == [true, true, false])
+        #expect(view.rating(of: album) == 5)
+        #expect(view.bookmark(trackID: trackID) == nil)
+    }
+
     /// D16 : une écriture remise reste affichée, sans être en attente.
     @Test func deliveredWriteStaysShownWithoutBeingPending() {
         var writes = WriteQueue()
