@@ -184,6 +184,32 @@ struct SwiftDataPersonalDataRepositoryTests {
         #expect(repository.canKeepWrites() == false)
     }
 
+    /// Une base illisible qui ne peut pas quitter sa place — ici, verrouillée
+    /// — garde son journal `-wal` à côté d'elle : jamais l'un écarté sans
+    /// l'autre, et le dépôt se replie en mémoire plutôt que de rouvrir la
+    /// base privée de son journal.
+    @Test func storeThatCannotMoveKeepsItsJournal() throws {
+        try withDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let store = directory.appending(path: "PersonalData.store")
+            let journal = directory.appending(path: "PersonalData.store-wal")
+            try Data("pas une base".utf8).write(to: store)
+            let journalBytes = Data("pas un journal".utf8)
+            try journalBytes.write(to: journal)
+            let storePath = store.path(percentEncoded: false)
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: storePath)
+            defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: storePath) }
+
+            let repository = PersonalDatabase.open(in: directory)
+
+            #expect(repository is InMemoryPersonalDataRepository)
+            #expect(try Data(contentsOf: journal) == journalBytes)
+            let aside = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+                .filter { $0.hasPrefix("Damaged-") }
+            #expect(aside.isEmpty)
+        }
+    }
+
     /// Une base qui ne s'ouvre plus s'écarte et se recrée : la relève
     /// suivante reconstruit la projection, et l'ancienne base reste sur le
     /// disque, sa file comprise.

@@ -170,8 +170,15 @@ enum PersonalDatabase {
         return memory
     }
 
-    /// Déplace la base et ses annexes dans un dossier neuf. `false` si rien
-    /// n'a bougé : rouvrir à l'identique échouerait pareil.
+    /// Déplace la base et ses annexes dans un dossier neuf, toutes ou
+    /// aucune. `false` si rien n'a bougé : rouvrir à l'identique échouerait
+    /// pareil.
+    ///
+    /// Toutes ou aucune : la base sans son journal `-wal` perdrait ce qui
+    /// n'a pas encore été reporté dedans — la file comprise —, et une base
+    /// neuve ouverte à côté du journal d'une autre le relirait. Un
+    /// déplacement qui échoue en route remet en place ceux déjà faits, et
+    /// l'ouverture se replie en mémoire.
     ///
     /// Horodatage et tirage, comme `PlaylistPersistence` : deux reprises dans
     /// la même seconde ne visent pas le même dossier, et aucune n'écrase
@@ -184,18 +191,28 @@ enum PersonalDatabase {
         guard (try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)) != nil
         else { return false }
 
-        var moved = false
+        var moved: [String] = []
+        var complete = true
         for name in [storeName, "\(storeName)-wal", "\(storeName)-shm"] {
             let source = directory.appending(path: name)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
-            // Une annexe récalcitrante n'annule pas le déplacement de la base
-            // elle-même : c'est elle qui bloque la recréation.
-            if (try? FileManager.default.moveItem(at: source, to: destination.appending(path: name))) != nil {
-                moved = true
+            do {
+                try FileManager.default.moveItem(at: source, to: destination.appending(path: name))
+                moved.append(name)
+            } catch {
+                complete = false
+                break
             }
         }
-        if !moved { try? FileManager.default.removeItem(at: destination) }
-        return moved
+        if !complete {
+            // Un retour qui échoue laisse son fichier dans le dossier écarté :
+            // jamais effacé avec lui.
+            moved.removeAll { name in
+                (try? FileManager.default.moveItem(at: destination.appending(path: name), to: directory.appending(path: name))) != nil
+            }
+        }
+        if moved.isEmpty { try? FileManager.default.removeItem(at: destination) }
+        return complete && !moved.isEmpty
     }
 
     /// Une base sans fichier, pour les tests.
