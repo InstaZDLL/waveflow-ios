@@ -85,7 +85,16 @@ d'une autre adresse, si une redirection avait été suivie malgré tout —,
 **avant** de lire le statut : le `404` ou le `401` d'une page d'arrivée ferait
 sinon abandonner l'écriture ou renouveler une session que personne n'a
 refusée. La file traite ce cas comme un `3xx` d'Android : l'écriture reste,
-sans essai compté. Les lectures, elles, suivent toujours.
+sans essai compté. Les lectures, elles, suivent toujours, celles de la
+synchronisation comprises : qui peut rediriger une lecture peut aussi y répondre
+à la même adresse, et refuser de suivre n'établirait pas d'où vient
+l'instantané — c'est TLS qui l'établit.
+
+Pour la même raison, **seul le `204` vaut remise** : le serveur le rend à
+chaque écriture et à l'accusé, rejeu compris. Un autre `2xx` — la page de
+connexion qu'un relais sert à l'adresse même de l'écriture, sans la
+transmettre — lève `ServerError.unexpected`, et l'écriture reste, sans essai
+compté.
 
 « Une autre adresse » se lit à l'écriture près (`URL.isSameEndpoint`) : schéma
 et hôte sans casse, port par défaut implicite ; chemin et requête tels
@@ -135,11 +144,17 @@ Le trousseau, lui, suit les sauvegardes chiffrées (`SessionStorage` est en
 
 Si l'exclusion ne se pose pas, la **file se ferme** : toute écriture est
 refusée (`canKeepWrites()`), et l'exclusion est retentée à l'écriture
-suivante. La projection, elle, reste lisible.
+suivante. La projection, elle, reste lisible, et la relève y écrit encore :
+D21 bis ne vise que la file. Une projection restaurée n'est qu'une copie qui
+reprend à son curseur, ou d'un instantané si le journal ne remonte plus
+jusque-là (D5).
 
 Une base qui ne s'ouvre pas est **écartée**, comme celle des playlists, puis
 recréée : ses fichiers, journal `-wal` compris, vont dans
-`PersonalData/Damaged-<horodatage>-<tirage>/`. La projection se reconstruit à
+`PersonalData/Damaged-<horodatage>-<tirage>/`, tous ou aucun — la base privée
+de son journal perdrait ce qui n'y est pas encore reporté. Un fichier qui ne
+bouge pas fait remettre les autres en place, et le lancement continue en
+mémoire. La projection se reconstruit à
 la relève suivante ; la file d'écritures, elle, n'est pas relue — l'application
 ne sait pas si l'échec était passager (un disque plein) —, mais rien n'est
 détruit.
@@ -152,7 +167,9 @@ effacement, plutôt que de perdre ses écritures sans le dire. Si la base recré
 un dépôt en mémoire qui **refuse toute écriture** : l'utilisateur la croirait
 en file, et elle se perdrait avec le processus (D14). Il refuse aussi
 d'effacer un compte : la base restée sur le disque, qui se rouvrira peut-être
-au lancement suivant, garderait ses données et sa file.
+au lancement suivant, garderait ses données et sa file. La relève y écrit pour
+l'affichage, mais **n'accuse rien** : l'accusé dit au serveur ce que
+l'appareil a écrit pour de bon (D13), et cette base se perd avec le processus.
 
 Pas de migration (D30) : la base est neuve, son schéma n'a qu'une entité.
 
@@ -185,6 +202,11 @@ prend le compte et le nombre de ses ouvertures noté à la demande
 (`openings(of:)`), et rend `erased`, `abandoned` (le compte est ouvert, ou
 s'est rouvert depuis) ou `failed`. L'époque avance avant l'effacement, même
 s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
+
+`erased` vaut pour la **base active**. Une copie écartée (`Damaged-…`) peut
+encore contenir le compte : illisible par l'application, jamais rouverte, hors
+des sauvegardes, et elle tient aussi les autres comptes — l'effacer pour un
+seul leur ferait perdre leur file. L'écran ne doit pas promettre davantage.
 
 ### Ce qui reste à Android ou à plus tard
 
