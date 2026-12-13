@@ -252,7 +252,12 @@ struct ServerAccountPage: View {
             }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text("Les favoris, les notes, l'historique et les signets de \(account.username) quittent l'appareil, avec les changements pas encore envoyés, qui sont perdus. Ce que le serveur a déjà reçu y reste.")
+            // « Effacés de l'application », pas « quittent l'appareil » :
+            // l'effacement ne vaut que pour la base active. Une base écartée
+            // au lancement (`Damaged-…`) peut encore tenir le compte, illisible
+            // par l'app et jamais rouverte ; elle tient aussi les autres
+            // comptes, et ne s'efface donc pas pour un seul.
+            Text("Les favoris, les notes, l'historique et les signets de \(account.username) sont effacés de l'application, avec les changements pas encore envoyés, qui sont perdus. Ce que le serveur a déjà reçu y reste.")
         }
         .trackCollapse(scroll, over: titleHeight)
         .sonicFormPage()
