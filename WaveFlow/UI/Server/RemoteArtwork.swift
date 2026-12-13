@@ -35,24 +35,30 @@ struct RemoteArtwork<Content: View>: View {
     /// Le compte sous lequel l'écran a été dessiné : le chargeur ne télécharge
     /// rien si son titulaire n'est déjà plus celui-là.
     @Environment(\.catalogAccount) private var account
-    /// Le fichier chargé, avec l'empreinte et le titulaire pour lesquels il
-    /// l'a été : une ligne recyclée pour un autre album, ou un compte qui
-    /// change, ne montre pas la pochette d'avant le temps de charger la
-    /// sienne.
+    /// Le fichier chargé, avec l'empreinte, le titulaire et le compte attendu
+    /// pour lesquels il l'a été : une ligne recyclée pour un autre album, ou
+    /// un compte qui change, ne montre pas la pochette d'avant le temps de
+    /// charger la sienne.
     @State private var loaded: Loaded?
 
     var body: some View {
-        let scope = source?.scope
+        let key = Loaded.Key(hash: hash, scope: source?.scope, account: account)
         let file = source?.cachedFile(for: hash) ?? loaded.flatMap { loaded in
             // Le système peut vider `Caches` pendant que la vue garde son
             // état : un chemin disparu laisse la tâche recharger à la
             // prochaine apparition, au lieu de rester sur une image absente.
             // Non éprouvé par un test, comme toute cette vue.
-            loaded.hash == hash && loaded.scope == scope
-                && FileManager.default.fileExists(atPath: loaded.file.path) ? loaded.file : nil
+            loaded.key == key && FileManager.default.fileExists(atPath: loaded.file.path) ? loaded.file : nil
         }
         content(file)
-            .task(id: Loaded.Key(hash: hash, scope: scope)) {
+            // Le compte attendu fait partie de la clé : le titulaire et le
+            // compte de l'environnement viennent de la même connexion, mais
+            // rien ne garantit qu'ils arrivent dans la même passe. Un titulaire
+            // changé avant le compte fait refuser la demande par le chargeur ;
+            // le compte arrivé ensuite relance le chargement, au lieu de
+            // laisser la pochette de secours jusqu'à la prochaine apparition.
+            // Ordre non éprouvé, comme toute cette vue.
+            .task(id: key) {
                 // Sans garde sur le `file` du dernier `body` : SwiftUI ne le
                 // recalcule pas forcément quand la vue réapparaît, et la tâche
                 // relancée lirait un fichier que le système a pu effacer
@@ -70,7 +76,7 @@ struct RemoteArtwork<Content: View>: View {
                 // La tâche annulée — la ligne est partie, ou l'empreinte a
                 // changé — n'écrit rien : la suivante écrira la sienne.
                 guard !Task.isCancelled else { return }
-                let fresh = Loaded(hash: hash, scope: scope, file: url)
+                let fresh = Loaded(key: key, file: url)
                 // Le même fichier à chaque réapparition : rien à redessiner.
                 if loaded != fresh { loaded = fresh }
             }
@@ -80,10 +86,10 @@ struct RemoteArtwork<Content: View>: View {
         struct Key: Hashable {
             let hash: String?
             let scope: ArtworkScope?
+            let account: CatalogAccount?
         }
 
-        let hash: String?
-        let scope: ArtworkScope?
+        let key: Key
         let file: URL
     }
 }
