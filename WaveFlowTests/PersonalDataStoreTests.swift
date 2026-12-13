@@ -678,6 +678,36 @@ struct PersonalDataStoreTests {
         #expect(source.acknowledgements[first] == nil)
     }
 
+    /// D6, D13 : la page écrite avant un effacement ne s'accuse pas après
+    /// lui, même le compte rouvert entre-temps — il repart d'un instantané,
+    /// le seul curseur accusé ensuite.
+    @Test func erasureDuringARefreshAcknowledgesNothingFromBefore() async {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+        for index in 0..<501 {
+            source.recordListen(trackID: "piste-\(index)", at: Date(timeIntervalSince1970: Double(index)), by: first)
+        }
+        let before = source.calls.count
+
+        // La première page passe et s'écrit ; la seconde est retenue.
+        source.hold()
+        store.refresh()
+        await source.callsReceived(before + 1)
+        source.releaseHeld()
+        source.hold()
+        await source.callsReceived(before + 2)
+        let openings = store.openings(of: first)
+        store.update(account: nil)
+        #expect(store.eraseData(of: first, openings: openings) == .erased)
+        store.update(account: first)
+        source.releaseHeld()
+        await settle(store)
+
+        #expect(source.acknowledgements[first] == [0, 501])
+    }
+
     /// D8 bis : effacé pendant qu'une écriture obtenait sa session, le compte
     /// rouvert ne voit ni partir l'écriture d'avant, ni la sienne marquée à
     /// sa place — la nouvelle file reprend les mêmes rangs.

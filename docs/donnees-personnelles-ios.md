@@ -214,6 +214,12 @@ prend le compte et le nombre de ses ouvertures noté à la demande
 s'est rouvert depuis) ou `failed`. L'époque avance avant l'effacement, même
 s'il échoue. L'écran de la déconnexion qui s'en sert est celui de H2.
 
+Écart avec Android : une relève dont le compte est effacé en route n'accuse
+pas non plus les pages qu'elle avait écrites avant (D13 accuse le dernier
+curseur écrit, sans regarder l'époque). L'accusé ne borne que la purge du
+journal, et le compte effacé repart d'un instantané : il serait sans effet,
+mais il dirait au serveur ce que l'appareil n'a plus.
+
 `erased` vaut pour la **base active**. Une copie écartée (`Damaged-…`) peut
 encore contenir le compte : illisible par l'application, jamais rouverte, hors
 des sauvegardes, et elle tient aussi les autres comptes — l'effacer pour un
