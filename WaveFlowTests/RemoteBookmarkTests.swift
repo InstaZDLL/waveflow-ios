@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Testing
+import UIKit
 @testable import WaveFlow
 
 /// Ce que `PlaybackController` fait des signets d'une file du serveur (D29) :
@@ -203,12 +204,18 @@ struct RemoteBookmarkTests {
     }
 
     /// L'application passe en arrière-plan ou va s'arrêter : la piste garde
-    /// sa position, comme à l'arrêt du service d'Android.
+    /// sa position, comme à l'arrêt du service d'Android. Le retour au
+    /// premier plan, lui, n'écrit rien.
     @Test func leavingTheApplicationWritesThePosition() async {
-        let (player, store, _) = await startedAndHeld(at: 2_400)
+        let (player, store, _) = await startedAndHeld(at: 1_200)
 
-        player.keepBookmarkPosition()
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(bookmarkMs(store) == nil)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(bookmarkMs(store) == 1_200_000)
 
+        player.seek(to: 2_400)
+        NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
         #expect(bookmarkMs(store) == 2_400_000)
     }
 

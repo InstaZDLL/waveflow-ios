@@ -870,9 +870,8 @@ final class PlaybackController {
     }
 
     /// La position atteinte devient le signet d'une piste longue, sans rien
-    /// arrêter. Exposé pour les tests, qui ne peuvent ni arrêter
-    /// l'application ni la passer en arrière-plan.
-    func keepBookmarkPosition() {
+    /// arrêter.
+    private func keepBookmarkPosition() {
         bookmarks.trackLeft(at: bookmarkPosition)
     }
 
