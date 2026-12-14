@@ -4,25 +4,38 @@ import Testing
 
 /// Le store de l'historique : ce que l'accueil lit, et comment le lecteur y
 /// écrit.
+///
+/// Limité à une minute : c'est la seule borne de [waitForEntries], qui n'a
+/// pas d'échéance à elle.
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct PlayHistoryStoreTests {
 
-    /// Attend que le store ait reçu [count] entrées du flux, deux secondes au
-    /// plus : le flux arrive par une autre tâche, et un nombre fixe de
-    /// `yield` dépendrait de l'ordonnancement. Passé ce délai, le test échoue
-    /// en le disant plutôt que sur une assertion trompeuse.
+    /// Attend que le store ait reçu [count] entrées du flux : le flux arrive
+    /// par une autre tâche, et un nombre fixe de `yield` dépendrait de
+    /// l'ordonnancement.
+    ///
+    /// Aucune échéance d'horloge : les deux secondes d'avant, le runner chargé
+    /// de la CI les dépassait sans que le store soit en faute. C'est la limite
+    /// de temps de la suite qui borne une entrée qui ne vient pas, et elle
+    /// n'agit qu'en annulant le test : `Task.sleep` lève alors, et l'attente
+    /// échoue en le disant plutôt que de laisser une assertion trompeuse
+    /// juger un état jamais atteint.
     private func waitForEntries(
         _ store: PlayHistoryStore,
         count: Int,
         sourceLocation: SourceLocation = #_sourceLocation,
     ) async {
-        let deadline = ContinuousClock.now + .seconds(2)
         while store.entries.count != count || store.isLoading {
-            guard ContinuousClock.now < deadline else {
-                Issue.record("le store n'a pas reçu \(count) entrée(s) en 2 s", sourceLocation: sourceLocation)
+            do {
+                try await Task.sleep(for: .milliseconds(1))
+            } catch {
+                Issue.record(
+                    "le store n'a pas reçu \(count) entrée(s) avant la limite de temps du test",
+                    sourceLocation: sourceLocation,
+                )
                 return
             }
-            try? await Task.sleep(for: .milliseconds(1))
         }
     }
 
