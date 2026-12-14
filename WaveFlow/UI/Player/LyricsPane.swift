@@ -113,8 +113,9 @@ private struct SyncedLyrics: View {
                 .mask { EdgeFade(height: geometry.size.height) }
                 .onScrollPhaseChange { _, phase in
                     // Seul le doigt compte : les défilements du suivi sont
-                    // `.animating`, jamais `.interacting`.
-                    if phase == .interacting {
+                    // `.animating`, jamais `.interacting`. Un doigt posé sans
+                    // bouger (`.tracking`) suspend aussi la reprise.
+                    if phase == .interacting || phase == .tracking {
                         browsing = true
                         interacting = true
                     } else if phase == .idle, interacting {

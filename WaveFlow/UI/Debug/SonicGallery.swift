@@ -509,8 +509,9 @@ private struct PlayerPage: View {
             if GalleryLyrics.isRequested(in: arguments), !lyrics.isShown { lyrics.toggle() }
             if arguments.contains("sleep") { player.sleepTimer.start(minutes: 15) }
             if page == .queue {
-                // La file a quelque chose avant et après le morceau en cours.
-                player.skipNext()
+                // La file a quelque chose avant et après le morceau en cours ;
+                // avec des paroles, le morceau choisi pour elles reste en cours.
+                if !GalleryLyrics.isRequested(in: arguments) { player.skipNext() }
                 showsQueue = true
             }
             if paused {
