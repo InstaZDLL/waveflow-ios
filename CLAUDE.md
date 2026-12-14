@@ -591,7 +591,8 @@ comprise, au changement de piste, à la relance de la même, à l'arrêt et en q
 postées par le test —, effacement au terme, répétition depuis le début (lancement explicite repris), « Depuis le début » et son
 échec, avis retirés au compte quitté, réessai caduc après une écriture ou l'effacement du terme),
 `RemoteScrobbleTests` (AVFoundation, les écoutes au lecteur : signal au début réel du son, à la
-reprise et non à la pause, répétition et morceau suivant, écoute partie au serveur seul),
+reprise et non à la pause, répétition et morceau suivant, écoute partie au serveur seul, file
+orpheline sans signal même revenue à son compte et dont l'écoute reste au compte de la file),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,

@@ -540,8 +540,10 @@ struct ScrobbleStoreTests {
     }
 
     /// N2 : un identifiant qui n'est pas un UUID ne part pas. Le compte, lui,
-    /// est comparé par le client avant toute requête (N15,
-    /// `ScrobbleClientTests`).
+    /// ne se juge pas ici : le client refuse un autre compte que celui de la
+    /// session avant toute requête (N15, `ScrobbleClientTests`), et le lecteur
+    /// n'envoie rien pour une file orpheline, même revenue à son compte
+    /// (`RemoteScrobbleTests`).
     @Test func announcesNothingForAnIdentifierThatIsNotAUUID() async {
         let destination = InMemoryScrobbleDestination(holder: Self.ana)
         let store = store(destination)

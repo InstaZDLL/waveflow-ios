@@ -23,6 +23,7 @@ struct RemoteScrobbleTests {
     private typealias Fixture = RemoteCatalogFixture
 
     private static let account = CatalogAccount(server: URL(string: "https://192.0.2.1")!, username: "ana")
+    private static let other = CatalogAccount(server: URL(string: "https://192.0.2.1")!, username: "bea")
 
     /// Des identifiants du serveur : un autre ne part jamais (N2).
     private static let trackIDs = [
@@ -150,6 +151,31 @@ struct RemoteScrobbleTests {
         #expect(destination.announced.map(\.trackID) == Self.trackIDs)
     }
 
+    /// Une file orpheline n'envoie aucun signal, même revenue au compte de
+    /// la file : la session est de nouveau celle de ce compte, et le client
+    /// laisserait passer — seul le lecteur sait que la file a quitté son
+    /// compte entre-temps (`queueLeftItsAccount`).
+    @Test func announcesNothingForAnOrphanedQueueEvenBackUnderItsAccount() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        player.serverAccountChanged(to: nil)
+        scrobbles.update(account: nil)
+        player.serverAccountChanged(to: Self.account)
+        scrobbles.update(account: Self.account)
+        player.togglePlayPause()
+        await settle(scrobbles)
+        player.togglePlayPause()
+        await settle(scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        #expect(player.currentItem != nil)
+        #expect(destination.announced.count == 1)
+    }
+
     // MARK: - L'écoute
 
     /// N1 : vingt secondes jouées font une écoute, qui part au serveur sous
@@ -173,6 +199,25 @@ struct RemoteScrobbleTests {
             break
         }
         #expect(recorded.isEmpty)
+    }
+
+    /// N3 : l'écoute d'une file orpheline est celle du compte de la file, pas
+    /// de la session qui l'a remplacé ; elle attend le retour de ce compte,
+    /// et rien ne part sous l'autre.
+    @Test func keepsTheListenOfAnOrphanedQueueForItsAccount() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+
+        player.serverAccountChanged(to: Self.other)
+        scrobbles.update(account: Self.other)
+        sound.plays(through: 20.5)
+        while let flush = scrobbles.flushTask { await flush.value }
+
+        #expect(player.currentItem != nil)
+        #expect(scrobbles.pending.map(\.account) == [Self.account])
+        #expect(scrobbles.pending.map(\.trackID) == [Self.trackIDs[0]])
+        #expect(destination.calls.filter { !$0.isNowPlaying }.isEmpty)
     }
 }
 
