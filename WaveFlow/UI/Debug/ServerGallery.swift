@@ -577,6 +577,11 @@ private final class SlowSource: CatalogSource {
         return try await base.card(of: entity, for: account)
     }
 
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? {
+        try await wait()
+        return try await base.lyrics(trackID: trackID, for: account)
+    }
+
     private func wait() async throws {
         try await Task.sleep(for: .milliseconds(600))
     }

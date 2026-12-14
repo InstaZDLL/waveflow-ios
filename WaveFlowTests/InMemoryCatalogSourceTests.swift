@@ -336,6 +336,39 @@ struct InMemoryCatalogSourceTests {
         await #expect(throws: CancellationError.self) { try await ticket.value }
     }
 
+    // MARK: - Paroles
+
+    /// Les paroles d'un morceau ; `nil` pour un morceau qui n'en a pas ou
+    /// que le catalogue ne connaît pas — le 404 que le client réel lit comme
+    /// une absence (P4).
+    @Test func servesTheLyricsOfATrack() async throws {
+        let source = InMemoryCatalogSource(holder: Self.account)
+        source.lyrics["s1"] = .plain(["Un"])
+
+        #expect(try await source.lyrics(trackID: "s1", for: Self.account) == .plain(["Un"]))
+        #expect(try await source.lyrics(trackID: "inconnu", for: Self.account) == nil)
+        #expect(source.calls == [.lyrics(trackID: "s1"), .lyrics(trackID: "inconnu")])
+    }
+
+    /// Les gardes du ticket : rien ne part sous un autre compte, et rien ne
+    /// revient à un compte qui a changé pendant l'appel.
+    @Test func guardsLyricsLikeATicket() async {
+        let source = InMemoryCatalogSource(holder: Self.account)
+        source.lyrics["s1"] = .plain(["Un"])
+
+        await #expect(throws: CancellationError.self) {
+            try await source.lyrics(trackID: "s1", for: Self.other)
+        }
+        #expect(source.calls.isEmpty)
+
+        source.hold()
+        let lyrics = Task { try await source.lyrics(trackID: "s1", for: Self.account) }
+        await source.callReceived()
+        source.holder = Self.other
+        source.releaseHeld()
+        await #expect(throws: CancellationError.self) { try await lyrics.value }
+    }
+
     // MARK: - Fiches
 
     /// La fiche d'une piste, d'un album ou d'un artiste, seule (D27).

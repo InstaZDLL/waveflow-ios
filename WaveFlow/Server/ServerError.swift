@@ -42,7 +42,9 @@ nonisolated enum ServerError: Error, Equatable {
     /// Une écriture dont la réponse vient d'une autre adresse que celle
     /// demandée : un relais l'a redirigée — vers sa page de connexion, par
     /// exemple — et `URLSession` a suivi. Rien ne dit que le serveur l'a
-    /// reçue ; jamais produit par [from(status:body:)].
+    /// reçue ; jamais produit par [from(status:body:)]. Aussi une lecture qui
+    /// refuse les redirections — les paroles, la vérification d'une piste
+    /// écoutée — et en a reçu une.
     case redirected
 
     /// Tout le reste, y compris un 409 portant un code inconnu : le contrat

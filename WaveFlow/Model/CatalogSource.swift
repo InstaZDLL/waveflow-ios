@@ -88,6 +88,21 @@ protocol CatalogSource: AnyObject {
     /// serveur qui l'a rendu ; l'envoyer à un autre lui apprendrait le
     /// catalogue du premier.
     func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard
+
+    /// `GET /api/v2/tracks/{id}/lyrics` : les paroles du morceau `trackID`,
+    /// la première feuille du serveur (P4), ou `nil` s'il n'en a pas — liste
+    /// vide, ou morceau inconnu ou inaccessible (404). Tout autre refus lève
+    /// son erreur, un `429` compris : ce n'est pas une absence, et il ne doit
+    /// pas se garder comme telle.
+    ///
+    /// `account` est le compte de la file : comme pour
+    /// [streamTicket(trackID:for:)], **aucune demande ne part sous un
+    /// autre**, et une connexion qui change pendant l'appel le change en
+    /// `CancellationError`. Un renouvellement de session qui échoue sans
+    /// refus lève `SessionUnavailable` — son 404 n'est pas celui de la route,
+    /// et ferait croire le morceau sans paroles. Une redirection n'est jamais
+    /// suivie : elle lève `ServerError.redirected`.
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics?
 }
 
 /// Ce qui distingue un compte d'un autre : le serveur et l'utilisateur. Le

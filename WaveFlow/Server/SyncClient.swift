@@ -129,7 +129,9 @@ nonisolated struct OutgoingRequest {
     /// Vrai : une redirection n'est pas suivie, même pour un `GET` — le `3xx`
     /// ou une réponse venue d'une autre adresse lèvent
     /// `ServerError.redirected`. Pour la vérification d'une piste, dont la
-    /// réponse décide si une écoute est abandonnée.
+    /// réponse décide si une écoute est abandonnée, et pour les paroles, dont
+    /// le relais apprendrait sinon quel morceau joue. Une écriture n'en suit
+    /// jamais, quoi qu'on pose ici.
     var refusesRedirects: Bool
 
     init(

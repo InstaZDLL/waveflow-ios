@@ -27,7 +27,11 @@ import Foundation
 ///   ou qui cesse de l'être pendant que l'appel attend ;
 /// - la fiche d'une entité (D27) : la piste, l'album ou l'artiste seuls,
 ///   `.notFound` pour un inconnu, et le même refus que le ticket sous un
-///   autre compte que [holder].
+///   autre compte que [holder] ;
+/// - les paroles d'un morceau (P4) : celles de [lyrics], `nil` pour un
+///   morceau qui n'en a pas **ou** que le catalogue ne connaît pas — le 404
+///   que le client réel lit comme une absence —, et le même refus que le
+///   ticket sous un autre compte que [holder].
 ///
 /// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
 /// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
@@ -44,6 +48,7 @@ final class InMemoryCatalogSource: CatalogSource {
         case search(query: String, offset: Int, limit: Int)
         case streamTicket(trackID: String)
         case card(ServerEntity)
+        case lyrics(trackID: String)
     }
 
     /// Les appels reçus, dans l'ordre, refusés compris.
@@ -63,6 +68,10 @@ final class InMemoryCatalogSource: CatalogSource {
     /// serveur qui se trompe, ce que `FavoriteCards` ne doit pas poser sur la
     /// ligne demandée.
     var cardSubstitutes: [ServerEntity: ServerEntity] = [:]
+
+    /// Les paroles des morceaux, par identifiant : la première feuille que le
+    /// serveur rendrait, déjà lue.
+    var lyrics: [String: Lyrics] = [:]
 
     /// La durée de vie d'un ticket, celle du serveur par défaut.
     var ticketLifetime: TimeInterval = 3600
@@ -198,6 +207,22 @@ final class InMemoryCatalogSource: CatalogSource {
         }
         guard let card else { throw ServerError.notFound }
         return card
+    }
+
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? {
+        try Task.checkCancellation()
+        // Les gardes du ticket de flux : rien ne part sous un autre compte, et
+        // rien de ce qui revient après un changement de titulaire n'est à
+        // personne.
+        guard holder == account else { throw CancellationError() }
+        do {
+            try await answer(.lyrics(trackID: trackID))
+        } catch {
+            guard holder == account else { throw CancellationError() }
+            throw error
+        }
+        guard holder == account else { throw CancellationError() }
+        return lyrics[trackID]
     }
 
     // MARK: - Retenue

@@ -333,15 +333,17 @@ final class CatalogClient: CatalogSource {
         // Juste avant l'envoi, la session obtenue : rien ne part si l'appelant
         // a changé d'avis — une écriture retirée de sa file entre-temps.
         guard outgoing.beforeSending() else { throw OutgoingRequest.Withdrawn() }
+        let refusesRedirects = method != "GET" || outgoing.refusesRedirects
 
         let (data, response): (Data, URLResponse)
         do {
             // Une écriture ne suit jamais une redirection : un 307 renverrait
             // son corps et son identifiant d'opération à l'adresse désignée,
-            // un autre hôte peut-être. Le 3xx revient tel quel.
+            // un autre hôte peut-être. Le 3xx revient tel quel. Une lecture
+            // qui le demande non plus (`refusesRedirects`).
             (data, response) = try await session.data(
                 for: request,
-                delegate: method == "GET" && !outgoing.refusesRedirects ? nil : RedirectRefusal.shared,
+                delegate: refusesRedirects ? RedirectRefusal.shared : nil,
             )
         } catch let error as URLError where error.code == .cancelled {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
@@ -352,13 +354,13 @@ final class CatalogClient: CatalogSource {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 
         // Une écriture redirigée — par un relais vers sa page de connexion —
-        // n'est pas remise : le 3xx refusé plus haut, ou, si une redirection
+        // n'est pas remise, et une lecture qui refuse les redirections n'en
+        // lit pas la page : le 3xx refusé plus haut, ou, si une redirection
         // a malgré tout été suivie, une réponse venue d'une autre adresse.
         // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
         // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
         // une session que personne n'a refusée.
-        if method != "GET" || outgoing.refusesRedirects,
-           (300..<400).contains(status) || !Self.answeredFrom(request, response) {
+        if refusesRedirects, (300..<400).contains(status) || !Self.answeredFrom(request, response) {
             throw ServerError.redirected
         }
 

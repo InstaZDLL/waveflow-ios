@@ -717,6 +717,138 @@ struct CatalogClientTests {
         await #expect(throws: CancellationError.self) { try await card.value }
     }
 
+    // MARK: - Paroles
+
+    private nonisolated static let lyricsJSON = """
+        {"trackId":"6f1c1d2e-0000-4000-8000-000000000001","structuredLyrics":[
+         {"displayTitle":"Jóga","lang":"xxx","synced":true,"line":[{"start":1000,"value":"Un"}]},
+         {"displayTitle":"Jóga","lang":"xxx","synced":false,"line":[{"value":"Simple"}]}]}
+        """
+
+    /// Un `GET` avec le jeton, sur la route du morceau : la première feuille
+    /// (P4).
+    @Test func readsTheFirstLyricsSheetOfATrack() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(Self.lyricsJSON.utf8))
+
+        let lyrics = try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener)
+
+        #expect(lyrics == .synced([SyncedLine(start: 1_000, text: "Un")]))
+        let request = try #require(stub.served.first)
+        #expect(request.method == "GET")
+        #expect(request.url?.path() == "/api/v2/tracks/\(CatalogJSON.songID)/lyrics")
+        #expect(request.headers["Authorization"] == "Bearer wfa_stocke")
+    }
+
+    /// Le 404 dit l'absence, comme une liste sans feuille.
+    @Test func readsAMissingSheetAsNoLyrics() async throws {
+        let missing = StubServer()
+        missing.respond(status: 404, body: Data(#"{"code":"not_found","message":"Not found"}"#.utf8))
+        let empty = StubServer()
+        empty.respond(status: 200, body: Data(#"{"trackId":"x","structuredLyrics":[]}"#.utf8))
+
+        #expect(try await make(missing).lyrics(trackID: CatalogJSON.songID, for: listener) == nil)
+        #expect(try await make(empty).lyrics(trackID: CatalogJSON.songID, for: listener) == nil)
+    }
+
+    /// Un `429` n'a jamais dit qu'il n'y avait pas de paroles : il remonte.
+    @Test func reportsARateLimitAsARefusalNotAnAbsence() async {
+        let stub = StubServer()
+        stub.respond(status: 429, body: Data(#"{"code":"rate_limited","message":"Slow down"}"#.utf8))
+
+        await #expect(throws: ServerError.rateLimited) {
+            try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener)
+        }
+    }
+
+    /// Un jeton révoqué avant son échéance : renouvelé une fois, et les
+    /// paroles redemandées.
+    @Test func renewsTheSessionOnceForLyrics() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case (_, "Bearer wfa_abc"): (200, Data(Self.lyricsJSON.utf8))
+            default: (401, Data())
+            }
+        }
+
+        let lyrics = try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener)
+
+        #expect(lyrics == .synced([SyncedLine(start: 1_000, text: "Un")]))
+        let path = "/api/v2/tracks/\(CatalogJSON.songID)/lyrics"
+        #expect(stub.served.map { $0.url?.path() } == [path, "/api/v2/auth/refresh", path])
+    }
+
+    /// Le 404 de `auth/refresh` n'est pas celui des paroles : sans quoi le
+    /// morceau serait tenu pour sans paroles, et gardé tel, alors que le
+    /// serveur n'a jamais été interrogé sur lui.
+    @Test func lyricsWhoseRenewalFailsAreNotReportedMissing() async {
+        let refused = StubServer()
+        refused.respond { request in
+            request.url?.path() == "/api/v2/auth/refresh" ? (404, Data()) : (401, Data())
+        }
+
+        await #expect(throws: SessionUnavailable.self) {
+            try await make(refused).lyrics(trackID: CatalogJSON.songID, for: listener)
+        }
+    }
+
+    /// La file d'un autre compte ne demande rien sous la session du compte
+    /// courant : l'identifiant de son morceau n'a rien à apprendre à ce
+    /// serveur.
+    @Test func sendsNoLyricsRequestForAnotherAccount() async {
+        let stub = StubServer()
+        let client = make(stub)
+
+        await #expect(throws: CancellationError.self) {
+            try await client.lyrics(trackID: CatalogJSON.songID, for: CatalogAccount(server: address.origin, username: "autre"))
+        }
+        await #expect(throws: CancellationError.self) {
+            try await client.lyrics(trackID: CatalogJSON.songID, for: CatalogAccount(server: other.origin, username: "listener"))
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Le compte change pendant la lecture : les paroles de l'ancien ne sont
+    /// rendues à personne.
+    @Test func cancelsLyricsReadForTheAccountThatLeft() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            request.url?.path() == "/api/v2/oauth/token"
+                ? (200, Self.otherAccountTokens())
+                : (200, Data(Self.lyricsJSON.utf8))
+        }
+        stub.hold(path: "/api/v2/tracks/\(CatalogJSON.songID)/lyrics")
+        let connection = makeConnection(stub, storage: InMemorySessionStorage(stored()))
+        let client = CatalogClient(connection: connection, session: stub.session)
+
+        let lyrics = Task { try await client.lyrics(trackID: CatalogJSON.songID, for: listener) }
+        try await stub.requestReceived()
+        try await signIn(connection, to: address)
+        try #require(connection.connection?.session.username == "autre")
+        stub.releaseHeld()
+
+        await #expect(throws: CancellationError.self) { try await lyrics.value }
+    }
+
+    /// Une lecture du catalogue suit une redirection ; les paroles, non : le
+    /// relais qui renvoie ailleurs n'apprend pas quel morceau joue, et sa
+    /// page n'est pas lue comme une absence.
+    @Test func doesNotFollowARedirectForLyrics() async {
+        let stub = StubServer()
+        stub.redirect(
+            path: "/api/v2/tracks/\(CatalogJSON.songID)/lyrics",
+            to: URL(string: "https://ailleurs.example.com/collecte")!,
+        )
+        stub.respond(status: 200, body: Data(Self.lyricsJSON.utf8))
+
+        await #expect(throws: ServerError.redirected) {
+            try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener)
+        }
+        #expect(stub.served.isEmpty)
+    }
+
     // MARK: - Fixtures
 
     /// Un autre compte du même serveur. `expiresIn` sous la marge de
