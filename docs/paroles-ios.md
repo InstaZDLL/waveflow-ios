@@ -102,7 +102,9 @@ pas de vitesse de lecture : la prolongation est à vitesse 1.
 ### P15 — le parcours
 
 Un parcours est un défilement en phase `.interacting` (`onScrollPhaseChange`) :
-les défilements du suivi sont `.animating` et ne comptent pas. Non vérifié :
+les défilements du suivi sont `.animating` et ne comptent pas. Un doigt posé
+sans bouger (`.tracking`) n'en ouvre pas — un appui sur une ligne n'est pas
+un parcours —, mais suspend la reprise d'un parcours en cours. Non vérifié :
 le défilement au clavier et à trois doigts de VoiceOver, qui pourraient ne
 pas passer par `.interacting`.
 

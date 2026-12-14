@@ -124,9 +124,13 @@ private struct SyncedLyrics: View {
                 .onScrollPhaseChange { _, phase in
                     // Seul le doigt compte : les défilements du suivi sont
                     // `.animating`, jamais `.interacting`. Un doigt posé sans
-                    // bouger (`.tracking`) suspend aussi la reprise.
-                    if phase == .interacting || phase == .tracking {
+                    // bouger (`.tracking`) n'ouvre pas de parcours — un appui
+                    // sur une ligne n'en est pas un (P15) —, mais suspend la
+                    // reprise de celui qui court.
+                    if phase == .interacting {
                         browsing = true
+                        interacting = true
+                    } else if phase == .tracking, browsing {
                         interacting = true
                     } else if phase == .idle, interacting {
                         interacting = false
