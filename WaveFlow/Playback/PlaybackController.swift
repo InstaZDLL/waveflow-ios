@@ -17,9 +17,10 @@ import UIKit
 /// La file porte des fichiers de l'appareil **ou** des morceaux du serveur
 /// ([QueueTrack]), jamais les deux : chaque commande de lecture construit une
 /// file d'une seule source et remplace l'autre. Un morceau du serveur se lit
-/// par l'URL d'un ticket, demandée à son chargement ([StreamResolver]) ; il ne
-/// compte jamais d'écoute. Long, il reprend à son signet et le tient à jour
-/// ([PlayerBookmarks], D29).
+/// par l'URL d'un ticket, demandée à son chargement ([StreamResolver]) ; son
+/// écoute et son signal « en cours d'écoute » partent au serveur seul
+/// ([ScrobbleStore]), jamais dans l'historique de l'appareil. Long, il reprend
+/// à son signet et le tient à jour ([PlayerBookmarks], D29).
 @Observable
 @MainActor
 final class PlaybackController {
@@ -75,7 +76,7 @@ final class PlaybackController {
 
     // MARK: - Interne
 
-    private let player = AVPlayer()
+    private let player: AVPlayer
 
     /// L'item que joue le lecteur. Lu par les tests de la fin de morceau
     /// (`PlaybackEndTests`), qui ont à signaler la fin de l'item courant
@@ -93,6 +94,15 @@ final class PlaybackController {
     /// Ce qui distingue une écoute d'un survol, nourri par les tics de
     /// position et prévenu de chaque saut.
     @ObservationIgnored private var listening = ListeningTally()
+
+    /// Où vont les écoutes des morceaux du serveur, et leur signal « en
+    /// cours d'écoute » ; `nil` pour un lecteur qui n'envoie rien, celui des
+    /// tests qui n'en parlent pas.
+    @ObservationIgnored private let scrobbles: ScrobbleStore?
+
+    /// Quand signaler le morceau du serveur en cours : à son début réel, puis
+    /// à chaque reprise après une pause.
+    @ObservationIgnored private var nowPlaying = NowPlayingCue()
 
     // MARK: Morceaux du serveur
 
@@ -204,14 +214,23 @@ final class PlaybackController {
 
     /// - Parameter personalData: où lire et écrire les signets ; `nil` pour
     ///   un lecteur sans signets, celui des tests qui n'en parlent pas.
+    /// - Parameter scrobbles: où envoyer les écoutes des morceaux du serveur.
+    /// - Parameter player: le lecteur. Les tests des écoutes y mettent un
+    ///   `AVPlayer` dont ils tiennent l'état du son et les positions : dans la
+    ///   suite entière, un vrai fichier y restait sans se charger plus d'une
+    ///   minute (mesuré), quand il joue aussitôt seul.
     init(
         history: PlayHistoryStore,
         streams: StreamResolver,
         artwork: (any ServerArtworkSource)? = nil,
         personalData: PersonalDataStore? = nil,
+        scrobbles: ScrobbleStore? = nil,
+        player: AVPlayer = AVPlayer(),
         makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
     ) {
+        self.player = player
         self.history = history
+        self.scrobbles = scrobbles
         self.streams = streams
         self.artwork = artwork
         self.bookmarks = PlayerBookmarks(store: personalData)
@@ -460,7 +479,7 @@ final class PlaybackController {
         // sont dans [ListeningTally] et [QueueEnd], où elles se testent sans
         // lecteur.
         if let step {
-            listening.follow(step, songID: currentSong?.id)
+            listening.follow(step, track: currentTrack?.id)
             end.follow(step, from: origin)
         }
 
@@ -478,6 +497,8 @@ final class PlaybackController {
             // oublier à `PlayerBookmarks` que la piste vient de finir.
             seek(to: 0)
             beginReading(at: 0, afterNaturalEnd: true)
+            // Une nouvelle occurrence : un nouveau signal au début du son.
+            trackStarted(currentTrack)
             startPlayback()
 
         case .rewind:
@@ -509,9 +530,9 @@ final class PlaybackController {
         duration = track.duration
         // Un item neuf est une nouvelle écoute, même s'il porte le morceau
         // d'avant. Un fichier illisible ne fait jamais avancer la position :
-        // il ne compte pas. Un morceau du serveur ne compte jamais : sans
-        // identifiant local, le compte d'écoute n'a rien à rapporter.
-        listening.start(songID: track.listeningID)
+        // il ne compte pas.
+        listening.start(track.id)
+        trackStarted(track)
 
         switch track {
         case .local(let song):
@@ -705,6 +726,7 @@ final class PlaybackController {
         // La pause garde la position atteinte d'une piste longue (D29) — pendant
         // un ticket en route, l'endroit où elle reprendra.
         keepBookmarkPosition()
+        nowPlaying.paused()
         if resolving != nil {
             playsWhenResolved = false
             refreshPlayingState()
@@ -737,12 +759,36 @@ final class PlaybackController {
         end.loaded()
         position = 0
         duration = 0
-        listening.start(songID: nil)
+        listening.start(nil)
+        trackStarted(nil)
         artworkLoad?.cancel()
         artworkLoad = nil
         nowPlayingArtwork = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         refreshPlayingState()
+    }
+
+    // MARK: - En cours d'écoute
+
+    /// Une nouvelle occurrence commence — morceau chargé, répété, ou file
+    /// vidée : le signal du morceau quitté, s'il est encore en vol, est
+    /// périmé (N18), et celui-ci partira au début réel de son son (N14).
+    private func trackStarted(_ track: QueueTrack?) {
+        nowPlaying.trackStarted(track)
+        scrobbles?.withdrawNowPlaying()
+    }
+
+    /// Le son du morceau du serveur commence, ou reprend après une pause : le
+    /// serveur l'apprend. Lu à chaque notification du lecteur sur son état
+    /// réel — `.playing`, pas l'intention que l'écran montre : un chargement
+    /// ou un ticket en route ne joue encore rien. Un tampon vide en pleine
+    /// lecture n'arme rien ([NowPlayingCue]) : seule une pause le fait.
+    ///
+    /// Rien pour une file orpheline : son compte n'est plus celui de la
+    /// session, et l'état qu'elle poserait serait celui d'un compte quitté.
+    private func announceIfSoundStarted() {
+        guard player.timeControlStatus == .playing, !isOrphaned, let track = nowPlaying.playing() else { return }
+        scrobbles?.announceNowPlaying(track)
     }
 
     // MARK: - Session audio et observation
@@ -934,6 +980,7 @@ final class PlaybackController {
     /// signet d'une piste longue.
     private func systemPaused() {
         keepBookmarkPosition()
+        nowPlaying.paused()
     }
 
     private func tick(at time: CMTime) {
@@ -947,8 +994,13 @@ final class PlaybackController {
         guard player.currentItem != nil else { return }
         position = time.seconds.isFinite ? time.seconds : 0
 
-        if let listened = listening.observe(position: position) {
-            history.record(songID: listened)
+        // Un fichier va à l'historique de l'appareil ; un morceau du serveur
+        // au serveur seul, sous le compte de la file — même orpheline : son
+        // écoute attend le retour de ce compte (N3).
+        switch listening.observe(position: position) {
+        case .local(let songID): history.record(songID: songID)
+        case .remote(let account, let trackID): scrobbles?.record(trackID: trackID, as: account)
+        case nil: break
         }
 
         // La durée du tag peut manquer ou mentir : dès que l'item connaît la
@@ -1010,6 +1062,7 @@ final class PlaybackController {
     /// Recalcule l'état affiché à partir du lecteur, à chaque notification KVO.
     private func refreshPlayingState() {
         retryFailedRemoteItem()
+        announceIfSoundStarted()
         isPlaying = showsPlayingNow
         // Relancé — disque, écran verrouillé, casque —, le dernier morceau
         // rejoue : la file n'est plus au bout.

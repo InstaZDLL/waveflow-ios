@@ -29,16 +29,16 @@ struct QueueTrackTests {
         #expect(remote("t").id != remote("t", account: other).id)
     }
 
-    /// Ce qui compte une écoute ou retient un morceau lit [localSong] et
-    /// [listeningID] : rien pour un morceau du serveur, qui n'y entre
-    /// jamais.
+    /// Ce qui retient un morceau de l'appareil lit [localSong] : rien pour un
+    /// morceau du serveur, qui n'y entre jamais. Son écoute part au serveur,
+    /// sous le compte que porte son identifiant.
     @Test func givesNothingToTheHistoryForARemoteTrack() {
         let song = SongFixture.song("joga.m4a")
 
         #expect(remote("t").localSong == nil)
-        #expect(remote("t").listeningID == nil)
+        #expect(remote("t").id == .remote(account: Self.account, trackID: "t"))
         #expect(QueueTrack.local(song).localSong == song)
-        #expect(QueueTrack.local(song).listeningID == "joga.m4a")
+        #expect(QueueTrack.local(song).id == .local("joga.m4a"))
     }
 
     /// Les replis d'un `Song` : un tag absent se dit, il ne laisse pas de

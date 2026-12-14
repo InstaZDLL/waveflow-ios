@@ -1,0 +1,234 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import WaveFlow
+
+/// Ce que `PlaybackController` envoie au serveur d'un morceau du serveur :
+/// le signal « en cours d'écoute » au début réel du son et à chaque reprise,
+/// et l'écoute au serveur seul, jamais à l'historique de l'appareil.
+///
+/// Mac seulement (AVFoundation) : exclu du harnais Linux. Les tickets
+/// viennent d'`InMemoryCatalogSource`, chaque ticket ouvre un item qui ne
+/// charge jamais ([NeverLoading]), et le lecteur est un [ScriptedPlayer] :
+/// le test dit quand le son commence et quelles positions passent. Du vrai
+/// son fabriqué par le test jouait seul, mais restait sans se charger plus
+/// d'une minute dans la suite entière (mesuré), à côté des items des autres
+/// suites qui ne chargent jamais.
+///
+/// En série, comme `RemotePlaybackTests` : la notification de fin de morceau
+/// est commune à tous les lecteurs.
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct RemoteScrobbleTests {
+
+    private typealias Fixture = RemoteCatalogFixture
+
+    private static let account = CatalogAccount(server: URL(string: "https://192.0.2.1")!, username: "ana")
+
+    /// Des identifiants du serveur : un autre ne part jamais (N2).
+    private static let trackIDs = [
+        "11111111-2222-4333-8444-555555555555",
+        "66666666-7777-4888-9999-000000000000",
+    ]
+
+    private let songs = Self.trackIDs.map { Fixture.song($0, album: "A") }
+    private let destination = InMemoryScrobbleDestination(holder: Self.account)
+    private let history = InMemoryPlayHistoryRepository()
+    private let sound = ScriptedPlayer()
+
+    private func makePlayer() -> (PlaybackController, ScrobbleStore) {
+        let scrobbles = ScrobbleStore(destination: destination, storage: InMemoryScrobbleStorage())
+        scrobbles.update(account: Self.account)
+        let player = PlaybackController(
+            history: PlayHistoryStore(repository: history),
+            streams: StreamResolver(source: InMemoryCatalogSource(
+                albums: [RemoteAlbumDetail(album: Fixture.album("A"), songs: songs)],
+                holder: Self.account,
+            )),
+            scrobbles: scrobbles,
+            player: sound,
+            makeItem: { NeverLoading.item(for: $0) },
+        )
+        player.serverAccountChanged(to: Self.account)
+        return (player, scrobbles)
+    }
+
+    /// Laisse passer les notifications du lecteur — relues sur le main actor
+    /// par une tâche — et les signaux qu'elles font partir.
+    private func settle(_ scrobbles: ScrobbleStore) async {
+        for _ in 0..<5 { await Task.yield() }
+        await scrobbles.waitForAnnouncements()
+    }
+
+    /// Lance `songs` depuis `startIndex` et attend leur ticket : le lecteur a
+    /// reçu l'ordre de jouer, le son n'a pas commencé.
+    private func start(
+        _ player: PlaybackController,
+        _ scrobbles: ScrobbleStore,
+        at startIndex: Int = 0,
+    ) async {
+        player.play(songs, startIndex: startIndex, account: Self.account)
+        await player.resolving?.value
+        await settle(scrobbles)
+    }
+
+    // MARK: - En cours d'écoute
+
+    /// N14 : au début réel du son, pas au chargement ni à l'ordre de jouer,
+    /// et sous le compte de la file.
+    @Test func announcesWhenTheSoundStartsNotBefore() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        #expect(player.currentItem != nil)
+        #expect(sound.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+        #expect(destination.announced.isEmpty)
+
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        #expect(destination.announced.map(\.trackID) == [Self.trackIDs[0]])
+        #expect(destination.announced.first?.account == Self.account)
+    }
+
+    /// N17 remplacée : la pause n'envoie rien, la reprise renvoie. Un tampon
+    /// qui se vide en pleine lecture n'est pas une pause : le son qui revient
+    /// ne renvoie rien.
+    @Test func announcesAgainOnResumeButNotOnPauseNorAfterAStall() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        sound.stalls()
+        await settle(scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+        #expect(destination.announced.count == 1)
+
+        player.togglePlayPause()
+        await settle(scrobbles)
+        #expect(destination.announced.count == 1)
+
+        player.togglePlayPause()
+        await settle(scrobbles)
+        #expect(destination.announced.count == 1)
+        sound.soundStarts()
+        await settle(scrobbles)
+        #expect(destination.announced.map(\.trackID) == [Self.trackIDs[0], Self.trackIDs[0]])
+    }
+
+    /// Une répétition du même morceau est une nouvelle occurrence, et un
+    /// nouveau signal — sans pause demandée entre les deux.
+    @Test func announcesARepeatAgain() async {
+        let (player, scrobbles) = makePlayer()
+        while player.repeatMode != .one { player.cycleRepeatMode() }
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        sound.reachesTheEnd()
+        await settle(scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        #expect(destination.announced.map(\.trackID) == [Self.trackIDs[0], Self.trackIDs[0]])
+    }
+
+    /// Le morceau suivant est une nouvelle occurrence, au début de son son.
+    @Test func announcesTheNextTrack() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        player.skipNext()
+        await player.resolving?.value
+        await settle(scrobbles)
+        #expect(destination.announced.count == 1)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        #expect(destination.announced.map(\.trackID) == Self.trackIDs)
+    }
+
+    // MARK: - L'écoute
+
+    /// N1 : vingt secondes jouées font une écoute, qui part au serveur sous
+    /// le compte de la file, et n'entre pas dans l'historique de l'appareil.
+    @Test func sendsARemoteListenToTheServerOnly() async throws {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+
+        sound.plays(through: 19.5)
+        await settle(scrobbles)
+        #expect(destination.submitted.isEmpty)
+        sound.plays(through: 20.5, from: 20)
+        while let flush = scrobbles.flushTask { await flush.value }
+
+        #expect(destination.submitted.map(\.trackID) == [Self.trackIDs[0]])
+        #expect(destination.submitted.first?.account == Self.account)
+        var recorded: [PlayHistoryEntry] = []
+        for try await entries in history.recent(limit: 10) {
+            recorded = entries
+            break
+        }
+        #expect(recorded.isEmpty)
+    }
+}
+
+/// Un `AVPlayer` dont le test tient l'état du son et les positions, comme
+/// le vrai les donne : jouer met en attente du son, qui commence quand le
+/// test le dit ; la pause, la fin d'un morceau et un tampon vide sont des
+/// états que le lecteur relit par KVO ; une position passe par l'observateur
+/// périodique que le lecteur a posé.
+///
+/// L'item reste celui du lecteur réel (un [NeverLoading]) : seul l'état du
+/// son est tenu à la main.
+private nonisolated final class ScriptedPlayer: AVPlayer {
+
+    private var sound = AVPlayer.TimeControlStatus.paused
+    private var tick: ((CMTime) -> Void)?
+
+    override var timeControlStatus: AVPlayer.TimeControlStatus { sound }
+
+    override func play() { set(.waitingToPlayAtSpecifiedRate) }
+
+    override func pause() { set(.paused) }
+
+    override func addPeriodicTimeObserver(
+        forInterval interval: CMTime,
+        queue: dispatch_queue_t?,
+        using block: @escaping @Sendable (CMTime) -> Void,
+    ) -> Any {
+        tick = block
+        return super.addPeriodicTimeObserver(forInterval: interval, queue: queue, using: block)
+    }
+
+    /// Le son commence, ou revient.
+    func soundStarts() { set(.playing) }
+
+    /// Le tampon se vide en pleine lecture : le lecteur attend, sans pause.
+    func stalls() { set(.waitingToPlayAtSpecifiedRate) }
+
+    /// L'item courant va au bout : `AVPlayer` s'arrête (`actionAtItemEnd`
+    /// vaut `.pause`) et le signale.
+    func reachesTheEnd() {
+        set(.paused)
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: currentItem)
+    }
+
+    /// Les positions de `start` à `end`, toutes les demi-secondes, comme
+    /// l'observateur périodique les livre en lecture.
+    func plays(through end: Double, from start: Double = 0) {
+        for position in stride(from: start, through: end, by: 0.5) {
+            tick?(CMTime(seconds: position, preferredTimescale: 600))
+        }
+    }
+
+    private func set(_ next: AVPlayer.TimeControlStatus) {
+        guard next != sound else { return }
+        willChangeValue(forKey: "timeControlStatus")
+        sound = next
+        didChangeValue(forKey: "timeControlStatus")
+    }
+}

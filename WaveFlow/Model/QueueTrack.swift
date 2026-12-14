@@ -20,11 +20,13 @@ nonisolated struct RemoteTrack: Hashable, Sendable {
 /// permettrait ; c'est `PlaybackController`, qui seul construit des files, qui
 /// l'exclut.
 ///
-/// Tout ce qui retient des morceaux par leur identifiant — l'historique
-/// d'écoute, les playlists, « Reprendre », la suggestion du jour — lit
-/// [localSong], jamais cette valeur : un morceau du serveur n'y entre pas, et
-/// son identifiant ([ID.remote]) ne peut pas se confondre avec le chemin
-/// relatif d'un `Song`.
+/// Tout ce qui retient des morceaux de l'appareil par leur identifiant —
+/// l'historique d'écoute, les playlists, « Reprendre », la suggestion du
+/// jour — lit [localSong], jamais cette valeur : un morceau du serveur n'y
+/// entre pas, et son identifiant ([ID.remote]) ne peut pas se confondre avec
+/// le chemin relatif d'un `Song`. Le compte d'écoute (`ListeningTally`) suit
+/// [id] : l'écoute d'un fichier va à l'historique de l'appareil, celle d'un
+/// morceau du serveur au serveur seul, sous le compte de [ID.remote].
 nonisolated enum QueueTrack: Identifiable, Hashable, Sendable {
 
     case local(Song)
@@ -50,11 +52,6 @@ nonisolated enum QueueTrack: Identifiable, Hashable, Sendable {
     var localSong: Song? {
         if case .local(let song) = self { song } else { nil }
     }
-
-    /// Ce que le compte d'écoute rapporte à l'historique : le chemin du
-    /// fichier, jamais rien pour un morceau du serveur — une écoute distante
-    /// n'est comptée ni ici ni sur le serveur.
-    var listeningID: String? { localSong?.id }
 
     /// Le morceau du serveur, `nil` pour un fichier de l'appareil.
     var remoteTrack: RemoteTrack? {

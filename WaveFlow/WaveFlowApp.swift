@@ -23,6 +23,7 @@ struct WaveFlowApp: App {
     @State private var catalogStore: CatalogStore
     @State private var serverArtwork: ServerArtworkLoader
     @State private var personalData: PersonalDataStore
+    @State private var scrobbles: ScrobbleStore
 
     /// Playlists et historique viennent de la même ouverture de la base locale
     /// ([LocalDatabase]) : un seul conteneur, et un seul avis s'il ne se relit
@@ -65,11 +66,17 @@ struct WaveFlowApp: App {
         // le même store que les écrans, pour que la pastille Favoris montre
         // aussitôt ce qu'une pause a posé.
         _personalData = State(initialValue: personalData)
+        // Les écoutes des morceaux du serveur partent par le même client, sous
+        // le compte de la file : le lecteur les note, `RootView` dit le compte
+        // ouvert et relance l'envoi au premier plan.
+        let scrobbles = Self.makeScrobbles(connection)
+        _scrobbles = State(initialValue: scrobbles)
         _player = State(initialValue: PlaybackController(
             history: stores.history,
             streams: StreamResolver(source: Self.streamSource(connection)),
             artwork: Self.artworkSource(artworkLoader),
             personalData: personalData,
+            scrobbles: scrobbles,
         ))
     }
 
@@ -106,6 +113,7 @@ struct WaveFlowApp: App {
             .environment(catalogStore)
             .environment(\.serverArtwork, serverArtwork)
             .environment(personalData)
+            .environment(scrobbles)
     }
 
     /// Les données personnelles du compte : le serveur connecté et leur base
@@ -118,6 +126,23 @@ struct WaveFlowApp: App {
         if SonicGallery.isRequested { return ServerGalleryPage.personalData() }
         #endif
         return PersonalDataStore(source: CatalogClient(connection: connection), repository: PersonalDatabase.open())
+    }
+
+    /// Les écoutes envoyées au serveur, avec leur file sur disque
+    /// (`ScrobbleFile`). La galerie n'écrit pas dans la vraie file, ni
+    /// n'envoie quoi que ce soit à un serveur : ses morceaux n'existent nulle
+    /// part.
+    private static func makeScrobbles(_ connection: ServerConnection) -> ScrobbleStore {
+        #if DEBUG
+        if SonicGallery.isRequested {
+            return ScrobbleStore(destination: InMemoryScrobbleDestination(), storage: InMemoryScrobbleStorage())
+        }
+        #endif
+        return ScrobbleStore(
+            destination: CatalogClient(connection: connection),
+            storage: ScrobbleFile.standard(),
+            network: NetworkReturnMonitor(),
+        )
     }
 
     /// Relit la session, en effaçant d'abord les comptes fermés pour effacer

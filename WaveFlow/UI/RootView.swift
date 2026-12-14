@@ -51,6 +51,7 @@ struct RootView: View {
     @Environment(ServerConnection.self) private var serverConnection
     @Environment(CatalogStore.self) private var catalog
     @Environment(PersonalDataStore.self) private var personalData
+    @Environment(ScrobbleStore.self) private var scrobbles
     @Environment(\.scenePhase) private var scenePhase
 
     /// Le thème choisi dans les réglages, posé sur toute la fenêtre.
@@ -220,6 +221,9 @@ struct RootView: View {
             // attend après un échec, c'est le premier plan qui la relance.
             personalData.refresh()
             personalData.flushWrites()
+            // Les écoutes aussi : iOS a pu suspendre l'application pendant
+            // l'attente qui suit un échec (N12).
+            scrobbles.flush()
         }
         // Le tirage se refait quand la bibliothèque ou l'historique changent —
         // une écoute notée peut changer ce qui se suggère (S9). Ici et non dans
@@ -243,6 +247,9 @@ struct RootView: View {
             // Les données personnelles suivent le même compte : son ouverture
             // relance une relève et la file de ses écritures (D10, D19).
             personalData.update(account: account)
+            // Les écoutes de ce compte partent à son ouverture (N12) ; celles
+            // des autres attendent le leur (N3).
+            scrobbles.update(account: account)
             if account == nil { serverPath = [] }
         }
         // Après `fullScreenCover` : le lecteur plein écran le reçoit aussi.
