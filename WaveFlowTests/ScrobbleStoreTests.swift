@@ -1,0 +1,574 @@
+import Foundation
+import Testing
+@testable import WaveFlow
+
+/// L'envoi des écoutes au serveur et le signal « en cours d'écoute » : la
+/// file sur disque, le tableau des réponses, le rythme et les réveils, contre
+/// `InMemoryScrobbleDestination`, qui refuse comme le client réel.
+@Suite(.timeLimit(.minutes(1)))
+struct ScrobbleStoreTests {
+
+    private static let ana = CatalogAccount(server: URL(string: "https://music.example.com")!, username: "ana")
+    private static let bea = CatalogAccount(server: URL(string: "https://music.example.com")!, username: "bea")
+    private static let trackID = "11111111-2222-4333-8444-555555555555"
+    private static let otherTrackID = "66666666-7777-4888-9999-000000000000"
+
+    private static let neverEnding: (Duration) async throws -> Void = { _ in
+        try await Task.sleep(for: .seconds(1_000_000))
+    }
+
+    private func store(
+        _ destination: InMemoryScrobbleDestination,
+        _ storage: (any ScrobbleStorage)? = nil,
+        network: (any NetworkReturnWatch)? = nil,
+        retryPause: @escaping (Duration) async throws -> Void = Self.neverEnding,
+    ) -> ScrobbleStore {
+        ScrobbleStore(
+            destination: destination,
+            storage: storage ?? InMemoryScrobbleStorage(),
+            network: network,
+            retryPause: retryPause,
+            now: { Date(timeIntervalSince1970: 1_700_000_000) },
+        )
+    }
+
+    /// Attend la fin de la tournée en cours et de celles qu'elle relance.
+    private func settle(_ store: ScrobbleStore) async {
+        while let flush = store.flushTask { await flush.value }
+    }
+
+    // MARK: - La file
+
+    /// N5 : l'écoute est sur disque quand le serveur la reçoit, avec son
+    /// identifiant d'opération.
+    @Test func writesTheListenBeforeSendingIt() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let storage = InMemoryScrobbleStorage()
+        var onDisk: [[PendingScrobble]] = []
+        destination.onSubmit = { _ in onDisk.append(storage.scrobbles) }
+        let store = store(destination, storage)
+        store.update(account: Self.ana)
+
+        #expect(store.record(trackID: Self.trackID, as: Self.ana))
+        await settle(store)
+
+        let sent = destination.submitted
+        #expect(sent.count == 1)
+        #expect(onDisk.first?.map(\.operationID) == sent.map(\.operationID))
+        #expect(sent.first?.playedAtMs == 1_700_000_000_000)
+        // Reçue : elle sort de la file, sur disque aussi.
+        #expect(storage.scrobbles.isEmpty)
+    }
+
+    /// N5 : une file qui ne s'écrit pas ne prend pas l'écoute, et rien ne
+    /// part.
+    @Test func dropsAListenTheDiskRefuses() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let storage = InMemoryScrobbleStorage()
+        storage.failsToSave = true
+        let store = store(destination, storage)
+        store.update(account: Self.ana)
+
+        #expect(!store.record(trackID: Self.trackID, as: Self.ana))
+        await settle(store)
+
+        #expect(destination.calls.isEmpty)
+        #expect(store.pending.isEmpty)
+    }
+
+    /// Une file qu'on n'a pas su lire n'est jamais réécrite à l'aveugle.
+    @Test func neverOverwritesAQueueItCouldNotRead() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let kept = PendingScrobble(account: Self.ana, trackID: Self.trackID, playedAt: Date())
+        let storage = InMemoryScrobbleStorage([kept])
+        storage.failsToLoad = true
+        let store = store(destination, storage)
+
+        #expect(!store.record(trackID: Self.otherTrackID, as: Self.ana))
+        #expect(storage.scrobbles == [kept])
+        #expect(storage.saves == 0)
+
+        // Lisible de nouveau : rien n'est perdu.
+        storage.failsToLoad = false
+        store.update(account: Self.ana)
+        await settle(store)
+        #expect(destination.submitted.map(\.operationID) == [kept.operationID])
+    }
+
+    /// N2 : un identifiant qui n'est pas un UUID n'entre pas en file.
+    @Test func refusesATrackThatIsNotAServerOne() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        #expect(!store.record(trackID: "Musique/joga.m4a", as: Self.ana))
+        await settle(store)
+
+        #expect(destination.calls.isEmpty)
+    }
+
+    /// N13 : ce qui reste en file repart au lancement suivant, sur le vrai
+    /// fichier.
+    @Test func sendsWhatTheLastLaunchLeftBehind() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "ScrobbleStoreTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "PendingScrobbles.json")
+
+        // Un premier lancement, sans session : l'écoute attend.
+        let before = store(InMemoryScrobbleDestination(), ScrobbleFile(url: file))
+        #expect(before.record(trackID: Self.trackID, as: Self.ana))
+        let operation = try #require(before.pending.first?.operationID)
+
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let after = store(destination, ScrobbleFile(url: file))
+        after.update(account: Self.ana)
+        await settle(after)
+
+        #expect(destination.submitted.map(\.operationID) == [operation])
+        #expect(try ScrobbleFile(url: file).load().isEmpty)
+    }
+
+    // MARK: - Les comptes
+
+    /// N3 : une écoute ne part que vers son compte ; les autres attendent le
+    /// leur, sans essai compté, et partent à son ouverture.
+    @Test func sendsEachListenToItsOwnAccountOnly() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.bea)
+        let store = store(destination)
+        store.update(account: Self.bea)
+
+        // Une file orpheline : son morceau finit sous le compte quitté.
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.record(trackID: Self.otherTrackID, as: Self.bea)
+        await settle(store)
+
+        #expect(destination.submitted.map(\.trackID) == [Self.otherTrackID])
+        #expect(destination.submitted.map(\.account) == [Self.bea])
+        #expect(store.pending.map(\.account) == [Self.ana])
+        #expect(store.pending.first?.failures == 0)
+
+        destination.holder = Self.ana
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.map(\.account) == [Self.bea, Self.ana])
+        #expect(store.pending.isEmpty)
+    }
+
+    /// N3 : une déconnexion ne vide rien ; le retour du compte envoie.
+    @Test func keepsListensAcrossASignOut() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let store = store(destination)
+        store.update(account: nil)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        #expect(destination.calls.isEmpty)
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.count == 1)
+    }
+
+    /// Le client lève une annulation quand la session a changé pendant
+    /// l'envoi : l'écoute reste, sans essai compté, et rien n'attend.
+    @Test func waitsWithoutCountingWhenTheSessionChangedMeanwhile() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [CancellationError()]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.first?.failures == 0)
+        #expect(store.retryTask == nil)
+    }
+
+    // MARK: - Les réponses (N8)
+
+    /// Pas de réseau, une semaine durant : aucun essai compté (N9).
+    @Test func countsNoFailureWithoutNetwork() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = Array(repeating: URLError(.notConnectedToInternet), count: 15)
+        let store = store(destination)
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        for _ in 1..<15 {
+            store.flush()
+            await settle(store)
+        }
+
+        #expect(destination.submitted.count == 15)
+        #expect(store.pending.count == 1)
+        #expect(store.pending.first?.failures == 0)
+        // Le même identifiant d'opération à chaque essai (N6).
+        #expect(Set(destination.submitted.map(\.operationID)).count == 1)
+    }
+
+    /// Ce qui ne compte pas d'essai : l'écoute reste, et la tournée attend.
+    @Test(arguments: [
+        ServerError.redirected,
+        .unavailable,
+        .rateLimited,
+        .unexpected(status: 502, code: nil),
+        .unexpected(status: 504, code: nil),
+        .unexpected(status: 200, code: nil),
+        .unexpected(status: 302, code: nil),
+    ])
+    func keepsWithoutCounting(error: ServerError) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [error]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.first?.failures == 0)
+        #expect(store.retryTask != nil)
+    }
+
+    /// Un renouvellement de session qui échoue sans refus : l'écoute n'est
+    /// pas partie.
+    @Test func keepsWithoutCountingWhenTheSessionCannotBeRenewed() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [SessionUnavailable(underlying: ServerError.notFound)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.first?.failures == 0)
+        #expect(store.retryTask != nil)
+    }
+
+    /// Un refus de la session — deux 401, ou un 403 — attend un réveil, sans
+    /// essai compté ni minuterie.
+    @Test(arguments: [ServerError.unauthorized, .forbidden])
+    func waitsForAWakeWhenTheSessionIsRefused(error: ServerError) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [error]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.first?.failures == 0)
+        #expect(store.retryTask == nil)
+
+        store.flush()
+        await settle(store)
+        #expect(store.pending.isEmpty)
+    }
+
+    /// 404 et 409 `conflict` ne changeront pas : l'écoute sort, et la tournée
+    /// continue avec la suivante.
+    @Test(arguments: [ServerError.notFound, .operationConflict])
+    func abandonsWhatWillNeverChange(error: ServerError) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [error]
+        let store = store(destination)
+        store.update(account: nil)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.map(\.trackID) == [Self.trackID, Self.otherTrackID])
+        #expect(store.pending.isEmpty)
+        #expect(store.retryTask == nil)
+    }
+
+    /// Le reste compte un essai — un 409 au code inconnu compris : jamais sur
+    /// le statut seul —, et le dixième abandonne (N9).
+    @Test(arguments: [
+        ServerError.unexpected(status: 500, code: nil),
+        ServerError.unexpected(status: 400, code: nil),
+        ServerError.validation(message: nil),
+        ServerError.cursorExpired,
+        ServerError.unexpected(status: 409, code: "autre"),
+    ] as [any Error & Sendable])
+    func countsEveryOtherFailureUpToTen(error: any Error & Sendable) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = Array(repeating: error, count: ScrobbleQueue.maxFailures)
+        let store = store(destination)
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        #expect(store.pending.first?.failures == 1)
+
+        for _ in 2..<ScrobbleQueue.maxFailures {
+            store.flush()
+            await settle(store)
+        }
+        #expect(store.pending.first?.failures == 9)
+
+        store.flush()
+        await settle(store)
+        #expect(store.pending.isEmpty)
+    }
+
+    /// Une réponse illisible compte aussi.
+    @Test func countsAnUnreadableAnswer() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: ""))]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.first?.failures == 1)
+    }
+
+    // MARK: - Le rythme
+
+    /// N10 : la plus ancienne d'abord, une à la fois, et le premier échec
+    /// arrête la tournée.
+    @Test func stopsTheRoundAtTheFirstFailure() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let store = store(destination)
+        store.update(account: nil)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+        destination.submitFailures = [URLError(.timedOut)]
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.map(\.trackID) == [Self.trackID])
+        #expect(store.pending.count == 2)
+    }
+
+    /// N11 : 30 s, puis le double à chaque échec, sans dépasser 30 min ; un
+    /// envoi réussi ramène à 30 s.
+    @Test func doublesTheWaitUpToHalfAnHour() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = Array(repeating: URLError(.timedOut), count: 8)
+        var waited: [Duration] = []
+        let store = store(destination, retryPause: { waited.append($0) })
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+
+        while store.flushTask != nil || store.retryTask != nil {
+            await store.flushTask?.value
+            await store.retryTask?.value
+        }
+
+        #expect(waited.map { $0.components.seconds } == [30, 60, 120, 240, 480, 960, 1_800, 1_800])
+        #expect(store.pending.isEmpty)
+        #expect(store.retryDelay == .seconds(30))
+    }
+
+    /// N12 : au retour au premier plan, `RootView` relance l'envoi — iOS a pu
+    /// suspendre l'application pendant l'attente.
+    @Test func resumesSendingOnTheReturnToTheForeground() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [URLError(.timedOut)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        #expect(store.retryTask != nil)
+
+        // Ce que fait `RootView` quand la scène redevient active.
+        store.flush()
+        await settle(store)
+
+        #expect(destination.submitted.count == 2)
+        #expect(store.pending.isEmpty)
+        #expect(store.retryTask == nil)
+    }
+
+    /// N12 : une écoute notée pendant l'attente relance aussitôt.
+    @Test func aNewListenCutsTheWaitShort() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [URLError(.timedOut)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.map(\.trackID) == [Self.trackID, Self.trackID, Self.otherTrackID])
+        #expect(store.pending.isEmpty)
+    }
+
+    // MARK: - Le réseau
+
+    /// N12 : le retour du réseau pendant l'attente relance une tournée.
+    @Test func networkReturnDuringTheWaitSendsAgain() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [URLError(.notConnectedToInternet)]
+        let network = FakeNetwork()
+        let store = store(destination, network: network)
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        #expect(store.retryTask != nil)
+        #expect(network.isWatching)
+
+        network.returns()
+        await settle(store)
+
+        #expect(destination.submitted.count == 2)
+        #expect(store.pending.isEmpty)
+        // La file vide, le suivi se ferme.
+        #expect(!network.isWatching)
+    }
+
+    /// N12 : un réseau revenu pendant la requête qui échoue compte : la
+    /// tournée suivante part sans attendre.
+    @Test func networkReturnDuringTheFailedRequestSendsAgain() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [URLError(.networkConnectionLost)]
+        let network = FakeNetwork()
+        destination.onSubmit = { _ in if destination.submitted.count == 1 { network.returns() } }
+        let store = store(destination, network: network)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.count == 2)
+        #expect(store.pending.isEmpty)
+    }
+
+    /// N12 : un retour vu pendant un envoi réussi désigne le réseau même de
+    /// la requête suivante : il n'écourte pas l'attente de son échec.
+    @Test func anOlderReturnDoesNotCutTheWait() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let network = FakeNetwork()
+        destination.onSubmit = { _ in
+            switch destination.submitted.count {
+            case 1: network.returns()
+            case 2: destination.submitFailures = [URLError(.timedOut)]
+            default: break
+            }
+        }
+        let store = store(destination, network: network)
+        store.update(account: nil)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.count == 2)
+        #expect(store.pending.count == 1)
+        #expect(store.retryTask != nil)
+    }
+
+    /// Sans session, ni suivi ouvert ni minuterie : seul un réveil relance.
+    @Test func watchesNothingWhileBlocked() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.unauthorized]
+        let network = FakeNetwork()
+        let store = store(destination, network: network)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        network.returns()
+        await settle(store)
+
+        #expect(!network.isWatching)
+        #expect(destination.submitted.count == 1)
+    }
+
+    // MARK: - En cours d'écoute
+
+    private static func remote(_ id: String = trackID, _ account: CatalogAccount = ana) -> RemoteTrack {
+        RemoteTrack(song: RemoteCatalogFixture.song(id), account: account)
+    }
+
+    /// N14 : sans identifiant d'opération ni date, sous le compte du morceau,
+    /// et jamais en file.
+    @Test func announcesWithoutQueueing() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let store = store(destination)
+
+        store.announceNowPlaying(Self.remote())
+        await store.waitForAnnouncements()
+
+        #expect(destination.announced == [.init(trackID: Self.trackID, account: Self.ana, operationID: nil, playedAtMs: nil)])
+        #expect(store.pending.isEmpty)
+    }
+
+    /// N18 : un seul signal en vol ; le suivant part une fois l'ancien fini,
+    /// annulé par lui.
+    @Test func keepsOneAnnouncementInFlight() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.holdsAnnouncements = true
+        let store = store(destination)
+
+        store.announceNowPlaying(Self.remote())
+        while destination.announcementsInFlight == 0 { await Task.yield() }
+        store.announceNowPlaying(Self.remote(Self.otherTrackID))
+        store.announceNowPlaying(Self.remote())
+        while destination.announced.count < 2 { await Task.yield() }
+        destination.releaseAnnouncements()
+        await store.waitForAnnouncements()
+
+        #expect(destination.mostAnnouncementsInFlight == 1)
+        // Le second, annulé par le troisième avant de partir, ne part pas.
+        #expect(destination.announced.map(\.trackID) == [Self.trackID, Self.trackID])
+    }
+
+    /// Un autre morceau commence : le signal en vol est périmé.
+    @Test func withdrawsTheAnnouncementInFlight() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.holdsAnnouncements = true
+        let store = store(destination)
+
+        store.announceNowPlaying(Self.remote())
+        while destination.announcementsInFlight == 0 { await Task.yield() }
+        store.withdrawNowPlaying()
+        await store.waitForAnnouncements()
+
+        #expect(destination.announcementsInFlight == 0)
+    }
+
+    /// N15 : sous un autre compte que celui de la session, rien ne part ; N2 :
+    /// ni un identifiant qui n'est pas un UUID.
+    @Test func announcesNothingForAnotherAccountNorAFile() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.bea)
+        let store = store(destination)
+
+        store.announceNowPlaying(Self.remote())
+        store.announceNowPlaying(Self.remote("Musique/joga.m4a", Self.bea))
+        await store.waitForAnnouncements()
+
+        #expect(destination.calls.isEmpty)
+    }
+}
+
+/// Un suivi du réseau dont le test décide des retours.
+private final class FakeNetwork: NetworkReturnWatch {
+
+    private var onReturn: (@MainActor () -> Void)?
+
+    var isWatching: Bool { onReturn != nil }
+
+    func start(_ onReturn: @escaping @MainActor () -> Void) {
+        self.onReturn = onReturn
+    }
+
+    func stop() {
+        onReturn = nil
+    }
+
+    func returns() {
+        onReturn?()
+    }
+}

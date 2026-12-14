@@ -227,7 +227,7 @@ final class CatalogClient: CatalogSource {
     ) async throws -> Payload {
         do {
             return try await send(method, path, query: query, request: request, with: first)
-        } catch ServerError.unauthorized {
+        } catch ServerError.unauthorized where request.replaysAfterRefusal {
             // Un refus tardif, arrivé sous un autre compte ou après une
             // déconnexion, ne porte que sur la session d'avant : renouveler
             // maintenant lancerait le rafraîchissement du nouveau compte — ou

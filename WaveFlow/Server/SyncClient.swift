@@ -115,16 +115,23 @@ nonisolated struct OutgoingRequest {
     /// dit `CatalogSource`.
     var separatesSessionFailures: Bool
 
+    /// Faux : un `401` remonte tel quel, sans périmer le jeton, le renouveler
+    /// ni rejouer. Pour le signal « en cours d'écoute », qui part au mieux et
+    /// n'a jamais de second essai (N16 des écoutes).
+    var replaysAfterRefusal: Bool
+
     init(
         body: Data? = nil,
         headers: [String: String] = [:],
         beforeSending: @escaping () -> Bool = { true },
         separatesSessionFailures: Bool = false,
+        replaysAfterRefusal: Bool = true,
     ) {
         self.body = body
         self.headers = headers
         self.beforeSending = beforeSending
         self.separatesSessionFailures = separatesSessionFailures
+        self.replaysAfterRefusal = replaysAfterRefusal
     }
 
     /// L'appelant a retiré la requête avant son envoi.
