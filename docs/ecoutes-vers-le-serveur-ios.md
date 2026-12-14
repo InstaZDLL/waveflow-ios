@@ -99,7 +99,12 @@ pour la file d'écritures (`docs/donnees-personnelles-ios.md`, D20) :
   L'écoute reste, sans essai compté — comme une redirection ;
 - **`409`** : seul le code `conflict` abandonne l'écoute. `cursor_expired`,
   qui n'a rien à faire sur cette route, et un code inconnu comptent un essai :
-  le projet ne branche jamais sur le statut `409` seul.
+  le projet ne branche jamais sur le statut `409` seul ;
+- **`403`**, écart à N8 : Android renouvelle le jeton puis réessaie, sur un
+  `401` comme sur un `403`. iOS ne renouvelle que sur un `401`, la règle de
+  `CatalogClient` pour toute requête : un `403` refuse le droit du compte, pas
+  le jeton, et un jeton neuf du même compte n'y change rien. L'écoute reste,
+  sans essai compté — l'issue d'Android —, et attend un réveil.
 
 Une redirection n'est jamais suivie : `CatalogClient` lève
 `ServerError.redirected` pour toute méthode autre que `GET`, ou quand la
@@ -154,7 +159,8 @@ file, sans renvoi, sans second essai, sans identifiant d'opération et sans
 `played_at` (N14, N16) : un `401` n'est ni renouvelé ni rejoué
 (`OutgoingRequest.replaysAfterRefusal`). Le compte est celui de la file,
 comparé à la session avant tout renouvellement du jeton (N15) ; une file
-orpheline n'envoie aucun signal. Un seul signal en vol (N18) : un morceau qui
+orpheline n'envoie aucun signal, même revenue à son compte — la session est
+alors la sienne, et seul le lecteur sait qu'elle l'a quitté. Un seul signal en vol (N18) : un morceau qui
 commence annule celui du précédent, et le sien attend que tous ceux encore en
 vol aient fini. Un renouvellement de jeton que le signal a lancé va à son
 terme : `ServerConnection` le mène dans sa propre tâche.
