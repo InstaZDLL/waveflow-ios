@@ -105,7 +105,7 @@ final class SleepTimer {
     }
 
     /// Un lancement que l'utilisateur demande — reprise, nouvelle file,
-    /// écran verrouillé — consomme une échéance déjà passée, sans pause : il
+    /// morceau suivant ou précédent, écran verrouillé — consomme une échéance déjà passée, sans pause : il
     /// veut de la musique, et l'attente, que la suspension de l'application
     /// a retenue, se réveillerait sinon juste après lui, dans le délai
     /// [lateness], pour couper ce qu'il vient de relancer. Une échéance

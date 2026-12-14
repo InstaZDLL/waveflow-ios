@@ -114,7 +114,7 @@ ceux d'Android. Ce qui change :
   jouait. La minuterie s'éteint sans mettre en pause ce qu'un appui a pu
   relancer au retour — à l'écran ou à l'écran verrouillé. Et comme ce réveil
   peut suivre l'appui de quelques secondes, l'appui lui-même — reprise,
-  nouvelle file, lecture à l'écran verrouillé — consomme une échéance déjà
+  nouvelle file, suivant ou précédent, lecture à l'écran verrouillé — consomme une échéance déjà
   passée ; le morceau suivant ou la répétition, que le lecteur enchaîne de
   lui-même, non. Android n'a pas ce cas : son processus n'est pas suspendu.
 - **Interruption audio.** Une échéance tombée pendant un appel trouve le

@@ -520,6 +520,10 @@ final class PlaybackController {
             listening.follow(step, track: currentTrack?.id)
             end.follow(step, from: origin)
         }
+        // « Suivant », « précédent », un appui dans la file relancent la
+        // lecture : comme une reprise, ils consomment une échéance passée.
+        // Une fin naturelle, jamais.
+        if origin == .gesture { sleepTimer.settleBeforeExplicitStart() }
 
         switch step {
         case .play:

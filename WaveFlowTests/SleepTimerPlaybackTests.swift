@@ -95,6 +95,26 @@ struct SleepTimerPlaybackTests {
         #expect(player.sleepTimer.endsAt == nil)
     }
 
+    /// « Suivant » après l'échéance relance la lecture : il la consomme
+    /// aussi, comme la reprise.
+    @Test func skippingAfterTheDeadlineKeepsPlaying() async {
+        let player = await playing()
+        player.sleepTimer.start(minutes: 15)
+        await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+        player.togglePlayPause()
+        time.now = .seconds(905)
+
+        player.skipNext()
+        await player.resolving?.value
+        time.advance(to: .seconds(905))
+        await waiting?.value
+
+        #expect(player.isPlaying)
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.sleepTimer.endsAt == nil)
+    }
+
     /// L'échéance tombe sur une lecture déjà arrêtée — une interruption
     /// audio, un appel — : elle la laisse en pause, et la fin de
     /// l'interruption, même avec « reprendre », ne la relance pas.

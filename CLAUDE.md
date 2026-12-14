@@ -506,9 +506,9 @@ du lecteur (`SleepTimerMenu`), puis une pause sèche à l'échéance. L'échéan
 reprendre ne la déplace pas. L'attente est une tâche suspendue, qui ne garde pas l'app éveillée :
 un réveil plus de 30 s après l'échéance (`SleepTimer.lateness`) vient d'une app que le système
 avait suspendue, rien ne jouait, et la minuterie s'éteint sans mettre en pause ce qu'on a pu
-relancer depuis ; un lancement de l'utilisateur (reprise, nouvelle file, écran verrouillé)
-consomme de même une échéance passée (`settleBeforeExplicitStart`), jamais ce que le lecteur
-enchaîne de lui-même. Une échéance pendant une interruption laisse la lecture en pause : la fin d'une
+relancer depuis ; un lancement de l'utilisateur (reprise, nouvelle file, suivant, précédent,
+écran verrouillé) consomme de même une échéance passée (`settleBeforeExplicitStart`), jamais ce
+que le lecteur enchaîne de lui-même. Une échéance pendant une interruption laisse la lecture en pause : la fin d'une
 interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
 regarder la minuterie.
 
