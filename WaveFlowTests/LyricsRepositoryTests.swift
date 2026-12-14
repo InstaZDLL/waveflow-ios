@@ -126,14 +126,17 @@ struct LyricsRepositoryTests {
         #expect(server.calls.isEmpty)
     }
 
-    /// Le même identifiant sous un autre compte n'est pas le même morceau.
+    /// Le même identifiant sous un autre compte n'est pas le même morceau :
+    /// ce qui a été trouvé sous l'un ne se rend pas sous l'autre.
     @Test func keepsResultsPerAccount() async {
         let repository = repository()
-        _ = await repository.lyrics(for: remote("s1"))
+        server.lyrics["s1"] = .plain(["Pour ana"])
+        #expect(await repository.lyrics(for: remote("s1")) == .found(.plain(["Pour ana"])))
+
         server.holder = Self.other
+        server.lyrics["s1"] = .plain(["Pour bea"])
 
-        _ = await repository.lyrics(for: remote("s1", account: Self.other))
-
+        #expect(await repository.lyrics(for: remote("s1", account: Self.other)) == .found(.plain(["Pour bea"])))
         #expect(server.calls.count == 2)
     }
 
