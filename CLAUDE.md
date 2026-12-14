@@ -40,7 +40,11 @@ lui-même, `Data/InMemoryPersonalDataSource.swift`, `Server/SyncPayload.swift` ;
 (`Server/SessionRecord.swift`, qui dépend de `ServerAddress` et `ServerSession`), et la file
 des écoutes envoyées au serveur (`Data/ScrobbleStore.swift`, qui importe `Observation` lui-même,
 `Data/ScrobbleStorage.swift`, son vrai fichier compris, `Data/InMemoryScrobbleDestination.swift` ;
-ses types dans `Model/Scrobbles.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+ses types dans `Model/Scrobbles.swift`), et les paroles
+et la minuterie hors AVFoundation (`Data/LyricsRepository.swift`, `Data/SidecarLyrics.swift`,
+`Server/LyricsPayload.swift`, `UI/Player/LyricsRules.swift`, `UI/Player/LyricsFeed.swift` et
+`Playback/SleepTimer.swift`, ces deux derniers important `Observation` eux-mêmes ; leurs types
+sont dans `Model/`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -76,7 +80,10 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Server/SessionRecord.swift WaveFlow/Server/ServerAddress.swift \
   WaveFlow/Server/ServerSession.swift \
   WaveFlow/Data/ScrobbleStorage.swift WaveFlow/Data/ScrobbleStore.swift \
-  WaveFlow/Data/InMemoryScrobbleDestination.swift
+  WaveFlow/Data/InMemoryScrobbleDestination.swift \
+  WaveFlow/Data/LyricsRepository.swift WaveFlow/Data/SidecarLyrics.swift \
+  WaveFlow/Server/LyricsPayload.swift WaveFlow/UI/Player/LyricsRules.swift \
+  WaveFlow/UI/Player/LyricsFeed.swift WaveFlow/Playback/SleepTimer.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -472,6 +479,37 @@ verrouillé, « précédent » qui rembobine ; en pause, il attend la reprise), 
 sur un saut en avant — le serveur fait expirer l'état à réception + durée + 60 s ; un seul en vol, sans file ni second essai, un `401` jamais rejoué
 (`OutgoingRequest.replaysAfterRefusal`), rien pour une file orpheline.
 
+## Paroles et minuterie de veille
+
+Les **paroles** suivent P1 à P19 d'Android (`../waveflow-android/docs/paroles.md`) ;
+`docs/paroles-ios.md` ne dit que ce qu'iOS adapte, dont ce qu'AVFoundation rend des tags. Un
+seul chemin : `LyricsFeed` (`UI/Player/`, construit par `WaveFlowApp`, posé dans
+l'environnement) tient le choix de les montrer et ne cherche que si elles sont à l'écran (P6) ;
+il demande à `LyricsRepository` (`Data/`), qui garde trouvé et absent pour 32 morceaux au plus
+(P7), jamais une panne. Un **fichier de l'appareil** ne prend ses paroles que dans ses tags
+(`EmbeddedLyricsReader`, AVFoundation ; le choix entre tags, budget compris, est
+`EmbeddedLyrics` dans `Model/`), puis dans le `.lrc` voisin (`SidecarLyrics`) : aucun appel
+réseau, même connecté. Un **morceau du serveur** prend la première feuille de
+`GET /api/v2/tracks/{id}/lyrics` (`Server/LyricsClient.swift`, par
+`CatalogSource.lyrics(trackID:for:)`), sous le compte de la file comme son ticket : un 404 est
+l'absence, tout autre échec une panne qu'on peut réessayer — un 429 n'a jamais dit qu'il n'y avait
+pas de paroles —, et la lecture ne suit pas de redirection (`OutgoingRequest.refusesRedirects`,
+le relais n'apprend pas ce qui joue). Une réponse arrivée sous un autre morceau est ignorée (P8).
+Les paroles prennent la place de la pochette du lecteur (`LyricsPane`), jamais en disposition
+compacte ; un appui sur une ligne passe par `seek(to:)`, comme tout saut. Leurs règles
+(ligne chantée, position suivie entre deux tics, opacités, textes) sont dans `LyricsRules`.
+
+La **minuterie de veille** (`Playback/SleepTimer.swift`, comme `SleepTimer.kt`) appartient à
+`PlaybackController` (`sleepTimer`), jamais à une vue : 5 à 60 minutes, choisies dans le « Plus »
+du lecteur (`SleepTimerMenu`), puis une pause sèche à l'échéance. L'échéance est un instant de
+`ContinuousClock`, qui compte la veille de l'appareil ; changer de morceau, mettre en pause ou
+reprendre ne la déplace pas. L'attente est une tâche suspendue, qui ne garde pas l'app éveillée :
+un réveil plus de 30 s après l'échéance (`SleepTimer.lateness`) vient d'une app que le système
+avait suspendue, rien ne jouait, et la minuterie s'éteint sans mettre en pause ce qu'on a pu
+relancer depuis. Une échéance pendant une interruption laisse la lecture en pause : la fin d'une
+interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
+regarder la minuterie.
+
 ## Design : Sonic Editorial
 
 La direction artistique est **Sonic Editorial**, commune à Android et iOS. La spec qui fait foi est
@@ -519,7 +557,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante-sept suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Cinquante-cinq suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -582,9 +620,18 @@ jamais pris pour vide derrière un dossier fermé) et `ScrobbleStoreTests` (écr
 jamais sous un autre compte, gardée après une déconnexion, tableau des réponses, réseau absent
 qui ne compte rien, attente doublée, réveils dont le premier plan et le retour du réseau, un
 seul signal en vol, piste vérifiée sur un `404` : disparue, route absente et son échéance,
-vérification en échec ou ambiguë qui garde l'écoute).
+vérification en échec ou ambiguë qui garde l'écoute). Celles des paroles :
+`LrcTests` (horodatages multiples, balises, lignes vides, texte simple, encodages),
+`EmbeddedLyricsTests` (synchronisées devant simples, `SYLT` décodé et regroupé, plafonds),
+`SidecarLyricsTests` (le `.lrc` voisin, sa casse, sa taille), `LyricsRepositoryTests` (ordre des
+sources, aucun appel réseau pour un fichier, cache de 32, panne jamais gardée),
+`LyricsPayloadTests` (la réponse du serveur, première feuille), `LyricsFeedTests` (rien
+cherché hors de l'écran, réponse d'un autre morceau ignorée, « Réessayer ») et
+`LyricsRulesTests` (ligne chantée, position suivie, opacités, textes) ; et celle de la
+minuterie : `SleepTimerTests` (échéance sur horloge réglable — `ManualTime`, partagée avec
+la suite Mac —, remplacement, annulation, réveil tardif sans pause, textes).
 
-Vingt et une exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Vingt-trois exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -606,7 +653,11 @@ reprise et non à la pause, retour en arrière (saut, « précédent ») et rien
 ni en pause avant la reprise, répétition et morceau suivant, écoute partie au serveur seul, file
 orpheline sans signal même revenue à son compte et dont l'écoute reste au compte de la file),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
-dossier),
+dossier), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USLT`/`SYLT` en ID3
+v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fichiers fabriqués
+par le test), `SleepTimerPlaybackTests` (AVFoundation, la minuterie au lecteur : pause à
+l'échéance, échéance gardée au changement de morceau et à la pause, aucune reprise à la fin
+d'une interruption),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).

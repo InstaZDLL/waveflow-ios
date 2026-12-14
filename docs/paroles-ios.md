@@ -1,0 +1,131 @@
+# Les paroles et la minuterie de veille sur iOS
+
+Les règles des paroles sont celles d'Android, P1 à P19 de
+[`docs/paroles.md`](https://github.com/InstaZDLL/waveflow-android/blob/main/docs/paroles.md),
+qui font foi ; la minuterie de veille est celle de `SleepTimer.kt` et
+`SleepTimerSheet.kt`. Cette note ne dit que ce qu'iOS adapte, et ce qui reste
+à vérifier sur un vrai iPhone.
+
+## Les paroles
+
+### P2 — ce qu'AVFoundation rend des tags
+
+Android lit les tags par Media3 ; iOS par `AVURLAsset.load(.metadata)`
+(`EmbeddedLyricsReader`), sans bibliothèque de tags. Mesuré sur des fichiers
+fabriqués par `EmbeddedLyricsReaderTests`, au simulateur et sur macOS :
+
+| Conteneur | Entrée | Identifiant AVFoundation | Ce qu'il rend |
+|---|---|---|---|
+| ID3v2.3 et v2.4 (MP3) | `USLT` | `id3/USLT` | le texte, déjà décodé (UTF-8, UTF-16) |
+| ID3v2.3 et v2.4 (MP3) | `SYLT` | `id3/SYLT` | le corps brut du cadre, en `dataValue` ; décodé par `EmbeddedLyrics.decodeSylt` |
+| ID3v2.2 | `ULT`, `SLT` | `id3/ULT`, `id3/SLT` | comme `USLT` et `SYLT` |
+| MP4 (AAC, ALAC) | `©lyr` | `itsk/%A9lyr` (`.iTunesMetadataLyrics`) | le texte |
+| FLAC | `LYRICS`, `UNSYNCEDLYRICS` | espace `vorb`, clé en capitales | le texte |
+
+L'espace des commentaires Vorbis n'a **aucune constante publique** : il se
+reconnaît à son nom (`vorb`), et la clé, qu'AVFoundation rend en capitales
+quelle que soit sa casse dans le fichier, se compare sans la casse. Un
+changement d'AVFoundation sur ce point ferait tomber
+`EmbeddedLyricsReaderTests` plutôt que les paroles en silence.
+
+Le choix entre plusieurs tags — synchronisées devant simples, budget de
+1 Mio par fichier, cadre de plus d'1 Mio ignoré — est celui d'Android, dans
+`EmbeddedLyrics`, qui s'éprouve sous Linux.
+
+Ce qui ne se lit pas : les fichiers Ogg (Vorbis, Opus), qu'AVFoundation
+n'ouvre pas — la bibliothèque ne les compte de toute façon pas. iOS 26.5
+n'est vérifié que par la CI (Xcode 26.6) ; les mesures ci-dessus sont celles
+d'iOS 27.2 au simulateur et de macOS 27.
+
+### P3 — le `.lrc` voisin
+
+Les fichiers de l'appareil vivent tous dans le dossier `Documents` de
+l'application : un `.lrc` posé à côté d'un morceau, par l'app Fichiers ou le
+Finder (`UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace`), se lit
+sans permission particulière (`SidecarLyrics`). Le nom en minuscules
+(`Chanson.lrc`) est essayé avant les capitales (`Chanson.LRC`) : le système
+de fichiers d'iOS distingue la casse.
+
+**L'import ne propose que des fichiers audio** (`.fileImporter` sur
+`.audio`) : un `.lrc` ne s'y choisit pas, et l'import renomme un doublon
+(`Chanson 2.mp3`), ce qui le séparerait de son `.lrc`. Décision de produit en
+attente ; d'ici là, le `.lrc` se dépose par l'app Fichiers.
+
+### P6 — l'écran ne cherche que ce qu'il montre
+
+`LyricsFeed` (construit par `WaveFlowApp`, posé dans l'environnement) tient
+le choix de montrer les paroles et ne cherche que si la zone des paroles est
+à l'écran. iOS n'a pas de panneau de lecture : la zone n'existe que dans le
+lecteur plein écran, et **pas en disposition compacte** (pochette en
+vignette, sous 120 pt), où la pastille *Paroles* disparaît aussi. Le choix
+tient quand on replie le lecteur ou qu'on passe en disposition compacte.
+
+### P11 — le geste
+
+Un appui sur la pochette la remplace par les paroles, sur toute la place que
+la pochette avait et la largeur de la colonne ; un appui hors d'une ligne
+ramène la pochette. La pastille *Paroles* du dock, à gauche de *Ensuite*,
+fait la même bascule. La file s'ouvre en feuille par-dessus.
+
+### P13 — la position suivie
+
+L'observateur périodique du lecteur publie la position toutes les 500 ms,
+comme Media3. Entre deux tics, la position est prolongée jusqu'au début de
+la ligne suivante, au plus un tic (`LyricsRules.followedPosition`). iOS n'a
+pas de vitesse de lecture : la prolongation est à vitesse 1.
+
+### P15 — le parcours
+
+Un parcours est un défilement en phase `.interacting` (`onScrollPhaseChange`) :
+les défilements du suivi sont `.animating` et ne comptent pas. Non vérifié :
+le défilement au clavier et à trois doigts de VoiceOver, qui pourraient ne
+pas passer par `.interacting`.
+
+### P19 — VoiceOver
+
+Une ligne synchronisée est un bouton : son texte, puis l'indice « Aller à
+1 minute 23 secondes » (la durée dite, pas « 1:23 ») ; la chantée est
+sélectionnée ; une ligne vide se lit « Passage instrumental » plutôt que
+« note de musique ». La zone a l'action *Revenir à la pochette*, la pochette
+l'action *Afficher les paroles*. Le texte suit Dynamic Type ; aux tailles
+d'accessibilité, le dock passe en colonne.
+
+## La minuterie de veille
+
+Les durées (5, 15, 30, 45, 60 minutes), « Annuler la minuterie », la pause
+sèche à l'échéance et l'arrondi du temps restant à la minute supérieure sont
+ceux d'Android. Ce qui change :
+
+- **Un menu plutôt qu'une feuille.** « Minuterie de veille », dans « Plus »
+  du lecteur, est un sous-menu natif : les durées, le temps restant en tête,
+  « Annuler la minuterie ». Une minuterie qui court se dit au dock
+  (« Veille · 12 min »), et la pastille ouvre le même menu.
+- **Le contrôleur la porte.** `PlaybackController.sleepTimer` (`SleepTimer`)
+  vit aussi longtemps que l'app, jamais dans une vue ; l'échéance est un
+  instant de l'horloge continue (`ContinuousClock`, qui compte la veille de
+  l'appareil comme `elapsedRealtime`), et rien ne la déplace : changer de
+  morceau, mettre en pause ou reprendre.
+- **Rien ne garde l'app éveillée.** L'attente est une tâche suspendue. Tant
+  que la musique joue, le mode d'arrière-plan `audio` laisse tourner l'app et
+  l'échéance tombe à l'heure, écran verrouillé compris. Quand rien ne joue,
+  iOS suspend l'app, et l'attente avec elle.
+- **Un réveil en retard n'arrête rien.** Plus de 30 s après l'échéance
+  (`SleepTimer.lateness`), le réveil vient d'une app suspendue : rien ne
+  jouait. La minuterie s'éteint sans mettre en pause ce qu'un appui a pu
+  relancer au retour — à l'écran ou à l'écran verrouillé. Android n'a pas ce
+  cas : son processus n'est pas suspendu.
+- **Interruption audio.** Une échéance tombée pendant un appel trouve le
+  lecteur arrêté et le laisse en pause ; la fin de l'interruption ne relance
+  rien (aucune reprise automatique dans l'app aujourd'hui, et une future
+  reprise devra regarder la minuterie).
+
+### À vérifier sur un vrai iPhone
+
+- L'échéance à l'heure, écran verrouillé, après 15 minutes et plus de
+  lecture : le simulateur ne suspend pas une app comme un iPhone.
+- Le réveil en retard après une suspension réelle (pause, écran verrouillé,
+  échéance passée, puis lecture relancée de l'écran verrouillé) : la lecture
+  ne doit pas s'arrêter.
+- Une échéance pendant un vrai appel : la lecture reste en pause à la fin de
+  l'appel.
+- La consommation : aucune activité de l'app pendant la pause.

@@ -194,9 +194,29 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
   fermer, verre gardé), ouverte par la suite du lecteur. Les précédents
   repliés, le morceau en cours, ce qui suit — dans l'ordre réel de lecture,
   que tient `PlaybackQueue` (aléatoire et répétition compris). Un appui
-  joue une ligne. Ni paroles ni « Plus » : iOS n'a ni paroles, ni vitesse,
-  ni minuterie, ni boucle A-B, et « Plus » n'aurait rien à offrir — sa place
-  reste vide pour garder le contexte au centre.
+  joue une ligne. Ni paroles ni « Plus » : les paroles prennent la place de
+  la pochette du lecteur, la minuterie vit dans le « Plus » du lecteur, et
+  iOS n'a ni vitesse ni boucle A-B — la feuille n'aurait rien d'autre à
+  offrir, et sa place reste vide pour garder le contexte au centre.
+- **Les paroles** (P11 à P19 d'Android, adaptations dans
+  `docs/paroles-ios.md`) : un appui sur la pochette la remplace par les
+  paroles, qui prennent la largeur de la colonne et toute la hauteur de la
+  pochette ; un appui hors d'une ligne ramène la pochette. La pastille
+  *Paroles* du dock fait la même bascule ; en disposition compacte, ni
+  pastille ni paroles. La ligne chantée est pleine en `feature`, un peu plus
+  grande ; les autres s'effacent avec la distance (74, 54, 38 %, 50 % pour la
+  tout juste chantée, 30 % avant), l'opacité seule, sans accent ni flou. Un
+  appui sur une ligne y déplace la lecture ; un défilement au doigt suspend
+  le suivi, qu'une pastille *Revenir à la ligne* ou cinq secondes sans
+  défilement rétablissent. Des paroles simples se lisent en `section`, sans
+  ligne chantée. Les bords haut et bas s'effacent en fondu sur 40 pt. Les
+  notes vides (recherche, absence, panne avec *Réessayer*) reprennent la
+  vague de `EmptyState`.
+- **La minuterie de veille** : « Minuterie de veille » est un sous-menu du
+  « Plus » du lecteur, toujours présent — les durées, l'état en tête,
+  « Annuler la minuterie » en destructif. Tant qu'elle court, une pastille à
+  l'accent au dock (« Veille · 12 min ») dit le temps restant et rouvre le
+  même menu ; aux tailles d'accessibilité, le dock passe en colonne.
 - **Menus de ligne** : le menu « ⋯ » de `TrackRow` est le chemin visible ;
   l'appui long (`contextMenu`) et le balayage (`swipeActions`) restent les
   gestes d'iOS pour les mêmes actions.
@@ -238,6 +258,7 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Browse/` | la page d'un album, d'un artiste, d'une playlist (`CollectionPage`), ses routes (`BrowseRoute`, `BrowseStack`) et les règles du repli (`CollectionRules.swift`, Foundation, harnais Linux) |
 | `UI/Server/` | l'écran Serveur : la connexion (`ServerScreen`), le catalogue distant (`ServerCatalogScreen`, `RemoteRoute`), les pages d'album et d'artiste du serveur (`RemotePages.swift`), le store du catalogue (`CatalogStore.swift`) et ses règles (`CatalogRules.swift`), tous deux Foundation et `Observation`, harnais Linux |
 | `UI/Debug/ServerGallery.swift` | les pages `server…` de la galerie (Debug seulement) |
+| `UI/Player/` | le lecteur plein écran, la nappe (`Atmosphere.swift`), les paroles (`LyricsPane`, et leurs règles `LyricsRules.swift` et `LyricsFeed.swift`, Foundation et `Observation`, harnais Linux) et le menu de la minuterie (`SleepTimerMenu`) |
 
 La pochette de secours et le portrait d'un artiste tirent leur teinte du
 `hashCode` de Java (`SonicSeed.javaHash`), pas du `hashValue` de Swift,
@@ -274,10 +295,16 @@ l'affaire, du silence compris), avec des pochettes dessinées au lancement. `pla
 ouvre Now Playing sur le premier, `bare` sur le morceau sans pochette, `queue`
 présente la file d'attente après un saut, `mini` pose le mini-lecteur dans le
 vrai `tabViewBottomAccessory` d'un `TabView`. Le mot `paused` ajouté après la
-page met la lecture en pause, pour voir la pochette en retrait :
+page met la lecture en pause, pour voir la pochette en retrait. Sur `player`,
+`lyrics` ouvre les paroles synchronisées du premier morceau (une ligne
+toutes les 4 s, à suivre sans rien déposer d'autre), `lyricsplain` des
+paroles simples, `lyricsnone` un morceau qui n'en a pas ; `sleep` arme une
+minuterie de 15 minutes, pour voir sa pastille au dock. Ces paroles sont
+fixées dans le code, sans fichier ni serveur :
 
 ```bash
 xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery bare paused
+xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery player lyrics sleep
 ```
 
 Quatre pages montrent le catalogue du serveur, seules et en plein écran,
