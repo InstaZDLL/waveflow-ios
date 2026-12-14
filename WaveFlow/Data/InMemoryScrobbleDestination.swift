@@ -27,7 +27,9 @@ final class InMemoryScrobbleDestination: ScrobbleDestination {
     /// Les envois partis jusqu'au serveur, dans l'ordre — refusés compris.
     private(set) var calls: [Call] = []
 
-    /// Les écoutes qu'il a prises, dans l'ordre.
+    /// Les écoutes reçues, dans l'ordre — refusées comprises : chaque essai
+    /// y entre, qu'il ait réussi ou non ; ce que la file a remis se lit sur
+    /// elle (`ScrobbleStore.pending`).
     var submitted: [Call] { calls.filter { !$0.isNowPlaying } }
 
     /// Les signaux « en cours d'écoute », dans l'ordre.
@@ -71,6 +73,9 @@ final class InMemoryScrobbleDestination: ScrobbleDestination {
         // Une suspension, comme une vraie requête : ce qui se passe pendant
         // l'envoi se passe avant sa réponse.
         await Task.yield()
+        // Comme le client réel : une réponse arrivée sous un autre titulaire
+        // n'appartient plus à personne, et l'écoute n'est pas remise.
+        try check(scrobble.account)
         if !submitFailures.isEmpty { throw submitFailures.removeFirst() }
     }
 

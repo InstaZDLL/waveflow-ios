@@ -37,6 +37,16 @@ struct ScrobbleStoreTests {
         while let flush = store.flushTask { await flush.value }
     }
 
+    /// Cède la main jusqu'à ce que `condition` tienne. La limite de temps
+    /// annule le test sans arrêter la boucle : elle écoute l'annulation, et
+    /// une attente qui ne vient pas devient un échec au lieu de tourner.
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        while !condition() {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
     // MARK: - La file
 
     /// N5 : l'écoute est sur disque quand le serveur la reçoit, avec son
@@ -173,16 +183,18 @@ struct ScrobbleStoreTests {
     }
 
     /// Le client lève une annulation quand la session a changé pendant
-    /// l'envoi : l'écoute reste, sans essai compté, et rien n'attend.
+    /// l'envoi, même si le serveur l'a prise : l'écoute reste, sans essai
+    /// compté, et rien n'attend.
     @Test func waitsWithoutCountingWhenTheSessionChangedMeanwhile() async {
         let destination = InMemoryScrobbleDestination(holder: Self.ana)
-        destination.submitFailures = [CancellationError()]
+        destination.onSubmit = { _ in destination.holder = Self.bea }
         let store = store(destination)
         store.update(account: Self.ana)
 
         store.record(trackID: Self.trackID, as: Self.ana)
         await settle(store)
 
+        #expect(destination.submitted.count == 1)
         #expect(store.pending.first?.failures == 0)
         #expect(store.retryTask == nil)
     }
@@ -507,16 +519,16 @@ struct ScrobbleStoreTests {
 
     /// N18 : un seul signal en vol ; le suivant part une fois l'ancien fini,
     /// annulé par lui.
-    @Test func keepsOneAnnouncementInFlight() async {
+    @Test func keepsOneAnnouncementInFlight() async throws {
         let destination = InMemoryScrobbleDestination(holder: Self.ana)
         destination.holdsAnnouncements = true
         let store = store(destination)
 
         store.announceNowPlaying(Self.remote())
-        while destination.announcementsInFlight == 0 { await Task.yield() }
+        try await waitUntil { destination.announcementsInFlight > 0 }
         store.announceNowPlaying(Self.remote(Self.otherTrackID))
         store.announceNowPlaying(Self.remote())
-        while destination.announced.count < 2 { await Task.yield() }
+        try await waitUntil { destination.announced.count >= 2 }
         destination.releaseAnnouncements()
         await store.waitForAnnouncements()
 
@@ -526,13 +538,13 @@ struct ScrobbleStoreTests {
     }
 
     /// Un autre morceau commence : le signal en vol est périmé.
-    @Test func withdrawsTheAnnouncementInFlight() async {
+    @Test func withdrawsTheAnnouncementInFlight() async throws {
         let destination = InMemoryScrobbleDestination(holder: Self.ana)
         destination.holdsAnnouncements = true
         let store = store(destination)
 
         store.announceNowPlaying(Self.remote())
-        while destination.announcementsInFlight == 0 { await Task.yield() }
+        try await waitUntil { destination.announcementsInFlight > 0 }
         store.withdrawNowPlaying()
         await store.waitForAnnouncements()
 
