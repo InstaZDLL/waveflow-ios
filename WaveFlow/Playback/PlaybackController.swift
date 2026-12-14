@@ -246,6 +246,10 @@ final class PlaybackController {
         // `deinit` n'est pas isolé : on ne touche qu'à des objets qui tolèrent
         // d'être défaits depuis n'importe quel thread.
         statusObservations.forEach { $0.invalidate() }
+        // Le lecteur peut survivre au contrôleur — celui qu'un test lui
+        // passe — : son observateur périodique se retire sur lui. Garde non
+        // éprouvée : rien n'observe un jeton libéré sans être retiré.
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         applicationExitObservers.forEach { NotificationCenter.default.removeObserver($0) }
         systemPauseObservers.forEach { NotificationCenter.default.removeObserver($0) }
