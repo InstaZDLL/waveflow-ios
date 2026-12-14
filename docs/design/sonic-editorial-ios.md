@@ -298,7 +298,8 @@ vrai `tabViewBottomAccessory` d'un `TabView`. Le mot `paused` ajouté après la
 page met la lecture en pause, pour voir la pochette en retrait. Sur `player`,
 `lyrics` ouvre les paroles synchronisées du premier morceau (une ligne
 toutes les 4 s, à suivre sans rien déposer d'autre), `lyricsplain` des
-paroles simples, `lyricsnone` un morceau qui n'en a pas ; `sleep` arme une
+paroles simples, `lyricsnone` un morceau qui n'en a pas, `lyricsfail` la
+panne du serveur sur un album du catalogue d'essai ; `sleep` arme une
 minuterie de 15 minutes, pour voir sa pastille au dock. Ces paroles sont
 fixées dans le code, sans fichier ni serveur :
 

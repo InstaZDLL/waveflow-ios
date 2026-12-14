@@ -32,7 +32,8 @@ struct SonicGallery: View {
         /// reprend à son signet : l'avis « Repris à 1:23:45 » paraît.
         /// `lyrics` montre les paroles synchronisées du premier morceau
         /// ([GalleryLyrics]), `lyricsplain` les paroles simples du deuxième,
-        /// `lyricsnone` l'absence, sur le cinquième ; `sleep` arme une
+        /// `lyricsnone` l'absence, sur le cinquième, `lyricsfail` la panne
+        /// du serveur, sur un album du catalogue d'essai ; `sleep` arme une
         /// minuterie de quinze minutes.
         case player, bare, queue, mini
         /// L'accueil, seul et en plein écran, sur une bibliothèque fixe :
@@ -497,12 +498,17 @@ private struct PlayerPage: View {
             }
         }
         .announcesBookmarkNotices()
+        // Comme `RootView` : les morceaux du serveur d'essai (`resume`,
+        // `lyricsfail`) sont ceux du compte ouvert.
+        .environment(\.catalogAccount, ServerGalleryPage.account)
         .task {
             // `resume` ne change que la file : `queue` et `paused` valent
             // aussi pour elle.
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("resume") {
                 await ServerGalleryPage.playResumableMix(on: player, with: personalData)
+            } else if arguments.contains("lyricsfail") {
+                await ServerGalleryPage.playServerAlbum(on: player)
             } else {
                 player.play(GallerySamples.songs(), startIndex: GalleryLyrics.startIndex(page: page, arguments: arguments))
             }
@@ -543,7 +549,7 @@ enum GalleryLyrics {
 
     /// Les mots de lancement qui montrent les paroles.
     static func isRequested(in arguments: [String]) -> Bool {
-        arguments.contains { ["lyrics", "lyricsplain", "lyricsnone"].contains($0) }
+        arguments.contains { ["lyrics", "lyricsplain", "lyricsnone", "lyricsfail"].contains($0) }
     }
 
     /// Le morceau de départ : celui dont les paroles sont demandées, sinon
