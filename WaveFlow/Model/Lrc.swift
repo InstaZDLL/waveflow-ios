@@ -18,6 +18,10 @@ nonisolated enum Lrc {
     /// et le `.lrc` voisin s'arrête déjà à 1 Mio (P3).
     static let maxCharacters = 1 << 20
 
+    /// Le plus grand horodatage qu'une ligne peut porter, en millisecondes :
+    /// quatre chiffres de minutes, deux de secondes, trois de fraction.
+    static let maxTimestamp = (9_999 * 60 + 99) * 1_000 + 999
+
     /// Les paroles que porte `text`, ou `nil` s'il n'en porte aucune — vide,
     /// blanc, fait de balises seulement, ou trop long.
     static func parse(_ text: String) -> Lyrics? {
@@ -161,7 +165,12 @@ nonisolated enum Lrc {
         let lowered = String(decoding: name, as: UTF8.self).lowercased()
         guard tagNames.contains(lowered) else { return nil }
         let text = String(decoding: value, as: UTF8.self).trimmingWhitespace()
-        return .tag(offset: lowered == "offset" ? Int(text) : nil)
+        guard lowered == "offset" else { return .tag(offset: nil) }
+        // Borné à ce qu'un horodatage peut valoir : au-delà, un décalage
+        // place les lignes de la même façon — toutes à 0, ou jamais
+        // atteintes —, et `[offset:-9223372036854775808]` ferait déborder
+        // la soustraction, ce qui arrête l'application.
+        return .tag(offset: Int(text).map { min(max($0, -maxTimestamp), maxTimestamp) })
     }
 
     private static func isTagNameByte(_ byte: UInt8) -> Bool {

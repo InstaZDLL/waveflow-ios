@@ -53,6 +53,14 @@ struct LrcTests {
         #expect(synced("[offset:-250]\n[00:01.00]a") == [SyncedLine(start: 1_250, text: "a")])
     }
 
+    /// Un décalage démesuré, écrit à la main ou abîmé, ne fait pas déborder
+    /// le calcul — ce qui arrêterait l'application — : il place les lignes
+    /// comme le ferait le plus grand décalage utile.
+    @Test func boundsAnOutsizedOffset() {
+        #expect(synced("[offset:-9223372036854775808]\n[00:01]a") == [SyncedLine(start: 1_000 + Lrc.maxTimestamp, text: "a")])
+        #expect(synced("[offset:9223372036854775807]\n[00:01]a\n[00:02]b")?.map(\.start) == [0, 0])
+    }
+
     /// Les balises d'en-tête ne sont pas des paroles ; un texte qui n'a
     /// qu'elles n'en a pas.
     @Test func ignoresHeaderTags() {
