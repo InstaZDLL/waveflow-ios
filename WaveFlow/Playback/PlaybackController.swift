@@ -412,6 +412,14 @@ final class PlaybackController {
     private func seek(to seconds: TimeInterval, keepingEnd: Bool) {
         if !keepingEnd { end.seeked() }
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
+        // Un retour en arrière renvoie le signal « en cours d'écoute » : le
+        // serveur fait expirer l'état à sa réception plus la durée du
+        // morceau, et le perdrait en pleine réécoute. En lecture il part tout
+        // de suite ; en pause, à la reprise ; jamais pour une file orpheline.
+        if clamped < intendedPosition {
+            nowPlaying.rewound()
+            announceIfSoundStarted()
+        }
 
         // Un morceau du serveur sans URL valable : son ticket est en route,
         // ou trop près de son échéance pour qu'on lui confie la plage visée —

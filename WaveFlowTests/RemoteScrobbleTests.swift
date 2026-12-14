@@ -151,6 +151,93 @@ struct RemoteScrobbleTests {
         #expect(destination.announced.map(\.trackID) == Self.trackIDs)
     }
 
+    // MARK: - Retour en arrière
+
+    /// Un saut en arrière renvoie le signal : l'état posé au début expire à
+    /// sa réception plus la durée du morceau, avant la fin de la réécoute.
+    @Test func announcesAgainAfterAJumpBack() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        sound.plays(through: 30)
+        await settle(scrobbles)
+
+        player.seek(to: 10)
+        await settle(scrobbles)
+
+        #expect(destination.announced.map(\.trackID) == [Self.trackIDs[0], Self.trackIDs[0]])
+    }
+
+    /// « Précédent » passé les premières secondes rembobine le morceau : un
+    /// retour en arrière, qui renvoie le signal.
+    @Test func announcesAgainWhenPreviousRewinds() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        sound.plays(through: 10)
+        await settle(scrobbles)
+
+        player.skipPrevious()
+        await settle(scrobbles)
+
+        #expect(destination.announced.map(\.trackID) == [Self.trackIDs[0], Self.trackIDs[0]])
+    }
+
+    /// Un saut en avant ne renvoie rien : l'état posé expire après ce qui
+    /// reste à jouer.
+    @Test func announcesNothingAfterAJumpForward() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        sound.plays(through: 10)
+        await settle(scrobbles)
+
+        player.seek(to: 120)
+        await settle(scrobbles)
+
+        #expect(destination.announced.count == 1)
+    }
+
+    /// En pause, un saut en arrière n'envoie rien : le signal part à la
+    /// reprise, une seule fois.
+    @Test func announcesAJumpBackInPauseOnlyOnResume() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        sound.plays(through: 30)
+        await settle(scrobbles)
+        player.togglePlayPause()
+        await settle(scrobbles)
+
+        player.seek(to: 10)
+        await settle(scrobbles)
+        #expect(destination.announced.count == 1)
+
+        player.togglePlayPause()
+        await settle(scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+        #expect(destination.announced.count == 2)
+    }
+
+    /// Une file orpheline n'envoie rien non plus après un retour en arrière,
+    /// même revenue au compte de la file.
+    @Test func announcesNothingWhenAnOrphanedQueueJumpsBack() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        sound.plays(through: 30)
+        await settle(scrobbles)
+
+        player.serverAccountChanged(to: nil)
+        player.serverAccountChanged(to: Self.account)
+        player.seek(to: 10)
+        await settle(scrobbles)
+
+        #expect(player.currentItem != nil)
+        #expect(destination.announced.count == 1)
+    }
+
     /// Une file orpheline n'envoie aucun signal, même revenue au compte de
     /// la file : la session est de nouveau celle de ce compte, et le client
     /// laisserait passer — seul le lecteur sait que la file a quitté son

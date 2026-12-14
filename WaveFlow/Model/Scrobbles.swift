@@ -125,8 +125,13 @@ nonisolated struct ScrobbleQueue: Equatable, Sendable {
 ///   nouvelle occurrence : il part au début réel du son, pas au chargement.
 /// - Une pause — celle qu'on demande, ou celle qu'impose le système — arme
 ///   le signal suivant ; elle n'envoie rien.
+/// - Un retour en arrière dans le morceau — saut de la barre ou de l'écran
+///   verrouillé, « précédent » qui rembobine — arme aussi le signal : l'état
+///   posé au début expirerait avant la fin de la réécoute. Un saut en avant
+///   n'arme rien : il raccourcit ce qui reste à jouer. Android a le même trou,
+///   que ce portage ferme.
 /// - Un tampon qui se vide en pleine lecture n'est pas une pause : la reprise
-///   du son ne renvoie rien.
+///   du son ne renvoie rien, même au-delà de 60 s d'attente (non traité).
 ///
 /// Une valeur sans minuterie ni lecteur, que `PlaybackController` nourrit :
 /// c'est ce qui la rend vérifiable sans simulateur. Un fichier de l'appareil
@@ -150,6 +155,13 @@ nonisolated struct NowPlayingCue: Sendable {
 
     /// Le lecteur est mis en pause : la reprise renverra le signal.
     mutating func paused() {
+        armed = track != nil
+    }
+
+    /// La position revient en arrière dans le même morceau : le son qui joue
+    /// à cet endroit renverra le signal, tout de suite en lecture, à la
+    /// reprise en pause.
+    mutating func rewound() {
         armed = track != nil
     }
 

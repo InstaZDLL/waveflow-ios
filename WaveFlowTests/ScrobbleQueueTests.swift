@@ -143,6 +143,18 @@ struct ScrobbleQueueTests {
         #expect(Self.next(&cue) == nil)
     }
 
+    /// Un retour en arrière arme le signal suivant, une seule fois.
+    @Test func cuesAgainAfterARewind() {
+        var cue = NowPlayingCue()
+        cue.trackStarted(Self.remote)
+        _ = cue.playing()
+
+        cue.rewound()
+
+        #expect(Self.next(&cue) == Self.trackID)
+        #expect(Self.next(&cue) == nil)
+    }
+
     /// Une répétition est une nouvelle occurrence, et un nouveau signal.
     @Test func cuesARepeatAsANewStart() {
         var cue = NowPlayingCue()
