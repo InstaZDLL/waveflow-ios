@@ -115,31 +115,43 @@ struct SleepTimerPlaybackTests {
         #expect(player.sleepTimer.endsAt == nil)
     }
 
-    /// L'échéance tombe sur une lecture déjà arrêtée — une interruption
-    /// audio, un appel — : elle la laisse en pause, et la fin de
-    /// l'interruption, même avec « reprendre », ne la relance pas.
-    @Test func leavesPlaybackPausedWhenTheInterruptionEnds() async {
+    /// L'échéance tombe pendant une interruption audio — un appel, une
+    /// alarme — : elle met la lecture en pause, et la fin de l'interruption,
+    /// même avec « reprendre », ne la relance pas.
+    ///
+    /// Le début de l'interruption ne fait que garder le signet : `AVPlayer`
+    /// s'arrête de lui-même sur un appareil, mais l'item de [NeverLoading]
+    /// reste en lecture demandée, et c'est l'échéance qui le met en pause.
+    @Test func pausesDuringAnInterruptionAndStaysPausedAfterIt() async {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
         await time.sleepRequested(1)
         let waiting = player.sleepTimer.waiting
-        // `AVPlayer` s'arrête de lui-même pendant une interruption ; le
-        // simulateur ne sait pas en provoquer : la pause en tient lieu.
-        player.togglePlayPause()
 
+        postInterruption(.began)
+        #expect(player.isPlaying)
         time.advance(to: .seconds(900))
         await waiting?.value
+        #expect(!player.isPlaying)
+
+        postInterruption(.ended, options: .shouldResume)
+        await Task.yield()
+        #expect(!player.isPlaying)
+        #expect(player.sleepTimer.endsAt == nil)
+    }
+
+    /// L'observateur du lecteur, sur la file principale, la reçoit avant le
+    /// retour de `post`.
+    private func postInterruption(
+        _ type: AVAudioSession.InterruptionType,
+        options: AVAudioSession.InterruptionOptions = [],
+    ) {
+        var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
+        if type == .ended { info[AVAudioSessionInterruptionOptionKey] = options.rawValue }
         NotificationCenter.default.post(
             name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
-                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue,
-            ],
+            userInfo: info,
         )
-        await Task.yield()
-
-        #expect(!player.isPlaying)
-        #expect(player.sleepTimer.endsAt == nil)
     }
 }
