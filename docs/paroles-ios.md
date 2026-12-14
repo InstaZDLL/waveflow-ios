@@ -112,8 +112,11 @@ ceux d'Android. Ce qui change :
 - **Un réveil en retard n'arrête rien.** Plus de 30 s après l'échéance
   (`SleepTimer.lateness`), le réveil vient d'une app suspendue : rien ne
   jouait. La minuterie s'éteint sans mettre en pause ce qu'un appui a pu
-  relancer au retour — à l'écran ou à l'écran verrouillé. Android n'a pas ce
-  cas : son processus n'est pas suspendu.
+  relancer au retour — à l'écran ou à l'écran verrouillé. Et comme ce réveil
+  peut suivre l'appui de quelques secondes, l'appui lui-même — reprise,
+  nouvelle file, lecture à l'écran verrouillé — consomme une échéance déjà
+  passée ; le morceau suivant ou la répétition, que le lecteur enchaîne de
+  lui-même, non. Android n'a pas ce cas : son processus n'est pas suspendu.
 - **Interruption audio.** Une échéance tombée pendant un appel trouve le
   lecteur arrêté et le laisse en pause ; la fin de l'interruption ne relance
   rien (aucune reprise automatique dans l'app aujourd'hui, et une future

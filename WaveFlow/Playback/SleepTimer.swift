@@ -104,6 +104,20 @@ final class SleepTimer {
         extinguish()
     }
 
+    /// Un lancement que l'utilisateur demande — reprise, nouvelle file,
+    /// écran verrouillé — consomme une échéance déjà passée, sans pause : il
+    /// veut de la musique, et l'attente, que la suspension de l'application
+    /// a retenue, se réveillerait sinon juste après lui, dans le délai
+    /// [lateness], pour couper ce qu'il vient de relancer. Une échéance
+    /// encore à venir reste.
+    ///
+    /// Jamais pour ce que le lecteur enchaîne de lui-même (morceau suivant,
+    /// répétition) : à l'échéance, celui-là doit s'arrêter.
+    func settleBeforeExplicitStart() {
+        guard let endsAt, now() >= endsAt else { return }
+        extinguish()
+    }
+
     /// Ce qu'il reste à attendre, ou `nil` si aucune minuterie ne court.
     /// Jamais négatif : entre l'échéance et le réveil de l'attente, un
     /// décompte afficherait sinon un temps à rebours.

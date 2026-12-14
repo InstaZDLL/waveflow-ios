@@ -330,6 +330,7 @@ final class PlaybackController {
     /// n'hérite pas du compte quitté par la file d'avant.
     private func startQueue() {
         queueLeftItsAccount = false
+        sleepTimer.settleBeforeExplicitStart()
         loadCurrent(autoplay: true)
     }
 
@@ -340,6 +341,7 @@ final class PlaybackController {
         if showsPlayingNow {
             pausePlayback()
         } else {
+            sleepTimer.settleBeforeExplicitStart()
             startPlayback()
         }
         updateNowPlayingPlaybackState()
@@ -1067,7 +1069,12 @@ final class PlaybackController {
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.remote { $0.startPlayback() } ?? .commandFailed }
+            MainActor.assumeIsolated {
+                self?.remote { player -> Void in
+                    player.sleepTimer.settleBeforeExplicitStart()
+                    player.startPlayback()
+                } ?? .commandFailed
+            }
         }
 
         center.pauseCommand.addTarget { [weak self] _ in

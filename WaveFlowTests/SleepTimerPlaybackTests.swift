@@ -4,8 +4,8 @@ import Testing
 @testable import WaveFlow
 
 /// Ce que `PlaybackController` fait de la minuterie de veille : la pause à
-/// l'échéance, une échéance que rien ne dérègle, et aucune reprise après
-/// une interruption.
+/// l'échéance, une échéance que rien ne dérègle, une reprise qui consomme
+/// l'échéance passée, et aucune reprise après une interruption.
 ///
 /// Mac seulement (AVFoundation) : exclue du harnais Linux, où l'échéance
 /// s'éprouve sans lecteur (`SleepTimerTests`). Comme `RemotePlaybackTests`,
@@ -74,6 +74,25 @@ struct SleepTimerPlaybackTests {
 
         #expect(player.sleepTimer.endsAt == .seconds(910))
         #expect(player.sleepTimer.waiting == waiting)
+    }
+
+    /// Une échéance passée pendant la pause — l'attente retenue par la
+    /// suspension de l'application — ne coupe pas la lecture qu'on relance
+    /// ensuite : la reprise la consomme, et le réveil qui suit n'arrête rien.
+    @Test func resumingAfterTheDeadlineKeepsPlaying() async {
+        let player = await playing()
+        player.sleepTimer.start(minutes: 15)
+        await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+        player.togglePlayPause()
+        time.now = .seconds(905)
+
+        player.togglePlayPause()
+        time.advance(to: .seconds(905))
+        await waiting?.value
+
+        #expect(player.isPlaying)
+        #expect(player.sleepTimer.endsAt == nil)
     }
 
     /// L'échéance tombe sur une lecture déjà arrêtée — une interruption

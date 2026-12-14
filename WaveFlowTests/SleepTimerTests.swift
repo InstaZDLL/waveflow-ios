@@ -148,6 +148,38 @@ struct SleepTimerTests {
         #expect(expirations.value == 1)
     }
 
+    /// Relancée cinq secondes après une échéance que la suspension a
+    /// retenue, la lecture n'est pas coupée par le réveil qui suit : le
+    /// lancement a consommé l'échéance.
+    @Test func explicitStartAfterTheDeadlineConsumesIt() async {
+        timer.start(minutes: 15)
+        await time.sleepRequested(1)
+        let waiting = timer.waiting
+        time.now = .seconds(905)
+
+        timer.settleBeforeExplicitStart()
+        time.advance(to: .seconds(905))
+        await waiting?.value
+
+        #expect(timer.endsAt == nil)
+        #expect(expirations.value == 0)
+    }
+
+    /// Une échéance encore à venir reste.
+    @Test func explicitStartBeforeTheDeadlineKeepsIt() async {
+        timer.start(minutes: 15)
+        await time.sleepRequested(1)
+        time.now = .seconds(899)
+
+        timer.settleBeforeExplicitStart()
+
+        #expect(timer.endsAt == .seconds(900))
+        let waiting = timer.waiting
+        time.advance(to: .seconds(900))
+        await waiting?.value
+        #expect(expirations.value == 1)
+    }
+
     // MARK: - Textes
 
     @Test func offersAndroidsDurations() {
