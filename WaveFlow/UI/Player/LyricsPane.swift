@@ -47,6 +47,10 @@ struct LyricsPane: View {
                     .id(track.id)
             }
         }
+        // Le lecteur ne défile que s'il déborde, et `scrollDisabled` vaut
+        // pour toute la hiérarchie : sans ceci, les paroles, posées dans un
+        // lecteur qui tient sur l'écran, ne se parcourraient pas.
+        .scrollDisabled(false)
         // Ce que les lignes ne prennent pas ramène la pochette.
         .contentShape(.rect)
         .onTapGesture { feed.hide() }
