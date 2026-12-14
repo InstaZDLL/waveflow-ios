@@ -859,7 +859,9 @@ final class PlaybackController {
                 else { return }
                 // Allé à son terme, même pour rejouer en boucle : écouté, son
                 // signet s'efface (D29) — orphelin compris, sous son compte.
-                self.bookmarks.trackFinished()
+                // L'effacement pris rend caduc l'échec de « Depuis le début »
+                // encore affiché : il n'y a plus rien à réessayer.
+                if self.bookmarks.trackFinished() { self.bookmarkRemovalFailure = nil }
                 // Le morceau d'une file orpheline est allé au bout : c'était
                 // le dernier qu'elle pouvait jouer.
                 guard !self.isOrphaned else { return self.clearQueue() }

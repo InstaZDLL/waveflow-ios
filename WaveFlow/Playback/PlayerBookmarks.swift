@@ -156,11 +156,15 @@ final class PlayerBookmarks {
     }
 
     /// La piste est allée à son terme : elle est écoutée, son signet s'efface.
-    func trackFinished() {
-        guard let started else { return }
+    ///
+    /// - Returns: `true` si la base a pris l'effacement — un échec
+    ///   d'effacement affiché ne vaut alors plus, comme après une écriture.
+    @discardableResult
+    func trackFinished() -> Bool {
+        guard let started else { return false }
         finished = true
-        guard BookmarkRules.isLong(durationMs: started.durationMs) else { return }
-        apply(.remove, to: started)
+        guard BookmarkRules.isLong(durationMs: started.durationMs) else { return false }
+        return apply(.remove, to: started)
     }
 
     /// La lecture repart — la file arrêtée sur son dernier morceau qu'on

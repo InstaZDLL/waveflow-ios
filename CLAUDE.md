@@ -374,7 +374,7 @@ attendre le retour de ce compte, D8 bis la refuse après un effacement. La repri
 serveur, et sous la barre du lecteur plein écran ; « Depuis le début »
 (`restartFromBeginning(_:)`) ne vaut que pour la lecture reprise, numérotée par
 `PlayerBookmarks`, ramène à 0:00 puis efface le signet, et un refus de la base se dit
-(`bookmarkRemovalFailure`, « Réessayer », tant qu'aucun signet ne s'est écrit depuis). Ces gestes ne
+(`bookmarkRemovalFailure`, « Réessayer », tant qu'aucun signet ne s'est écrit ni effacé au terme depuis). Ces gestes ne
 valent que sous le compte ouvert : le compte quitté emporte les deux avis. `CatalogSource.streamTicket(trackID:for:)` prend le **compte de la file** : sous une
 autre connexion, il lève `CancellationError` sans rien envoyer. `RootView` passe le compte au
 lecteur (`serverAccountChanged(to:)`) en même temps qu'au catalogue : une file d'un compte
@@ -535,7 +535,7 @@ chargement, une source à la fois, compte quitté, même revenu), `RemoteBookmar
 lié à sa piste, écriture à la pause, système
 comprise, au changement de piste, à la relance de la même, à l'arrêt et en quittant l'application — notifications d'arrière-plan et de fin
 postées par le test —, effacement au terme, répétition depuis le début (lancement explicite repris), « Depuis le début » et son
-échec, avis retirés au compte quitté, réessai caduc après une écriture),
+échec, avis retirés au compte quitté, réessai caduc après une écriture ou l'effacement du terme),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,

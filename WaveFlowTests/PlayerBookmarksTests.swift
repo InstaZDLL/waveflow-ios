@@ -305,6 +305,23 @@ struct PlayerBookmarksTests {
     }
 
     /// La base refuse l'effacement : l'écran le dit, avec « Réessayer ».
+    /// Le terme dit si la base a pris l'effacement : le lecteur retire sur
+    /// cette seule réponse l'échec de « Depuis le début » encore affiché.
+    @Test func finishedReportsWhetherTheRemovalWasTaken() {
+        let repository = InMemoryPersonalDataRepository()
+        let store = makeStore(nil, repository)
+        store.setBookmark(trackID: longID, at: .seconds(600), as: ana, epoch: 0)
+        let bookmarks = PlayerBookmarks(store: store)
+        _ = bookmarks.trackStarted(remote(longID), at: 0)
+        repository.keepsWrites = false
+        #expect(bookmarks.trackFinished() == false)
+
+        _ = bookmarks.trackStarted(remote(longID), at: 0)
+        repository.keepsWrites = true
+        #expect(bookmarks.trackFinished() == true)
+        #expect(store.bookmark(trackID: longID, under: ana) == nil)
+    }
+
     @Test func refusedRemovalIsReported() throws {
         let repository = InMemoryPersonalDataRepository()
         let store = makeStore(nil, repository)

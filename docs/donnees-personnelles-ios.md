@@ -335,10 +335,14 @@ compte de la reprise, sans session) :
 - « Réessayer » ne vaut que tant que l'échec est affiché, et une écriture du
   signet que la base prend depuis le retire (la base rétablie, une pause plus
   loin) : sinon le réessai effacerait la nouvelle progression, sans refaire
-  le retour au début.
+  le retour au début. L'effacement du terme, quand la base le prend, le
+  retire aussi — il n'y a plus de signet à effacer, et une file arrêtée sur
+  son dernier morceau ne recommence aucune lecture qui le retirerait
+  d'elle-même ; refusé, l'échec reste, et le réessai garde son objet.
 Éprouvé par `RemoteBookmarkTests.leavingTheAccountDropsTheResumeNotice`,
-`leavingTheAccountDropsTheRemovalFailure` et
-`aBookmarkWrittenAfterTheFailureDropsTheRetry`.
+`leavingTheAccountDropsTheRemovalFailure`,
+`aBookmarkWrittenAfterTheFailureDropsTheRetry`,
+`aRemovalAtTheEndDropsTheRetry` et `aRefusedRemovalAtTheEndKeepsTheRetry`.
 
 **Un ticket renouvelé reprend à la destination.** La reprise après
 l'échéance du ticket et le réessai d'un item en échec redemandent un ticket

@@ -87,6 +87,23 @@ struct RemoteBookmarkTests {
         store.bookmark(trackID: trackID, under: Self.ana)?.positionMs
     }
 
+    /// Une file d'une piste reprise à son signet, dont « Depuis le début »
+    /// n'a pas pu effacer le signet : l'échec est à l'écran.
+    private func failedRestartOnASingleTrack() async throws -> (PlaybackController, PersonalDataStore) {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play([album.songs[0]], startIndex: 0, account: Self.ana)
+        await settle(player)
+        let resume = try #require(player.resumeNotice)
+        repository.keepsWrites = false
+        player.restartFromBeginning(resume)
+        try #require(player.bookmarkRemovalFailure == resume)
+        #expect(!player.reachedEnd)
+        return (player, store)
+    }
+
     /// Lancé, son ticket retenu : la piste attend, et une position s'y pose
     /// sans attendre `AVPlayer` — le saut devient l'endroit où elle
     /// commencera.
@@ -478,6 +495,34 @@ struct RemoteBookmarkTests {
 
         player.retryBookmarkRemoval(resume)
         #expect(bookmarkMs(store) == 900_000)
+    }
+
+    /// La piste allée à son terme efface son signet : l'échec de « Depuis le
+    /// début » encore affiché ne vaut plus, « Réessayer » n'a plus rien à
+    /// effacer. Sur une file d'une piste, le terme arrête la file sans
+    /// recommencer de lecture qui retirerait l'avis d'elle-même.
+    @Test func aRemovalAtTheEndDropsTheRetry() async throws {
+        let (player, store) = try await failedRestartOnASingleTrack()
+
+        repository.keepsWrites = true
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.reachedEnd }
+
+        #expect(bookmarkMs(store) == nil)
+        #expect(player.bookmarkRemovalFailure == nil)
+    }
+
+    /// Un effacement du terme que la base refuse laisse l'échec à l'écran :
+    /// le signet est toujours là, « Réessayer » a encore un sens.
+    @Test func aRefusedRemovalAtTheEndKeepsTheRetry() async throws {
+        let (player, store) = try await failedRestartOnASingleTrack()
+        let failure = player.bookmarkRemovalFailure
+
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.reachedEnd }
+
+        #expect(bookmarkMs(store) == 600_000)
+        #expect(player.bookmarkRemovalFailure == failure)
     }
 
     /// Le réessai d'une lecture passée ne fait rien, et retire l'avis.
