@@ -520,6 +520,25 @@ jamais de signet.
   dont l'atomicité n'est pas mesurée ici. Le faux trousseau range les mêmes
   octets que le vrai (`SessionRecord.encoded()`), le format s'éprouve donc
   avec lui.
+- **Le retour à un binaire d'avant D8 ter** perd les fermetures pour
+  effacer, sur le même trousseau. Il relit l'élément comme une simple
+  connexion (`StoredConnection`) et ignore `erasures` : il ne les reprend
+  pas, et la moindre écriture les retire — le premier renouvellement
+  réécrit l'élément sans elles, une déconnexion le supprime (au lancement
+  aussi, quand la marque de `SignOutMarker` est posée), et une connexion le
+  remplace. Sans session, l'élément ne se décode plus pour lui : il démarre
+  déconnecté, et la connexion suivante l'écrase. Réinstaller ensuite une
+  version récente ne recrée pas les demandes perdues, et les données des
+  comptes visés restent dans la base. Ce n'est pas un chemin d'utilisateur :
+  rien n'est distribué (`CURRENT_PROJECT_VERSION` vaut encore 1, aucun build
+  TestFlight), et seul un build de développement d'un commit plus ancien,
+  installé par-dessus, y mène. D8 ter précède la première distribution :
+  aucun binaire distribué n'ignorera les fermetures — ce qui compte, puisqu'un
+  binaire distribué ne se corrige pas après coup. Désinstaller avant de revenir n'y change rien : le
+  trousseau survit à la désinstallation (voir
+  `ServerConnection.forgetStoredConnection`). Ce que l'App Store et
+  TestFlight permettent pour revenir à un build plus ancien n'est pas
+  vérifié ici.
 - **Rien n'est vu à l'écran** pour le socle : il n'en a pas. Les
   sections de H3 et l'avis sont vus dans la galerie Debug, sur le faux
   serveur, pas sur une vraie session.
