@@ -37,7 +37,10 @@ disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkD
 (`Data/PersonalDataRepository.swift`, `Data/PersonalDataStore.swift`, qui importe `Observation`
 lui-même, `Data/InMemoryPersonalDataSource.swift`, `Server/SyncPayload.swift` ; ses types sont dans
 `Model/`), avec l'enregistrement de la session et ses fermetures pour effacer
-(`Server/SessionRecord.swift`, qui dépend de `ServerAddress` et `ServerSession`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+(`Server/SessionRecord.swift`, qui dépend de `ServerAddress` et `ServerSession`), et la file
+des écoutes envoyées au serveur (`Data/ScrobbleStore.swift`, qui importe `Observation` lui-même,
+`Data/ScrobbleStorage.swift`, son vrai fichier compris, `Data/InMemoryScrobbleDestination.swift` ;
+ses types dans `Model/Scrobbles.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -71,7 +74,9 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
   WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift \
   WaveFlow/Server/SessionRecord.swift WaveFlow/Server/ServerAddress.swift \
-  WaveFlow/Server/ServerSession.swift
+  WaveFlow/Server/ServerSession.swift \
+  WaveFlow/Data/ScrobbleStorage.swift WaveFlow/Data/ScrobbleStore.swift \
+  WaveFlow/Data/InMemoryScrobbleDestination.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -193,7 +198,8 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   Elle est générique : le lecteur y range des `QueueTrack` (`Model/QueueTrack.swift`), un
   fichier de l'appareil **ou** un morceau du serveur, jamais les deux dans une même file ;
   `currentSong` ne rend que le premier, et tout ce qui retient des morceaux par identifiant
-  lit `localSong` / `listeningID`, jamais la piste elle-même.
+  lit `localSong`, jamais la piste elle-même ; le compte d'écoute suit `id`, dont le cas dit
+  où l'écoute va.
   Pas de `MediaSessionService` ici :
   `UIBackgroundModes: audio` maintient l'app en vie et `MPNowPlayingInfoCenter` /
   `MPRemoteCommandCenter` sont alimentés à la main — ils doivent rester cohérents avec l'état réel du
@@ -208,8 +214,10 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   SwiftData des playlists (`LocalDatabase`, fichier `Playlists.store` — ne pas le renommer, ce
   serait perdre les playlists des installations existantes) et suit donc sa dégradation par
   paliers. Une écoute, c'est 20 s du morceau parcourues en lecture, sauts exclus
-  (`ListeningTally`, le seuil d'Android). `PlaybackController` l'alimente, avec le
-  `PlayHistoryStore` que `WaveFlowApp` lui passe à la construction : `start(songID:at:)` à
+  (`ListeningTally`, le seuil d'Android). Il suit l'identifiant de file (`QueueTrack.ID`) :
+  un fichier va à l'historique de l'appareil, un morceau du serveur au serveur **seulement**
+  (`ScrobbleStore`), jamais aux deux. `PlaybackController` l'alimente, avec le
+  `PlayHistoryStore` que `WaveFlowApp` lui passe à la construction : `start(_:at:)` à
   chaque item chargé et à la répétition d'un morceau (une autre écoute, comme la transition
   `REPEAT` de Media3), `observe(position:)` à chaque tic de l'observateur périodique. Tout saut
   passe par `seek(to:)` — barre, « précédent » qui rembobine (un saut, pas une nouvelle écoute,
@@ -337,8 +345,8 @@ détail et les résultats d'une recherche y entrent sans requête. La pastille o
 « **Reprendre** », les signets du compte (« Reprendre à 1:23:45 » sous le titre), dont les pistes
 lues forment la file, et finit par « **Écouté récemment sur le serveur** », les 50 dernières
 écoutes terminées (`PersonalRules.historyLimit`, D28), une ligne par écoute, chacune lue seule ;
-leurs fiches sont celles des favoris, 404 masqué compris. iOS n'envoie aucune écoute au serveur :
-l'historique ne fait que se lire. « Se déconnecter et effacer ses
+leurs fiches sont celles des favoris, 404 masqué compris. Les écoutes qu'iOS envoie au serveur
+y reviennent par la relève. « Se déconnecter et effacer ses
 données », sur la page Compte (`AccountErasure`), lit les ouvertures du compte, ferme la session
 sur l'appareil (`ServerConnection.signOutLocally(erasingDataOf:)`), efface, et seulement ensuite lance la
 révocation au serveur, sans l'attendre : un logout qui ne répond pas ne retarde jamais
@@ -366,8 +374,8 @@ la construction de la file** — il ne vit qu'une heure. Il resert jusqu'à une 
 redemander sans fin) ; au-delà, une reprise ou un saut en redemande un et recharge à la position (un saut
 en pause attend la reprise), et un item en échec est réessayé **une** fois avec un ticket neuf.
 Aucun `format` : l'original, sans transcodage ; un original illisible (Opus dans Ogg) s'arrête
-comme un fichier local manquant. Rien n'est écrit sur disque, et aucune écoute distante n'est
-comptée. Une **piste longue** (10 min au moins) a un **signet** (D29) : `PlaybackController`
+comme un fichier local manquant. Rien de l'audio n'est écrit sur disque ; l'écoute d'un morceau
+du serveur part au serveur (plus bas). Une **piste longue** (10 min au moins) a un **signet** (D29) : `PlaybackController`
 reçoit le `PersonalDataStore` de `WaveFlowApp` et le confie à `PlayerBookmarks`, qui note le
 compte et l'époque de la piste quand elle commence (chargement, répétition) et lit son signet
 dans la vue du compte ouvert ; s'il est à 30 s au moins du début et à plus de 60 s de la fin, la
@@ -408,7 +416,9 @@ avec le compte que `RootView` pose dans l'environnement, `\.catalogAccount`) : l
 d'un autre compte n'apprend jamais une empreinte du catalogue de celui-ci. Les tests de la
 lecture du serveur ne touchent pas le réseau : `PlaybackController` reçoit une fabrique
 d'items (`makeItem`), et la suite y met un item servi par un chargeur de ressources qui ne
-répond jamais.
+répond jamais. Ceux des écoutes reçoivent aussi le lecteur (`player`), un `AVPlayer` dont ils
+tiennent l'état du son et les positions : dans la suite entière, un vrai fichier y restait plus
+d'une minute sans se charger, quand il joue aussitôt seul.
 
 **Les données personnelles du compte** — favoris, notes, historique des écoutes terminées,
 signets — suivent les règles D1 à D30 d'Android (`../waveflow-android/docs/donnees-personnelles.md`) ;
@@ -434,6 +444,25 @@ jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file
 écriture tant que l'exclusion ne se pose pas. Les playlists, partages et file du serveur sont
 ignorés et le curseur avance sans eux : le lot qui gardera les playlists devra effacer les
 curseurs (PL6 d'Android).
+
+**Les écoutes envoyées au serveur** suivent N1 à N18 d'Android
+(`../waveflow-android/docs/ecoutes-vers-le-serveur.md`), N17 remplacée ;
+`docs/ecoutes-vers-le-serveur-ios.md` dit ce qu'iOS adapte. L'écoute d'un morceau du serveur
+(le seuil de `ListeningTally`) part **au serveur seul**, jamais dans l'historique de
+l'appareil, sous le compte de sa file — une file orpheline ou une déconnexion la gardent
+jusqu'au retour de ce compte. `ScrobbleStore`, construit une fois par `WaveFlowApp` et passé au
+lecteur, l'écrit dans sa file (`Application Support/Scrobbles/PendingScrobbles.json`, un
+fichier à part qui **suit les sauvegardes**, ni `PersonalData.store` ni `Playlists.store`)
+**avant** le premier envoi, avec son identifiant d'opération, mille au plus. Un envoi à la
+fois (`POST /scrobbles`, `Server/ScrobbleClient.swift`, les règles de session de
+`CatalogClient`), dix essais comptés au plus ; ni le réseau absent, ni une redirection, ni un
+`2xx` autre que `204`, ni une session indisponible n'en consomment. Après un échec, 30 s
+doublées jusqu'à 30 min ; réveils : écoute notée, compte ouvert (`update(account:)`, par
+`RootView`), retour au premier plan, retour du réseau (`NetworkReturnMonitor`, un réveil
+seulement). Le signal « en cours d'écoute » (`submission: false`) part au **début réel du
+son** (`AVPlayer` à `.playing`, `NowPlayingCue`) et à chaque reprise après une pause, jamais à
+la pause ; un seul en vol, sans file ni second essai, un `401` jamais rejoué
+(`OutgoingRequest.replaysAfterRefusal`), rien pour une file orpheline.
 
 ## Design : Sonic Editorial
 
@@ -482,7 +511,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante-quatre suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante-sept suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -537,9 +566,15 @@ des signets : `BookmarkRulesTests` (piste longue, seuils de reprise et d'écritu
 près de la fin) et `PlayerBookmarksTests` (reprise lue sous le compte ouvert, écriture à la
 position atteinte, rien pour un fichier ni une piste courte, piste finie non réécrite ni reprise
 à sa répétition, époque,
-file orpheline, « Depuis le début » limité à la lecture reprise).
+file orpheline, « Depuis le début » limité à la lecture reprise). Celles des écoutes envoyées
+au serveur : `ScrobbleQueueTests` (file bornée, essais comptés, compte de l'écoute, identifiant
+d'opération stable, signal au début du son et à la reprise), `ScrobbleFileTests` (le vrai
+fichier : relu, mis de côté s'il est illisible) et `ScrobbleStoreTests` (écrite avant l'envoi,
+jamais sous un autre compte, gardée après une déconnexion, tableau des réponses, réseau absent
+qui ne compte rien, attente doublée, réveils dont le premier plan et le retour du réseau, un
+seul signal en vol).
 
-Dix-neuf exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Vingt et une exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -555,10 +590,12 @@ lié à sa piste, écriture à la pause, système
 comprise, au changement de piste, à la relance de la même, à l'arrêt et en quittant l'application — notifications d'arrière-plan et de fin
 postées par le test —, effacement au terme, répétition depuis le début (lancement explicite repris), « Depuis le début » et son
 échec, avis retirés au compte quitté, réessai caduc après une écriture ou l'effacement du terme),
+`RemoteScrobbleTests` (AVFoundation, les écoutes au lecteur : signal au début réel du son, à la
+reprise et non à la pause, répétition et morceau suivant, écoute partie au serveur seul),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
-`SyncClientTests` et `AccountErasureTests` (interception par `URLProtocol`, via le helper commun
+`SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests

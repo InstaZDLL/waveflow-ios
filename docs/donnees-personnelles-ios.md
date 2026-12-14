@@ -324,10 +324,11 @@ avait confirmé d'effacer, quand Android le garde.
 
 ### L'historique et les signets (D28, D29)
 
-**L'historique se lit, il ne s'écrit pas.** iOS n'envoie aucune écoute au
-serveur : `ListeningTally` ne compte que les fichiers de l'appareil, et la
-section « Écouté récemment sur le serveur », en bas de la pastille Favoris,
-ne montre que ce que les autres clients ont envoyé. Une ligne par écoute (la
+**L'historique ne s'écrit pas par la synchronisation.** Les écoutes d'un
+morceau du serveur partent par `POST /scrobbles`, une file à part
+(`docs/ecoutes-vers-le-serveur-ios.md`) ; la section « Écouté récemment sur
+le serveur », en bas de la pastille Favoris, les relit par la relève avec
+celles des autres clients. Une ligne par écoute (la
 clé est la piste et sa date, une même piste peut revenir), les 50 premières
 de la vue (`PersonalRules.historyLimit`), fiches de D27 et 404 masqué
 compris. Une ligne se lit **seule**, comme sur Android : l'historique n'est
