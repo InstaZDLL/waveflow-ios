@@ -496,6 +496,8 @@ private struct NowPlayingLayout: Layout {
 private struct CoverSlot: View {
 
     @Environment(LyricsFeed.self) private var lyrics
+    @Environment(PlaybackController.self) private var player
+    @Environment(\.catalogAccount) private var account
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let song: QueueTrack
@@ -509,6 +511,7 @@ private struct CoverSlot: View {
         // méthode, dans un ternaire face à `nil`, fait renoncer le
         // vérificateur de types (Xcode 26.6) sur tout le corps.
         let toggleLyrics: (() -> Void)? = roomy ? { lyrics.toggle() } : nil
+        let withheld = !song.asksLyrics(under: account, queueLeftItsAccount: player.queueLeftItsAccount)
         ZStack {
             if showsLyrics {
                 LyricsPane(track: song)
@@ -524,9 +527,18 @@ private struct CoverSlot: View {
             geometry.size.width >= NowPlayingLayout.compactBelow
         } action: { roomy = $0 }
         .onChange(of: showsLyrics, initial: true) { _, shown in lyrics.setOnScreen(shown) }
-        .onChange(of: song.id, initial: true) { lyrics.update(track: song) }
+        .onChange(of: LyricsSubject(id: song.id, withheld: withheld), initial: true) {
+            lyrics.update(track: song, withheld: withheld)
+        }
         .onDisappear { lyrics.setOnScreen(false) }
     }
+}
+
+/// Ce que [LyricsFeed] suit du lecteur : le morceau, et si ses paroles se
+/// demandent.
+private struct LyricsSubject: Equatable {
+    let id: QueueTrack.ID
+    let withheld: Bool
 }
 
 /// La grande pochette. Elle recule à 92 % en pause et revient à la lecture —

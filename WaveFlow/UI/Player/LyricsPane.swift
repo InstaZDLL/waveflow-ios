@@ -23,28 +23,38 @@ struct LyricsPane: View {
 
     var body: some View {
         Group {
-            switch feed.result(for: track) {
-            case nil:
-                LyricsNote(title: LyricsRules.searching, waiting: true)
-            case .absent?:
-                LyricsNote(
-                    title: LyricsRules.absentTitle,
-                    detail: LyricsRules.absentDetail(for: track),
-                    action: (LyricsRules.backToArtwork, feed.hide),
-                )
-            case .unavailable?:
+            if feed.isWithheld(track) {
+                // Le compte de la file l'a quittée : rien n'est demandé, et
+                // réessayer n'y changerait rien.
                 LyricsNote(
                     title: LyricsRules.unavailableTitle,
-                    detail: LyricsRules.unavailableDetail,
-                    action: (LyricsRules.retry, feed.retry),
+                    detail: LyricsRules.withheldDetail,
+                    action: (LyricsRules.backToArtwork, feed.hide),
                 )
-            case .found(.synced(let lines))?:
-                SyncedLyrics(lines: lines)
-                    // Une autre piste repart du haut, sans parcours en cours.
-                    .id(track.id)
-            case .found(.plain(let lines))?:
-                PlainLyrics(lines: lines)
-                    .id(track.id)
+            } else {
+                switch feed.result(for: track) {
+                case nil:
+                    LyricsNote(title: LyricsRules.searching, waiting: true)
+                case .absent?:
+                    LyricsNote(
+                        title: LyricsRules.absentTitle,
+                        detail: LyricsRules.absentDetail(for: track),
+                        action: (LyricsRules.backToArtwork, feed.hide),
+                    )
+                case .unavailable?:
+                    LyricsNote(
+                        title: LyricsRules.unavailableTitle,
+                        detail: LyricsRules.unavailableDetail,
+                        action: (LyricsRules.retry, feed.retry),
+                    )
+                case .found(.synced(let lines))?:
+                    SyncedLyrics(lines: lines)
+                        // Une autre piste repart du haut, sans parcours en cours.
+                        .id(track.id)
+                case .found(.plain(let lines))?:
+                    PlainLyrics(lines: lines)
+                        .id(track.id)
+                }
             }
         }
         // Le lecteur ne défile que s'il déborde, et `scrollDisabled` vaut

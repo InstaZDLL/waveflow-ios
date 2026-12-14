@@ -19,9 +19,10 @@ final class LyricsRepository {
     private let sidecar: FileReader
     private let server: any CatalogSource
 
-    /// Ce qui a été trouvé, **et ce qui n'a pas été trouvé**, pour les
-    /// derniers morceaux (P7), du plus ancien au plus récent. Les pannes n'y
-    /// entrent pas : la prochaine demande réessaie. La clé porte le compte
+    /// Ce qui a été trouvé, **et ce qui n'a pas été trouvé** dans un fichier,
+    /// pour les derniers morceaux (P7), du plus ancien au plus récent
+    /// ([keeps(_:of:)]). Les pannes n'y entrent pas : la prochaine demande
+    /// réessaie. La clé porte le compte
     /// d'un morceau du serveur : le même identifiant sous un autre compte
     /// n'est pas le même morceau.
     private var kept: [(id: QueueTrack.ID, result: LyricsResult)] = []
@@ -56,8 +57,23 @@ final class LyricsRepository {
 
         let result = await search(track)
         guard !Task.isCancelled else { return nil }
-        if result != .unavailable { keep(result, for: track.id) }
+        if Self.keeps(result, of: track) { keep(result, for: track.id) }
         return result
+    }
+
+    /// Ce qu'une réponse dit pour de bon, et qui se garde.
+    ///
+    /// Une panne ne dit rien. L'absence d'un **morceau du serveur** non plus,
+    /// écart à P7 : le serveur cherche chez LRCLIB, et une recherche de plus
+    /// de 4 s n'arrive que dans la réponse suivante (guide de l'API) — la
+    /// redemander au prochain affichage est ce qui la fait paraître.
+    /// L'absence d'un fichier de l'appareil, elle, ne change pas sans lui.
+    static func keeps(_ result: LyricsResult, of track: QueueTrack) -> Bool {
+        switch result {
+        case .found: true
+        case .absent: track.remoteTrack == nil
+        case .unavailable: false
+        }
     }
 
     private func search(_ track: QueueTrack) async -> LyricsResult {

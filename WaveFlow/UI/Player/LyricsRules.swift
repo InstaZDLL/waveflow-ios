@@ -103,6 +103,9 @@ nonisolated enum LyricsRules {
     static let absentTitle = "Pas de paroles pour ce morceau."
     static let unavailableTitle = "Paroles indisponibles."
     static let unavailableDetail = "Le serveur n'a pas répondu."
+    /// Le morceau d'une file qui a quitté son compte : ses paroles ne se
+    /// demandent plus, même si le compte est revenu.
+    static let withheldDetail = "Ce morceau vient d'un compte qui n'est plus celui de la lecture."
     static let retry = "Réessayer"
     static let backToArtwork = "Revenir à la pochette"
     static let backToLine = "Revenir à la ligne"

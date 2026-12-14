@@ -124,4 +124,14 @@ nonisolated enum QueueTrack: Identifiable, Hashable, Sendable {
         guard !queueLeftItsAccount, let track = remoteTrack, track.account == account else { return nil }
         return track.song.artworkHash
     }
+
+    /// Les paroles de ce morceau se demandent-elles quand `account` est
+    /// connecté ? Toujours pour un fichier de l'appareil, qui les lit sans
+    /// réseau ; pour un morceau du serveur, sous le compte de sa file
+    /// seulement, et jamais pour une file orpheline, même si son compte est
+    /// revenu — la règle de [serverArtworkHash(under:queueLeftItsAccount:)].
+    func asksLyrics(under account: CatalogAccount?, queueLeftItsAccount: Bool) -> Bool {
+        guard let track = remoteTrack else { return true }
+        return !queueLeftItsAccount && track.account == account
+    }
 }

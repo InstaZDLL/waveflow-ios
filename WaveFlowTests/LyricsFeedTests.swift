@@ -171,4 +171,50 @@ struct LyricsFeedTests {
         #expect(feed.result(for: track("absent")) == .absent)
         #expect(server.calls.count == 1)
     }
+
+    // MARK: - Absence du serveur et file orpheline
+
+    /// L'absence d'un morceau du serveur se redemande au prochain affichage
+    /// des paroles : le serveur a pu les trouver depuis.
+    @Test func asksAgainForAServerAbsenceWhenShownAgain() async {
+        server.lyrics = [:]
+        feed.update(track: track("s1"))
+        feed.setOnScreen(true)
+        feed.toggle()
+        await settle()
+        #expect(feed.result(for: track("s1")) == .absent)
+
+        server.lyrics["s1"] = .plain(["Trouvées depuis"])
+        feed.toggle()
+        feed.toggle()
+        await settle()
+
+        #expect(feed.result(for: track("s1")) == .found(.plain(["Trouvées depuis"])))
+        #expect(server.calls.count == 2)
+    }
+
+    /// Une file qui a quitté son compte ne demande rien, même si le compte
+    /// est revenu — comme son ticket et sa pochette.
+    @Test func asksNothingForAWithheldTrack() async {
+        feed.update(track: track("s1"), withheld: true)
+        feed.setOnScreen(true)
+        feed.toggle()
+
+        #expect(feed.search == nil)
+        #expect(feed.isWithheld(track("s1")))
+        await settle()
+        #expect(server.calls.isEmpty)
+    }
+
+    /// Le morceau suivant d'une nouvelle file, lui, se cherche.
+    @Test func searchesAgainOnceNoLongerWithheld() async {
+        feed.update(track: track("s1"), withheld: true)
+        feed.setOnScreen(true)
+        feed.toggle()
+        feed.update(track: track("s2"))
+        await settle()
+
+        #expect(!feed.isWithheld(track("s2")))
+        #expect(server.calls == [.lyrics(trackID: "s2")])
+    }
 }

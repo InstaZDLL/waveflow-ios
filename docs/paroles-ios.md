@@ -48,8 +48,24 @@ de fichiers d'iOS distingue la casse.
 
 **L'import ne propose que des fichiers audio** (`.fileImporter` sur
 `.audio`) : un `.lrc` ne s'y choisit pas, et l'import renomme un doublon
-(`Chanson 2.mp3`), ce qui le séparerait de son `.lrc`. Décision de produit en
-attente ; d'ici là, le `.lrc` se dépose par l'app Fichiers.
+(`Chanson 2.mp3`), ce qui le séparerait de son `.lrc`. Accepter les `.lrc`
+à l'import est décidé, dans un lot à part ; d'ici là, le `.lrc` se dépose
+par l'app Fichiers.
+
+**Limite connue : un `.lrc` déposé après coup.** L'absence d'un fichier se
+garde (P7), par l'identifiant du morceau, et un nouveau scan ne l'efface
+pas : un `.lrc` déposé à côté d'un morceau déjà regardé sans paroles ne
+paraît qu'une fois ce morceau sorti des 32 gardés, ou au lancement suivant.
+Le lot de l'import des `.lrc` s'en chargera.
+
+### P4 bis — la file orpheline
+
+Une file qui a quitté son compte — déconnexion, autre compte, même si le
+premier revient (A → B → A) — ne demande pas de paroles, comme elle ne
+demande ni ticket ni pochette (`QueueTrack.asksLyrics`, avec
+`queueLeftItsAccount`). La zone le dit (« Paroles indisponibles. », « Ce
+morceau vient d'un compte qui n'est plus celui de la lecture. ») et ne
+propose que *Revenir à la pochette* : réessayer n'y changerait rien.
 
 ### P6 — l'écran ne cherche que ce qu'il montre
 
@@ -59,6 +75,15 @@ le choix de montrer les paroles et ne cherche que si la zone des paroles est
 lecteur plein écran, et **pas en disposition compacte** (pochette en
 vignette, sous 120 pt), où la pastille *Paroles* disparaît aussi. Le choix
 tient quand on replie le lecteur ou qu'on passe en disposition compacte.
+
+### P7 — ce qui se garde
+
+Écart à P7 : **l'absence d'un morceau du serveur ne se garde pas**
+(`LyricsRepository.keeps`). Le serveur cherche chez LRCLIB, et une recherche
+de plus de 4 s n'arrive que dans la réponse suivante (guide de l'API) : la
+redemander au prochain affichage des paroles est ce qui la fait paraître.
+L'absence d'un fichier de l'appareil se garde, comme sur Android ; une panne
+ne se garde jamais.
 
 ### P11 — le geste
 

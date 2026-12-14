@@ -93,13 +93,16 @@ struct LyricsRepositoryTests {
         #expect(embedded.reads.isEmpty && sidecar.reads.isEmpty)
     }
 
-    /// Le 404 dit l'absence, et se garde comme elle.
-    @Test func keepsAServerAbsence() async {
+    /// Le 404 dit l'absence, mais elle ne se garde pas (écart à P7) : le
+    /// serveur peut trouver les paroles chez LRCLIB après coup, et la
+    /// demande suivante les rend.
+    @Test func asksAgainAfterAServerAbsence() async {
         let repository = repository()
 
         #expect(await repository.lyrics(for: remote("s1")) == .absent)
-        #expect(await repository.lyrics(for: remote("s1")) == .absent)
-        #expect(server.calls.count == 1)
+        server.lyrics["s1"] = .plain(["Trouvées depuis"])
+        #expect(await repository.lyrics(for: remote("s1")) == .found(.plain(["Trouvées depuis"])))
+        #expect(server.calls.count == 2)
     }
 
     /// Une panne n'est pas une absence — un `429` d'abord (P4) — et ne se

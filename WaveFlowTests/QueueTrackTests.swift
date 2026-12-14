@@ -91,4 +91,19 @@ struct QueueTrackTests {
         #expect(track.serverArtworkHash(under: Self.account, queueLeftItsAccount: false) == "h")
         #expect(track.serverArtworkHash(under: Self.account, queueLeftItsAccount: true) == nil)
     }
+
+    /// Les paroles d'un morceau du serveur ne se demandent que sous le compte
+    /// de sa file, et jamais pour une file orpheline, même son compte revenu
+    /// (A → B → A) ; un fichier de l'appareil les lit toujours, sans réseau.
+    @Test func asksLyricsOnlyUnderTheAccountOfALiveQueue() {
+        let track = remote("t")
+        let otherUser = CatalogAccount(server: Self.account.server, username: "bea")
+        let file = QueueTrack.local(SongFixture.song("t"))
+
+        #expect(track.asksLyrics(under: Self.account, queueLeftItsAccount: false))
+        #expect(!track.asksLyrics(under: Self.account, queueLeftItsAccount: true))
+        #expect(!track.asksLyrics(under: otherUser, queueLeftItsAccount: false))
+        #expect(!track.asksLyrics(under: nil, queueLeftItsAccount: false))
+        #expect(file.asksLyrics(under: nil, queueLeftItsAccount: true))
+    }
 }

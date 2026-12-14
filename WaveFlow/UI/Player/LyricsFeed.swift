@@ -26,6 +26,10 @@ final class LyricsFeed {
     /// pour [trackID].
     private(set) var result: LyricsResult?
 
+    /// Le morceau montré est celui d'une file qui a quitté son compte : rien
+    /// ne se demande pour lui ([update(track:withheld:)]).
+    private(set) var withheld = false
+
     @ObservationIgnored private var track: QueueTrack?
     @ObservationIgnored private var onScreen = false
     /// La recherche en cours ; lue par les tests, qui l'attendent.
@@ -65,10 +69,20 @@ final class LyricsFeed {
     }
 
     /// Le morceau que montre le lecteur.
-    func update(track: QueueTrack?) {
-        guard track?.id != self.track?.id else { return }
+    ///
+    /// `withheld` : le morceau vient d'un compte qui n'est plus celui de sa
+    /// file ([QueueTrack.asksLyrics(under:queueLeftItsAccount:)]) — rien
+    /// n'est demandé, comme pour son ticket et sa pochette.
+    func update(track: QueueTrack?, withheld: Bool = false) {
+        guard track?.id != self.track?.id || withheld != self.withheld else { return }
         self.track = track
+        self.withheld = withheld
         refresh()
+    }
+
+    /// Le morceau `track` est-il celui dont les paroles ne se demandent pas ?
+    func isWithheld(_ track: QueueTrack) -> Bool {
+        withheld && self.track?.id == track.id
     }
 
     /// Cherche de nouveau, après un serveur qui n'a pas répondu (P17).
@@ -86,12 +100,13 @@ final class LyricsFeed {
     /// recherche interrompue ne laisse aucun résultat : la suivante repart.
     /// Ce qui a été trouvé pour le morceau montré reste — rouvrir les
     /// paroles ne cherche pas deux fois, et le dépôt garde de toute façon les
-    /// derniers morceaux (P7).
+    /// derniers morceaux (P7) —, sauf ce que le dépôt ne garde pas : une
+    /// panne, l'absence d'un morceau du serveur.
     private func refresh() {
         search?.cancel()
         search = nil
-        guard isShown, onScreen, let track else { return }
-        if trackID == track.id, let result, result != .unavailable { return }
+        guard isShown, onScreen, let track, !withheld else { return }
+        if trackID == track.id, let result, LyricsRepository.keeps(result, of: track) { return }
         trackID = track.id
         result = nil
         let repository = self.repository
