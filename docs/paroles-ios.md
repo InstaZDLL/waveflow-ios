@@ -117,10 +117,15 @@ ceux d'Android. Ce qui change :
   nouvelle file, suivant ou précédent, lecture à l'écran verrouillé — consomme une échéance déjà
   passée ; le morceau suivant ou la répétition, que le lecteur enchaîne de
   lui-même, non. Android n'a pas ce cas : son processus n'est pas suspendu.
-- **Interruption audio.** Une échéance tombée pendant un appel trouve le
-  lecteur arrêté et le laisse en pause ; la fin de l'interruption ne relance
+- **Interruption audio.** Une échéance tombée pendant un appel met le
+  lecteur en pause — sur un appareil, `AVPlayer` s'est déjà arrêté de
+  lui-même — et la fin de l'interruption, même avec « reprendre », ne relance
   rien (aucune reprise automatique dans l'app aujourd'hui, et une future
-  reprise devra regarder la minuterie).
+  reprise devra regarder la minuterie). `SleepTimerPlaybackTests` poste le
+  début et la fin de l'interruption ; le vrai appel reste à éprouver.
+- **Le temps restant suit l'horloge** dans le menu comme dans la pastille
+  (`SleepTimerClock`) : SwiftUI bâtit un menu quand sa vue se redessine, pas
+  à son ouverture.
 
 ### À vérifier sur un vrai iPhone
 

@@ -272,30 +272,33 @@ private struct NowPlayingTopBar: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            Menu {
-                if let marks = PersonalRules.marks(
-                    ofPlaying: song,
-                    queueLeftItsAccount: player.queueLeftItsAccount,
-                    in: personalData.state,
-                ) {
-                    Button("Noter…", systemImage: "star") {
-                        openRating(RatingTarget(entity: marks.entity, title: song.title, account: marks.account))
-                    }
-                }
+            // Le temps restant de la minuterie, dans « Plus », suit l'horloge.
+            SleepTimerClock { remaining in
                 Menu {
-                    SleepTimerMenuContent()
+                    if let marks = PersonalRules.marks(
+                        ofPlaying: song,
+                        queueLeftItsAccount: player.queueLeftItsAccount,
+                        in: personalData.state,
+                    ) {
+                        Button("Noter…", systemImage: "star") {
+                            openRating(RatingTarget(entity: marks.entity, title: song.title, account: marks.account))
+                        }
+                    }
+                    Menu {
+                        SleepTimerMenuContent(remaining: remaining)
+                    } label: {
+                        Label(SleepTimerText.title, systemImage: "moon.zzz")
+                    }
                 } label: {
-                    Label(SleepTimerText.title, systemImage: "moon.zzz")
+                    Image(systemName: "ellipsis")
+                        .font(.title3.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .foregroundStyle(Color.sonicInk2)
+                        .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
+                        .contentShape(.rect)
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.title3.weight(.semibold))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(Color.sonicInk2)
-                    .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
-                    .contentShape(.rect)
+                .accessibilityLabel("Plus d'options de lecture")
             }
-            .accessibilityLabel("Plus d'options de lecture")
         }
         .padding(.horizontal, 4)
         .frame(minHeight: 56)
