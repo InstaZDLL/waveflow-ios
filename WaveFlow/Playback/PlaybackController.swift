@@ -193,6 +193,14 @@ final class PlaybackController {
     /// renouvelé — l'item qu'il remplace n'a pas toujours fini de sauter.
     private var intendedPosition: TimeInterval { pendingSeekTarget ?? position }
 
+    // MARK: Minuterie de veille
+
+    /// La minuterie de veille, portée ici et non par une vue : elle court
+    /// écran fermé, et la pause qu'elle déclenche est celle du lecteur. Son
+    /// échéance ne bouge pas quand on change de morceau, qu'on met en pause
+    /// ou qu'on reprend ([SleepTimer]).
+    let sleepTimer: SleepTimer
+
     /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
     /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
     /// échoue : sans quoi l'état de l'item dépendrait du réseau de la machine.
@@ -212,13 +220,18 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var applicationExitObservers: [NSObjectProtocol] = []
     @ObservationIgnored private nonisolated(unsafe) var systemPauseObservers: [NSObjectProtocol] = []
 
-    /// - Parameter personalData: où lire et écrire les signets ; `nil` pour
-    ///   un lecteur sans signets, celui des tests qui n'en parlent pas.
-    /// - Parameter scrobbles: où envoyer les écoutes des morceaux du serveur.
-    /// - Parameter player: le lecteur. Les tests des écoutes y mettent un
-    ///   `AVPlayer` dont ils tiennent l'état du son et les positions : dans la
-    ///   suite entière, un vrai fichier y restait sans se charger plus d'une
-    ///   minute (mesuré), quand il joue aussitôt seul.
+    /// - Parameters:
+    ///   - personalData: où lire et écrire les signets ; `nil` pour un
+    ///     lecteur sans signets, celui des tests qui n'en parlent pas.
+    ///   - scrobbles: où envoyer les écoutes des morceaux du serveur.
+    ///   - player: le lecteur. Les tests des écoutes y mettent un `AVPlayer`
+    ///     dont ils tiennent l'état du son et les positions : dans la suite
+    ///     entière, un vrai fichier y restait sans se charger plus d'une
+    ///     minute (mesuré), quand il joue aussitôt seul.
+    ///   - sleepTimer: la minuterie de veille ; celle des tests a une
+    ///     horloge qu'ils avancent eux-mêmes. `nil` pour celle de l'horloge
+    ///     du système, construite ici : une valeur par défaut s'évaluerait
+    ///     hors du main actor.
     init(
         history: PlayHistoryStore,
         streams: StreamResolver,
@@ -226,6 +239,7 @@ final class PlaybackController {
         personalData: PersonalDataStore? = nil,
         scrobbles: ScrobbleStore? = nil,
         player: AVPlayer = AVPlayer(),
+        sleepTimer: SleepTimer? = nil,
         makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
     ) {
         self.player = player
@@ -234,7 +248,9 @@ final class PlaybackController {
         self.streams = streams
         self.artwork = artwork
         self.bookmarks = PlayerBookmarks(store: personalData)
+        self.sleepTimer = sleepTimer ?? SleepTimer()
         self.makeItem = makeItem
+        self.sleepTimer.onExpire = { [weak self] in self?.sleepTimerExpired() }
         configureAudioSession()
         observePlayer()
         observeApplicationExit()
@@ -964,13 +980,27 @@ final class PlaybackController {
         if bookmarks.trackLeft(at: intendedPosition) { bookmarkRemovalFailure = nil }
     }
 
+    /// L'échéance de la minuterie de veille : une pause sèche, sans fondu
+    /// ni « fin du morceau », comme Android — la pause du bouton, signet
+    /// compris. Déjà en pause, parce qu'une interruption audio (un appel) a
+    /// arrêté le lecteur, elle n'y change rien, et la fin de l'interruption
+    /// ne relance rien ([observeSystemPauses()]) : la lecture reste en pause.
+    private func sleepTimerExpired() {
+        pausePlayback()
+        updateNowPlayingPlaybackState()
+    }
+
     /// Les pauses que le système impose sans passer par [pausePlayback()] :
     /// une interruption (un appel, une alarme) et la sortie audio qui
     /// disparaît (un casque débranché). `AVPlayer` s'arrête de lui-même ;
     /// le signet suit, comme le `playWhenReady` qui tombe chez Android.
     ///
     /// La fin d'une interruption ne relance rien : l'application ne reprend
-    /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas.
+    /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas. La
+    /// minuterie de veille compte dessus : une échéance tombée pendant
+    /// l'interruption doit laisser la lecture en pause. Une reprise à la fin
+    /// de l'interruption devra vérifier qu'aucune échéance n'est passée
+    /// entre-temps.
     private func observeSystemPauses() {
         let center = NotificationCenter.default
         let interruption = center.addObserver(
