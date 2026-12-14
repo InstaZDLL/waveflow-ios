@@ -264,7 +264,7 @@ nonisolated struct FavoriteSections: Equatable, Sendable {
     var resumableTracks: [RemoteSong] { Self.playable(resume) }
 
     private static func playable(_ rows: [FavoriteRow]) -> [RemoteSong] {
-        rows.compactMap { row in
+        rows.compactMap { row -> RemoteSong? in
             if case .track(let song) = row.card { song } else { nil }
         }
     }
@@ -327,7 +327,7 @@ extension PersonalRules {
                     .filter { $0.lookup != .absent }
             }
             let resume = view.bookmarks
-                .map { bookmark in
+                .map { bookmark -> FavoriteRow in
                     let entity = ServerEntity(.track, id: bookmark.trackID)
                     return FavoriteRow(entity: entity, lookup: cards[entity], bookmarkPosition: bookmark.position)
                 }
@@ -337,7 +337,7 @@ extension PersonalRules {
             // d'aller chercher plus loin, comme Android, dont la requête
             // s'arrête à 50.
             let history = view.history.prefix(historyLimit)
-                .map { listen in
+                .map { listen -> FavoriteRow in
                     let entity = ServerEntity(.track, id: listen.trackID)
                     return FavoriteRow(
                         entity: entity,
