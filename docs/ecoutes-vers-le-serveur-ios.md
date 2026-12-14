@@ -149,9 +149,18 @@ morceau, plus 60 s (`now_playing.expires_at`). Décision de l'utilisateur,
   `.playing`, pas au chargement ni pendant que le ticket est en route ;
 - à **chaque vraie reprise après une pause** — celle qu'on demande (bouton,
   écran verrouillé, fin de file) ou celle qu'impose le système (interruption
-  audio, sortie perdue). Un tampon qui se vide en pleine lecture, un saut, ou
-  le rechargement d'un ticket renouvelé ne sont pas des pauses : le son qui
-  revient ne renvoie rien.
+  audio, sortie perdue). Un tampon qui se vide en pleine lecture, un saut en
+  avant, ou le rechargement d'un ticket renouvelé ne sont pas des pauses : le
+  son qui revient ne renvoie rien ;
+- après **chaque retour en arrière** dans le même morceau (décision de
+  l'utilisateur) — saut de la barre ou de l'écran verrouillé, « précédent »
+  qui rembobine : tous les chemins de `seek(to:)` dont la cible est avant la
+  position courante. L'état posé au début expire à sa réception plus la durée
+  du morceau : un morceau de 4 min ramené au début à 3:50 disparaîtrait vers
+  1:10 de sa réécoute. En lecture le signal part aussitôt ; en pause, à la
+  reprise, une seule fois. Un saut en avant ne renvoie rien : il raccourcit ce
+  qui reste à jouer. Android a le même trou (il ne renvoie qu'au début et à la
+  reprise), que ce portage ferme.
 
 Une pause n'envoie rien. Une répétition du morceau est une nouvelle
 occurrence, et un nouveau signal ; un morceau suivant aussi. Toujours sans
@@ -166,6 +175,10 @@ vol aient fini. Un renouvellement de jeton que le signal a lancé va à son
 terme : `ServerConnection` le mène dans sa propre tâche.
 
 ## Ce qui n'est pas éprouvé
+
+- Un tampon vide de plus de 60 s en pleine lecture n'est pas traité :
+  l'état en cours peut expirer avant la fin du morceau, et le son qui revient
+  ne le renvoie pas. Android a le même trou.
 
 - Le vrai `NWPathMonitor` : la règle du retour est relue, jamais vue sur un
   vrai changement de réseau ; les tests passent par un faux suivi.
