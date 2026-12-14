@@ -760,6 +760,16 @@ private struct UpNext: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
                 pills
+                // La place de « Paroles », gardée quand la pastille s'efface :
+                // la hauteur du dock décide de la disposition compacte, qui
+                // décide de la pastille — sans cette place, les deux se
+                // relanceraient l'une l'autre près du seuil. En ligne, la
+                // hauteur du dock ne dépend pas d'elle.
+                if !lyricsAvailable {
+                    lyricsPill
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -770,13 +780,17 @@ private struct UpNext: View {
         }
     }
 
+    private var lyricsPill: some View {
+        SonicPill(title: LyricsRules.show, systemImage: "quote.bubble", isSelected: lyrics.isShown) {
+            lyrics.toggle()
+        }
+        .fixedSize()
+    }
+
     @ViewBuilder
     private var pills: some View {
         if lyricsAvailable {
-            SonicPill(title: LyricsRules.show, systemImage: "quote.bubble", isSelected: lyrics.isShown) {
-                lyrics.toggle()
-            }
-            .fixedSize()
+            lyricsPill
         }
         SonicPill(
             title: player.nextUp.map { "Ensuite · \($0.title)" } ?? "File",

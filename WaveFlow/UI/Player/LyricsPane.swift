@@ -73,6 +73,11 @@ private struct SyncedLyrics: View {
     /// Chaque fin de parcours relance l'attente de cinq secondes.
     @State private var browseEnded = 0
 
+    /// Le doigt est sur les paroles : aucune attente ne court, celle d'un
+    /// parcours précédent comprise — elle rendrait sinon le suivi en plein
+    /// second parcours.
+    @State private var interacting = false
+
     /// La première mise en place se fait d'un coup ; les suivantes glissent.
     @State private var placed = false
 
@@ -107,12 +112,14 @@ private struct SyncedLyrics: View {
                     // `.animating`, jamais `.interacting`.
                     if phase == .interacting {
                         browsing = true
-                    } else if phase == .idle, browsing {
+                        interacting = true
+                    } else if phase == .idle, interacting {
+                        interacting = false
                         browseEnded += 1
                     }
                 }
-                .task(id: browseEnded) {
-                    guard browseEnded > 0, browsing else { return }
+                .task(id: BrowsePause(ended: browseEnded, interacting: interacting)) {
+                    guard browseEnded > 0, browsing, !interacting else { return }
                     try? await Task.sleep(for: LyricsRules.browseResume)
                     guard !Task.isCancelled else { return }
                     browsing = false
@@ -166,6 +173,11 @@ private struct SyncedLyrics: View {
     private struct FollowKey: Equatable {
         let position: TimeInterval
         let playing: Bool
+    }
+
+    private struct BrowsePause: Equatable {
+        let ended: Int
+        let interacting: Bool
     }
 
     private struct FollowTarget: Equatable {
