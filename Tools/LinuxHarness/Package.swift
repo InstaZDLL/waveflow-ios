@@ -79,6 +79,7 @@ let package = Package(
                 "SwiftDataPersonalDataRepositoryTests.swift",
                 "ScrobbleClientTests.swift",
                 "RemoteScrobbleTests.swift",
+                "EmbeddedLyricsReaderTests.swift",
             ],
             swiftSettings: settings,
         ),
