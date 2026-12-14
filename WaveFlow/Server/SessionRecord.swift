@@ -109,10 +109,17 @@ nonisolated struct SessionRecord: Hashable, Sendable {
     ///
     /// Un compte effacé sort des fermetures. Un refus de la base arrête la
     /// reprise : les comptes déjà effacés sortent, les autres attendent le
-    /// lancement suivant. La base qui ne s'ouvre pas tombe dans ce cas sans
-    /// règle à part : son repli en mémoire refuse tout effacement, dès le
-    /// premier, et toutes les fermetures restent — la base restée sur le
-    /// disque, peut-être lisible au lancement suivant, garde ces comptes.
+    /// lancement suivant. Une base qui ne s'ouvre pas n'a pas de règle à
+    /// part, et deux issues (`PersonalDatabase.open`) :
+    ///
+    /// - écartée dans `Damaged-…` et remplacée par une base neuve : chaque
+    ///   effacement y est fait, sur une base qui n'a rien, et toutes les
+    ///   fermetures sortent. Les données restent dans la copie écartée,
+    ///   jamais rouverte, comme pour l'effacement sur le moment (D8 bis) ;
+    /// - impossible à écarter : le repli en mémoire refuse tout effacement,
+    ///   dès le premier, et toutes les fermetures restent — la base restée
+    ///   sur le disque, peut-être lisible au lancement suivant, garde ces
+    ///   comptes.
     ///
     /// Un effacement abandonné laisse sa fermeture et la reprise continue :
     /// le compte est ouvert, ou s'est rouvert depuis. Au lancement, aucun
@@ -234,6 +241,11 @@ nonisolated final class InMemorySessionStorage: SessionStorage, @unchecked Senda
     /// qui garde une session qu'on lui demande d'oublier, puis se rétablit.
     private var clearFailure: Error?
 
+    /// Panne à la lecture seulement, posée par [refuseReads(with:)] : un
+    /// trousseau qui ne rend plus ce qu'il a mais en prendrait encore. Une
+    /// écriture faite sans avoir lu remplacerait ce qu'il garde.
+    private var readFailure: Error?
+
     init(
         _ connection: StoredConnection? = nil,
         erasures: [CatalogAccount] = [],
@@ -253,6 +265,11 @@ nonisolated final class InMemorySessionStorage: SessionStorage, @unchecked Senda
         lock.withLock { clearFailure = nil }
     }
 
+    /// La lecture lève `failure` jusqu'à un nouvel appel ; `nil` la rétablit.
+    func refuseReads(with failure: Error?) {
+        lock.withLock { readFailure = failure }
+    }
+
     /// Remplace l'enregistrement par des octets qui ne se décodent plus.
     func corrupt() {
         lock.withLock { stored = Data("{\"address\":".utf8) }
@@ -265,7 +282,9 @@ nonisolated final class InMemorySessionStorage: SessionStorage, @unchecked Senda
 
     func load() throws -> SessionRecord {
         if let failure { throw failure }
-        guard let data = lock.withLock({ stored }) else { return .empty }
+        let (data, readFailure) = lock.withLock { (stored, self.readFailure) }
+        if let readFailure { throw readFailure }
+        guard let data else { return .empty }
         return try SessionRecord.decoded(from: data)
     }
 

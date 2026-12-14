@@ -423,6 +423,46 @@ struct ServerConnectionTests {
         #expect(try storage.load().connection?.session.refreshToken == "wfr_def")
     }
 
+    /// Un trousseau qui ne rend plus ce qu'il a, mais en prendrait encore,
+    /// n'est pas écrit à l'aveugle : la déconnexion pose la marque plutôt
+    /// que de remplacer des fermetures qu'elle n'a pas lues.
+    @Test func signOutDoesNotOverwriteWhatItCouldNotRead() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let marker = InMemorySignOutMarker()
+        let connection = make(storage: storage, stub: stub, marker: marker)
+        connection.restore()
+        storage.refuseReads(with: KeychainError(status: -25308))
+
+        await connection.signOut()
+
+        #expect(connection.isConnected == false)
+        #expect(storage.writes.isEmpty)
+        #expect(marker.isSet)
+        storage.refuseReads(with: nil)
+        #expect(try storage.load().erasures == [former])
+    }
+
+    /// De même au renouvellement : la session prolongée reste en mémoire, et
+    /// les fermetures restent dans le trousseau.
+    @Test func refreshDoesNotOverwriteWhatItCouldNotRead() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let connection = make(storage: storage, stub: stub, now: expiry - 5)
+        connection.restore()
+        storage.refuseReads(with: KeychainError(status: -25308))
+
+        let session = try await connection.validSession()
+
+        #expect(session.accessToken == "wfa_abc")
+        #expect(storage.writes.isEmpty)
+        storage.refuseReads(with: nil)
+        #expect(try storage.load().erasures == [former])
+        #expect(try storage.load().connection?.session.refreshToken == "wfr_stocke")
+    }
+
     /// Une déconnexion restée due retire la session à la reprise, et
     /// seulement elle.
     @Test func pendingSignOutKeepsTheErasures() throws {

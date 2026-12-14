@@ -171,9 +171,12 @@ struct SessionRecordTests {
         #expect(repository.stored(second.storageKey) == kept)
     }
 
-    /// La base qui ne s'ouvre pas laisse un repli en mémoire qui refuse tout
-    /// effacement : la base restée sur le disque garde ces comptes, et
-    /// toutes les fermetures attendent un lancement qui l'ouvrira.
+    /// Une base qui ne s'ouvre pas et ne peut pas être écartée laisse un
+    /// repli en mémoire qui refuse tout effacement : la base restée sur le
+    /// disque garde ces comptes, et toutes les fermetures attendent un
+    /// lancement qui l'ouvrira. (Écartée, elle est remplacée par une base
+    /// neuve, où l'effacement se fait comme dans
+    /// [resumeErasesThroughThePersonalDataStore].)
     @Test func fallbackBaseKeepsEveryErasure() {
         let fallback = InMemoryPersonalDataRepository()
         fallback.eraseFailure = CocoaError(.fileWriteUnknown)
@@ -216,7 +219,7 @@ struct SessionRecordTests {
 
     private let kept = PersonalAccountData(cursor: 12)
 
-    private struct KeychainLikeFailure: Error, Equatable {}
+    private nonisolated struct KeychainLikeFailure: Error, Equatable {}
 
     private func session(username: String, token: String = "wfa_stocke") -> ServerSession {
         ServerSession(
