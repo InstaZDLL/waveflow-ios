@@ -38,14 +38,19 @@ struct WaveFlowApp: App {
         // c'est le store qui, au changement de compte, écarte les réponses
         // demandées pour l'ancien.
         let connection = ServerConnection()
+        // Les données personnelles du compte, par le même client : mêmes
+        // règles de session, même rafraîchissement de jeton.
+        let personalData = Self.makePersonalData(connection)
         // Relue tout de suite : la relève des données personnelles part au
         // démarrage, une fois la session relue (D10), et pas seulement quand
         // un écran du serveur s'ouvre. Idempotent, comme les appels des
-        // écrans qui suivent.
+        // écrans qui suivent. Les comptes fermés pour effacer le sont avant
+        // que la session relue paraisse (D8 ter) : l'app tuée entre une
+        // déconnexion et son effacement, ou un effacement refusé, finit ici.
         #if DEBUG
-        if !SonicGallery.isRequested { connection.restore() }
+        if !SonicGallery.isRequested { Self.restore(connection, erasingWith: personalData) }
         #else
-        connection.restore()
+        Self.restore(connection, erasingWith: personalData)
         #endif
         _serverConnection = State(initialValue: connection)
         _catalogStore = State(initialValue: CatalogStore { _ in CatalogClient(connection: connection) })
@@ -56,11 +61,9 @@ struct WaveFlowApp: App {
         _serverArtwork = State(initialValue: artworkLoader)
         // Le lecteur écrit dans l'historique que l'accueil lit : le même store.
         // Ses tickets de flux passent par la même connexion que le catalogue.
-        // Les données personnelles du compte, par le même client : mêmes
-        // règles de session, même rafraîchissement de jeton. Le lecteur y lit
-        // et y écrit les signets (D29) : le même store que les écrans, pour
-        // que la pastille Favoris montre aussitôt ce qu'une pause a posé.
-        let personalData = Self.makePersonalData(connection)
+        // Il lit et écrit les signets (D29) dans les données personnelles :
+        // le même store que les écrans, pour que la pastille Favoris montre
+        // aussitôt ce qu'une pause a posé.
         _personalData = State(initialValue: personalData)
         _player = State(initialValue: PlaybackController(
             history: stores.history,
@@ -115,6 +118,15 @@ struct WaveFlowApp: App {
         if SonicGallery.isRequested { return ServerGalleryPage.personalData() }
         #endif
         return PersonalDataStore(source: CatalogClient(connection: connection), repository: PersonalDatabase.open())
+    }
+
+    /// Relit la session, en effaçant d'abord les comptes fermés pour effacer
+    /// (D8 ter). Aucun n'est ouvert au lancement : leurs ouvertures valent
+    /// zéro, et rien n'abandonne l'effacement.
+    private static func restore(_ connection: ServerConnection, erasingWith personalData: PersonalDataStore) {
+        connection.restore(resumingErasures: { account in
+            personalData.eraseData(of: account, openings: personalData.openings(of: account))
+        })
     }
 
     /// Où le lecteur demande ses tickets de flux : le serveur connecté, ou le

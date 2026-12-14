@@ -205,7 +205,7 @@ struct CatalogClientTests {
         #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh", "/api/v2/albums"])
         #expect(stub.served.last?.headers["Authorization"] == "Bearer wfa_abc")
         // La paire renouvelée est gardée, pas seulement utilisée.
-        #expect(try storage.load()?.session.accessToken == "wfa_abc")
+        #expect(try storage.load().connection?.session.accessToken == "wfa_abc")
     }
 
     /// Un second refus remonte : la session est bel et bien fermée, et la
@@ -236,7 +236,7 @@ struct CatalogClientTests {
         }
         #expect(stub.served.map { $0.url?.path() } == ["/api/v2/albums", "/api/v2/auth/refresh"])
         #expect(connection.isConnected == false)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
     }
 
     /// La requête a couru sans verrou : connecté entre-temps à un autre

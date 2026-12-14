@@ -186,7 +186,7 @@ struct ServerScreen: View {
 
     /// Rejoue l'effacement ; un nouveau refus de la base se dit encore.
     private func erase(_ request: AccountErasure.Request) {
-        show(AccountErasure.erase(request, in: personalData), of: request)
+        show(AccountErasure.erase(request, in: personalData, connection: connection), of: request)
     }
 
     /// Un refus de la base se dit, avec « Réessayer », sans rouvrir la

@@ -44,7 +44,7 @@ struct ServerConnectionTests {
         let storage = InMemorySessionStorage(stored())
         let connection = make(storage: storage)
         connection.restore()
-        try storage.save(StoredConnection(
+        try storage.save(SessionRecord(StoredConnection(
             address: address,
             session: ServerSession(
                 accessToken: "wfa_autre",
@@ -54,7 +54,7 @@ struct ServerConnectionTests {
                 userId: UUID(),
                 username: "autre",
             ),
-        ))
+        )))
 
         connection.restore()
 
@@ -104,7 +104,7 @@ struct ServerConnectionTests {
         #expect(connection.failure == nil)
         // Enregistrée, pas seulement affichée : sinon elle disparaîtrait au
         // prochain démarrage sans que personne ne sache pourquoi.
-        #expect(try storage.load()?.session.accessToken == "wfa_abc")
+        #expect(try storage.load().connection?.session.accessToken == "wfa_abc")
     }
 
     @Test func refusesACallbackThatDoesNotAnswerTheRequest() async throws {
@@ -175,7 +175,7 @@ struct ServerConnectionTests {
 
         #expect(connection.isConnected == false)
         #expect(connection.failure == nil)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
     }
 
     // MARK: - Déconnexion
@@ -192,7 +192,7 @@ struct ServerConnectionTests {
         await connection.signOut()
 
         #expect(connection.isConnected == false)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
         // La révocation a tout de même été tentée.
         #expect(stub.served.first?.url?.path == "/api/v2/auth/logout")
     }
@@ -223,12 +223,12 @@ struct ServerConnectionTests {
         let connection = make(storage: storage, marker: marker)
         connection.restore()
         await connection.signOut()
-        try #require(try storage.load() != nil)
+        try #require(try storage.load() != .empty)
 
         storage.acceptClears()
         make(storage: storage, marker: marker).restore()
 
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
         #expect(marker.isSet == false)
     }
 
@@ -249,6 +249,170 @@ struct ServerConnectionTests {
         let relaunched = make(storage: storage, marker: marker)
         relaunched.restore()
         #expect(relaunched.connection?.session.accessToken == "wfa_abc")
+    }
+
+    // MARK: - Fermetures pour effacer (D8 ter)
+
+    /// La session fermée et son compte parmi les fermetures partent dans une
+    /// seule écriture : ils atteignent le trousseau ensemble, ou pas du tout.
+    @Test func signOutForErasureWritesTheClosingWithTheClosedSession() {
+        let storage = InMemorySessionStorage(stored())
+        let connection = make(storage: storage)
+        connection.restore()
+
+        _ = connection.signOutLocally(erasingDataOf: listener)
+
+        #expect(storage.writes == [SessionRecord(erasures: [listener])])
+        #expect(connection.isConnected == false)
+    }
+
+    /// L'app tuée entre la fermeture et l'effacement : au « redémarrage » —
+    /// une autre connexion sur le même trousseau, un autre store sur la même
+    /// base —, le compte est effacé et sort des fermetures.
+    @Test func relaunchErasesAnAccountClosedBeforeItsErasure() throws {
+        let storage = InMemorySessionStorage(stored())
+        let marker = InMemorySignOutMarker()
+        let repository = InMemoryPersonalDataRepository(records: [listener.storageKey: Self.kept])
+        let connection = make(storage: storage, marker: marker)
+        connection.restore()
+        _ = connection.signOutLocally(erasingDataOf: listener)
+
+        let relaunched = make(storage: storage, marker: marker)
+        let personalData = Self.personalData(on: repository)
+        relaunched.restore(resumingErasures: { personalData.eraseData(of: $0, openings: personalData.openings(of: $0)) })
+
+        #expect(repository.stored(listener.storageKey) == nil)
+        #expect(try storage.load() == .empty)
+        #expect(relaunched.isConnected == false)
+    }
+
+    /// Les comptes en fermeture sont effacés avant que la session relue
+    /// paraisse : aucun écran, ni le store, ne la voient pendant ce temps.
+    @Test func erasesBeforePublishingTheRelaunchedSession() throws {
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let repository = InMemoryPersonalDataRepository(records: [former.storageKey: Self.kept])
+        let personalData = Self.personalData(on: repository)
+        let relaunched = make(storage: storage)
+        var connectedWhileErasing: [Bool] = []
+
+        relaunched.restore(resumingErasures: { account in
+            connectedWhileErasing.append(relaunched.isConnected)
+            return personalData.eraseData(of: account, openings: personalData.openings(of: account))
+        })
+
+        #expect(connectedWhileErasing == [false])
+        #expect(relaunched.connection?.session.username == "listener")
+        #expect(repository.stored(former.storageKey) == nil)
+        #expect(try storage.load() == SessionRecord(relaunched.connection))
+    }
+
+    /// Une reprise que la base refuse ne bloque pas la session, et sa
+    /// fermeture attend le lancement suivant.
+    @Test func refusedResumeStillPublishesTheSession() throws {
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let repository = InMemoryPersonalDataRepository(records: [former.storageKey: Self.kept])
+        repository.writeFailure = CocoaError(.fileWriteUnknown)
+        let personalData = Self.personalData(on: repository)
+        let relaunched = make(storage: storage)
+
+        relaunched.restore(resumingErasures: { personalData.eraseData(of: $0, openings: personalData.openings(of: $0)) })
+
+        #expect(relaunched.connection?.session.username == "listener")
+        #expect(repository.stored(former.storageKey) == Self.kept)
+        #expect(try storage.load().erasures == [former])
+    }
+
+    /// Inaccessible au lancement, le trousseau est relu par l'écran qui suit :
+    /// les fermetures sont reprises là, avant que la session paraisse.
+    @Test func laterRestoreResumesTheErasuresOfAnInaccessibleLaunch() {
+        let storage = RecoveringStorage(stored(), erasures: [former])
+        let relaunched = make(storage: storage)
+        var erased: [CatalogAccount] = []
+        relaunched.restore(resumingErasures: { account in
+            erased.append(account)
+            return .erased
+        })
+        #expect(erased.isEmpty)
+
+        storage.recover()
+        relaunched.restore()
+
+        #expect(erased == [former])
+        #expect(relaunched.isConnected)
+    }
+
+    /// Se reconnecter au compte annule son effacement, dans la même écriture
+    /// que la session ouverte ; les fermetures des autres comptes restent.
+    @Test func reconnectingCancelsTheErasureInTheSameWrite() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = InMemorySessionStorage(erasures: [listener, former])
+        let connection = make(storage: storage, stub: stub)
+
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: address, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+
+        let opened = try #require(connection.connection)
+        #expect(storage.writes == [SessionRecord(opened, erasures: [former])])
+    }
+
+    /// Un enregistrement qui ne se décode plus ne se relira jamais : une
+    /// connexion l'écrase au lieu d'échouer pour toujours.
+    @Test func signingInReplacesAnUnreadableRecord() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = InMemorySessionStorage(stored())
+        storage.corrupt()
+        let connection = make(storage: storage, stub: stub)
+        connection.restore()
+        try #require(connection.isConnected == false)
+
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: address, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+
+        #expect(connection.failure == nil)
+        #expect(try storage.load().connection?.session.accessToken == "wfa_abc")
+    }
+
+    /// Une déconnexion simple ferme la session sans toucher aux fermetures.
+    @Test func plainSignOutKeepsTheErasures() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204)
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let connection = make(storage: storage, stub: stub)
+        connection.restore()
+
+        await connection.signOut()
+
+        #expect(try storage.load() == SessionRecord(erasures: [former]))
+    }
+
+    /// Le renouvellement réécrit la session prolongée avec les fermetures.
+    @Test func refreshKeepsTheErasures() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let connection = make(storage: storage, stub: stub, now: expiry - 5)
+        connection.restore()
+
+        _ = try await connection.validSession()
+
+        #expect(try storage.load().erasures == [former])
+        #expect(try storage.load().connection?.session.refreshToken == "wfr_def")
+    }
+
+    /// Une déconnexion restée due retire la session à la reprise, et
+    /// seulement elle.
+    @Test func pendingSignOutKeepsTheErasures() throws {
+        let storage = InMemorySessionStorage(stored(), erasures: [former])
+        let marker = InMemorySignOutMarker(true)
+        let connection = make(storage: storage, marker: marker)
+
+        connection.restore()
+
+        #expect(connection.isConnected == false)
+        #expect(try storage.load() == SessionRecord(erasures: [former]))
+        #expect(marker.isSet == false)
     }
 
     // MARK: - Rafraîchissement
@@ -276,7 +440,7 @@ struct ServerConnectionTests {
         let session = try await connection.validSession()
 
         #expect(session.accessToken == "wfa_abc")
-        #expect(try storage.load()?.session.refreshToken == "wfr_def")
+        #expect(try storage.load().connection?.session.refreshToken == "wfr_def")
     }
 
     /// Le jeton tourne : deux rafraîchissements concurrents en échangeraient
@@ -312,7 +476,7 @@ struct ServerConnectionTests {
         #expect(session.accessToken == "wfa_abc")
         #expect(connection.connection?.session.refreshToken == "wfr_def")
         // Sur disque, c'est bien l'ancienne qui est restée.
-        #expect(try storage.load()?.session.accessToken == "wfa_stocke")
+        #expect(try storage.load().connection?.session.accessToken == "wfa_stocke")
     }
 
     /// Une déconnexion demandée alors qu'un rafraîchissement est parti
@@ -345,7 +509,7 @@ struct ServerConnectionTests {
         _ = try? await refreshed
 
         #expect(connection.isConnected == false)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
     }
 
     /// Une connexion faite pendant un rafraîchissement l'emporte sur lui.
@@ -405,7 +569,7 @@ struct ServerConnectionTests {
         // Et la connexion neuve est intacte, en mémoire comme au trousseau.
         #expect(connection.connection?.address == other)
         #expect(connection.connection?.session.accessToken == "wfa_neuf")
-        #expect(try storage.load()?.session.accessToken == "wfa_neuf")
+        #expect(try storage.load().connection?.session.accessToken == "wfa_neuf")
     }
 
     /// Le refus d'un rafraîchissement lancé pour l'ancienne connexion
@@ -434,7 +598,7 @@ struct ServerConnectionTests {
 
         await #expect(throws: CancellationError.self) { try await refreshing.value }
         #expect(connection.connection?.session.accessToken == "wfa_neuf")
-        #expect(try storage.load()?.session.accessToken == "wfa_neuf")
+        #expect(try storage.load().connection?.session.accessToken == "wfa_neuf")
     }
 
     /// De même pour un rafraîchissement en échec : le 503 de l'ancienne
@@ -529,7 +693,7 @@ struct ServerConnectionTests {
         // Un seul rafraîchissement : le second a bien rejoint le premier.
         #expect(stub.served.filter { $0.url?.path == "/api/v2/auth/refresh" }.count == 1)
         #expect(connection.isConnected == false)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
     }
 
     /// Un vrai refus, sans rien d'autre : chacun de ceux qui attendaient
@@ -581,7 +745,7 @@ struct ServerConnectionTests {
 
         #expect(handed.isEmpty)
         #expect(connection.isConnected == false)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
     }
 
     /// Un jeton de rafraîchissement refusé est mort — révoqué, ou déjà échangé.
@@ -598,7 +762,7 @@ struct ServerConnectionTests {
         }
 
         #expect(connection.isConnected == false)
-        #expect(try storage.load() == nil)
+        #expect(try storage.load() == .empty)
     }
 
     /// Le même oubli quand le trousseau refuse d'effacer : la session au jeton
@@ -738,6 +902,22 @@ struct ServerConnectionTests {
         }
         """.utf8)
 
+    /// Le compte de `stored()`.
+    private var listener: CatalogAccount { CatalogAccount(server: address.origin, username: "listener") }
+
+    /// Un autre compte du même serveur, fermé pour effacer.
+    private var former: CatalogAccount { CatalogAccount(server: address.origin, username: "ancien") }
+
+    private static let kept = PersonalAccountData(cursor: 12)
+
+    private static func personalData(on repository: InMemoryPersonalDataRepository) -> PersonalDataStore {
+        PersonalDataStore(
+            source: InMemoryPersonalDataSource(holder: nil),
+            repository: repository,
+            retryPause: { _ in try await Task.sleep(for: .seconds(1_000_000)) },
+        )
+    }
+
     private func stored() -> StoredConnection {
         StoredConnection(
             address: address,
@@ -813,24 +993,23 @@ struct ServerConnectionTests {
 private nonisolated final class RecoveringStorage: SessionStorage, @unchecked Sendable {
 
     private let lock = NSLock()
-    private let stored: StoredConnection
+    private let stored: SessionRecord
     private var isReadable = false
 
-    init(_ stored: StoredConnection) {
-        self.stored = stored
+    init(_ stored: StoredConnection, erasures: [CatalogAccount] = []) {
+        self.stored = SessionRecord(stored, erasures: erasures)
     }
 
     func recover() {
         lock.withLock { isReadable = true }
     }
 
-    func load() throws -> StoredConnection? {
+    func load() throws -> SessionRecord {
         try lock.withLock {
             guard isReadable else { throw KeychainError(status: -25308) }
             return stored
         }
     }
 
-    func save(_ connection: StoredConnection) throws {}
-    func clear() throws {}
+    func save(_ record: SessionRecord) throws {}
 }
