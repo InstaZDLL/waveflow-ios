@@ -285,10 +285,15 @@ garder (ni session ni fermeture), l'élément est retiré, comme avant.
   session neuve, après avoir retiré le compte qui se reconnecte.
 - **Pas de « panne autre » à part.** Android distingue la base qui refuse
   (la reprise s'arrête, les comptes effacés sortent) de toute autre panne
-  (tout reste). Sur iOS, une base qui ne s'ouvre pas laisse un repli en
-  mémoire qui refuse tout effacement, dès le premier : la même règle — arrêt
-  au premier refus — garde alors toutes les fermetures, pour une base restée
-  sur le disque qui s'ouvrira peut-être au lancement suivant. Un compte
+  (tout reste). Sur iOS, une base qui ne s'ouvre pas a deux issues
+  (`PersonalDatabase.open`). Écartée dans `Damaged-…` et remplacée par une
+  base neuve, la reprise y efface des comptes qu'elle n'a pas, et toutes les
+  fermetures sortent : les données restent dans la copie écartée, jamais
+  rouverte, comme pour l'effacement sur le moment (D8 bis). Impossible à
+  écarter, elle laisse un repli en mémoire qui refuse tout effacement, dès le
+  premier : la même règle — arrêt au premier refus — garde alors toutes les
+  fermetures, pour une base restée sur le disque qui s'ouvrira peut-être au
+  lancement suivant. Un compte
   abandonné (ouvert, ou rouvert) garde sa fermeture et la reprise continue ;
   au lancement, le cas ne se produit pas.
 - **Un effacement fait sur le moment** (`.erased`) retire son compte par
