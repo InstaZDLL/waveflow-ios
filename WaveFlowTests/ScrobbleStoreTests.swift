@@ -539,14 +539,14 @@ struct ScrobbleStoreTests {
         #expect(destination.announcementsInFlight == 0)
     }
 
-    /// N15 : sous un autre compte que celui de la session, rien ne part ; N2 :
-    /// ni un identifiant qui n'est pas un UUID.
-    @Test func announcesNothingForAnotherAccountNorAFile() async {
-        let destination = InMemoryScrobbleDestination(holder: Self.bea)
+    /// N2 : un identifiant qui n'est pas un UUID ne part pas. Le compte, lui,
+    /// est comparé par le client avant toute requête (N15,
+    /// `ScrobbleClientTests`).
+    @Test func announcesNothingForAnIdentifierThatIsNotAUUID() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
         let store = store(destination)
 
-        store.announceNowPlaying(Self.remote())
-        store.announceNowPlaying(Self.remote("Musique/joga.m4a", Self.bea))
+        store.announceNowPlaying(Self.remote("Musique/joga.m4a"))
         await store.waitForAnnouncements()
 
         #expect(destination.calls.isEmpty)

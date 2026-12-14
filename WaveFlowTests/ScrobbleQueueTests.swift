@@ -209,6 +209,21 @@ struct ScrobbleFileTests {
         #expect(try ScrobbleFile(url: url).load() == written)
     }
 
+    /// Un dossier qui ne s'ouvre pas n'est pas une file vide : la lecture
+    /// lève, et le store n'écrira rien par-dessus (`fileExists` y répond
+    /// « absent », faute de pouvoir savoir).
+    @Test func refusesAFolderItCannotOpen() throws {
+        let parent = url.deletingLastPathComponent()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent.path(percentEncoded: false))
+            try? FileManager.default.removeItem(at: folder)
+        }
+        try ScrobbleFile(url: url).save([scrobble()])
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: parent.path(percentEncoded: false))
+
+        #expect(throws: (any Error).self) { try ScrobbleFile(url: url).load() }
+    }
+
     /// Un fichier qui ne se décode plus est mis de côté, jamais écrasé : la
     /// file repart vide, et les écoutes suivantes entrent de nouveau.
     @Test func setsAnUnreadableFileAside() throws {

@@ -57,10 +57,17 @@ final class ScrobbleFile: ScrobbleStorage {
 
     func load() throws -> [PendingScrobble] {
         // Absent : rien n'a encore été écrit. Tout autre échec de lecture —
-        // un fichier protégé tant que l'appareil n'est pas déverrouillé —
-        // lève, et le fichier reste tel quel.
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return [] }
-        let data = try Data(contentsOf: url)
+        // un fichier protégé tant que l'appareil n'est pas déverrouillé, un
+        // dossier qui ne s'ouvre pas — lève, et le fichier reste tel quel.
+        // Lu d'abord, et non `fileExists`, qui répond aussi « absent » quand
+        // il ne peut pas savoir : la file prise pour vide serait réécrite
+        // par-dessus celle qui attend.
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return []
+        }
         do {
             return try JSONDecoder().decode([PendingScrobble].self, from: data)
         } catch {

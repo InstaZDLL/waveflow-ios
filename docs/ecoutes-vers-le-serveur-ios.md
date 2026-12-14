@@ -79,7 +79,7 @@ atomiquement à chaque changement, relu au premier besoin. Pourquoi pas
 Ni `Playlists.store` : la base des playlists et de l'historique ne change pas
 de schéma pour une file sans relation. Le fichier ne dépend que de
 Foundation : le vrai stockage s'éprouve dans le harnais. Une file qui ne se
-lit pas (fichier protégé tant que l'appareil n'a pas été déverrouillé) n'est
+lit pas (fichier protégé tant que l'appareil n'a pas été déverrouillé, dossier qui ne s'ouvre pas) n'est
 jamais réécrite : aucune écoute n'entre tant qu'elle ne s'est pas relue. Un
 fichier lu mais illisible est mis de côté (`PendingScrobbles.unreadable.json`)
 et la file repart vide. Une écriture refusée à l'entrée perd l'écoute pour le
