@@ -36,7 +36,8 @@ disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkD
 (`Playback/PlayerBookmarks.swift`, ses seuils dans `Model/BookmarkRules.swift`), et le socle des données personnelles du serveur
 (`Data/PersonalDataRepository.swift`, `Data/PersonalDataStore.swift`, qui importe `Observation`
 lui-même, `Data/InMemoryPersonalDataSource.swift`, `Server/SyncPayload.swift` ; ses types sont dans
-`Model/`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`Model/`), avec l'enregistrement de la session et ses fermetures pour effacer
+(`Server/SessionRecord.swift`, qui dépend de `ServerAddress` et `ServerSession`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -68,7 +69,9 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Server/PersonalRules.swift WaveFlow/UI/Server/FavoriteCards.swift \
   WaveFlow/Playback/StreamResolver.swift WaveFlow/Playback/PlayerBookmarks.swift \
   WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
-  WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift
+  WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift \
+  WaveFlow/Server/SessionRecord.swift WaveFlow/Server/ServerAddress.swift \
+  WaveFlow/Server/ServerSession.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -337,9 +340,20 @@ lues forment la file, et finit par « **Écouté récemment sur le serveur** »,
 leurs fiches sont celles des favoris, 404 masqué compris. iOS n'envoie aucune écoute au serveur :
 l'historique ne fait que se lire. « Se déconnecter et effacer ses
 données », sur la page Compte (`AccountErasure`), lit les ouvertures du compte, ferme la session
-sur l'appareil (`ServerConnection.signOutLocally()`), efface, et seulement ensuite lance la
+sur l'appareil (`ServerConnection.signOutLocally(erasingDataOf:)`), efface, et seulement ensuite lance la
 révocation au serveur, sans l'attendre : un logout qui ne répond pas ne retarde jamais
-l'effacement. Un refus de la base se dit sur l'écran serveur, avec « Réessayer ».
+l'effacement. Un refus de la base se dit sur l'écran serveur, avec « Réessayer ». La
+fermeture confirme l'effacement elle-même (D8 ter) : le trousseau ne garde qu'**un
+enregistrement** (`SessionRecord`), la session et les *fermetures pour effacer* d'un bloc, et
+la session fermée y entre avec son compte parmi les fermetures, dans la même écriture. Au
+lancement, `WaveFlowApp` relit la session par `restore(resumingErasures:)`, qui efface chaque
+compte en fermeture (`PersonalDataStore.eraseData`) **avant** de la publier, sans suspension :
+rien ne passe entre-temps. Un effacement fait retire son compte (`erasureDone(of:)`), une
+reconnexion au compte aussi, dans l'écriture de la session ouverte ; une autre session, un
+renouvellement ou une déconnexion simple relisent l'enregistrement et laissent les fermetures.
+Un refus de la base arrête la reprise et laisse le reste au lancement suivant, la session se
+publie quand même ; un enregistrement illisible n'efface rien. Toute écriture du trousseau
+relit l'enregistrement juste avant : n'en écrire qu'une moitié perdrait l'autre.
 
 **La lecture du serveur** passe par le même `PlaybackController`. Une page d'album a « Lire »,
 « Aléatoire » et des pistes qui lancent l'album à partir d'elles ; un titre de la recherche se
@@ -406,7 +420,8 @@ d'écritures** (`flushWrites()` : chaque écriture entre sur disque avant son pr
 son identifiant d'opération, `X-WaveFlow-Operation-Id`, jamais d'appareil) et l'**effacement**
 d'un compte (`eraseData(of:openings:)`, sur la page Compte). `RootView` lui
 passe le compte (`update(account:)`) avec le catalogue, et le relance au premier plan ;
-`WaveFlowApp` relit donc la session dès son lancement (`connection.restore()`), et plus
+`WaveFlowApp` relit donc la session dès son lancement (`connection.restore(resumingErasures:)`,
+qui reprend d'abord les effacements inachevés, D8 ter), et plus
 seulement à l'ouverture d'un écran du serveur. Le client est `CatalogClient` lui-même
 (`Server/SyncClient.swift`), avec ses règles de session ; une écriture ne suit jamais une
 redirection, et le `3xx` lève `ServerError.redirected`, jamais un succès — le ticket de flux
@@ -467,7 +482,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante-trois suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Quarante-quatre suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -513,7 +528,11 @@ partir, le chargement annulé avec la dernière). Celles des données personnell
 `PersonalProjectionTests` (instantané, lecture de chaque changement du journal, file posée
 par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, essais comptés,
 plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
-`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque). Celles
+`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque), avec
+`SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour
+effacer ajoutée avec la session fermée, retirée par la reconnexion au compte et par
+l'effacement, gardée par un renouvellement et une déconnexion simple, reprise arrêtée au
+premier refus, base de repli qui garde tout). Celles
 des signets : `BookmarkRulesTests` (piste longue, seuils de reprise et d'écriture, effacement
 près de la fin) et `PlayerBookmarksTests` (reprise lue sous le compte ouvert, écriture à la
 position atteinte, rien pour un fichier ni une piste courte, piste finie non réécrite ni reprise
