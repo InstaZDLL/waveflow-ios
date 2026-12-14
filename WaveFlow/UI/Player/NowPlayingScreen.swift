@@ -566,7 +566,13 @@ private struct CoverStage: View {
         .gesture(swipe)
         .accessibilityElement()
         .accessibilityLabel("Pochette")
-        .accessibilityAction(named: "Afficher les paroles") { onToggleLyrics?() }
+        .accessibilityActions {
+            // En disposition compacte, pas de paroles : pas d'action qui ne
+            // ferait rien.
+            if let onToggleLyrics {
+                Button("Afficher les paroles", action: onToggleLyrics)
+            }
+        }
         .accessibilityAction(named: "Morceau suivant") { player.skipNext() }
         .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
         .accessibilityAction(named: "Réduire le lecteur", onCollapse)

@@ -550,6 +550,7 @@ enum GalleryLyrics {
     static func startIndex(page: SonicGallery.Page, arguments: [String]) -> Int {
         if arguments.contains("lyricsplain") { return 1 }
         if arguments.contains("lyricsnone") { return 4 }
+        if arguments.contains("lyrics") { return 0 }
         return page == .bare ? 3 : 0
     }
 
