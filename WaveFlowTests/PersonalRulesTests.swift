@@ -239,7 +239,7 @@ struct PersonalRulesTests {
             ServerEntity(.track, id: ids[1]): .absent,
         ]
 
-        let sections = try #require(sections(state, cards: cards))
+        let sections = try #require(self.sections(state, cards: cards))
 
         #expect(sections.resume.map(\.entity.id) == ["t1", "t3"])
         #expect(sections.resume.map(\.subtitle) == ["Reprendre à 1:23:45", "Reprendre à 1:00"])
@@ -260,7 +260,7 @@ struct PersonalRulesTests {
         let cards: [ServerEntity: CardLookup] = [ServerEntity(.track, id: "t2"): .absent]
         let state = PersonalDataState.ready(view(history: listens))
 
-        let sections = try #require(sections(state, cards: cards))
+        let sections = try #require(self.sections(state, cards: cards))
 
         #expect(PersonalRules.historyLimit == 50)
         #expect(sections.history.count == 49)
