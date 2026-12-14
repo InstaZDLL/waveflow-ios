@@ -14,8 +14,11 @@ import Testing
 /// lecteur montre la lecture demandée. L'horloge de la minuterie est
 /// [ManualTime].
 ///
-/// En série : la notification d'interruption est commune à tous les
-/// lecteurs.
+/// Les interruptions passent par un centre propre à chaque test
+/// ([systemPauses]) : postées sur celui du système, elles atteindraient les
+/// lecteurs des suites qui tournent en parallèle — un signet écrit au
+/// milieu de `RemoteBookmarkTests`. En série tout de même : l'écran
+/// verrouillé et sa session audio sont communs.
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct SleepTimerPlaybackTests {
 
@@ -24,6 +27,9 @@ struct SleepTimerPlaybackTests {
     private let clock = MutableClock(Date(timeIntervalSince1970: 1_000))
     private let album = RemoteCatalogFixture.detail(RemoteCatalogFixture.album("a"), songs: 3)
     private let time = ManualTime()
+    /// Les interruptions du test, qu'aucun lecteur d'une autre suite
+    /// n'entend.
+    private let systemPauses = NotificationCenter()
 
     /// Un lecteur qui joue le premier morceau de l'album.
     private func playing() async -> PlaybackController {
@@ -33,6 +39,7 @@ struct SleepTimerPlaybackTests {
             streams: StreamResolver(source: source, now: clock.read),
             sleepTimer: time.sleepTimer(),
             makeItem: { NeverLoading.item(for: $0) },
+            systemPauses: systemPauses,
         )
         player.serverAccountChanged(to: Self.account)
         player.play(album.songs, startIndex: 0, account: Self.account)
@@ -140,15 +147,15 @@ struct SleepTimerPlaybackTests {
         #expect(player.sleepTimer.endsAt == nil)
     }
 
-    /// L'observateur du lecteur, sur la file principale, la reçoit avant le
-    /// retour de `post`.
+    /// Sur le centre du test : l'observateur du lecteur, sur la file
+    /// principale, la reçoit avant le retour de `post`.
     private func postInterruption(
         _ type: AVAudioSession.InterruptionType,
         options: AVAudioSession.InterruptionOptions = [],
     ) {
         var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
         if type == .ended { info[AVAudioSessionInterruptionOptionKey] = options.rawValue }
-        NotificationCenter.default.post(
+        systemPauses.post(
             name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
             userInfo: info,

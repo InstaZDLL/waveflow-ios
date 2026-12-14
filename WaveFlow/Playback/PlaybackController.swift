@@ -219,6 +219,8 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var applicationExitObservers: [NSObjectProtocol] = []
     @ObservationIgnored private nonisolated(unsafe) var systemPauseObservers: [NSObjectProtocol] = []
+    /// Où écouter les pauses du système ([observeSystemPauses()]).
+    @ObservationIgnored private nonisolated let systemPauseCenter: NotificationCenter
 
     /// - Parameters:
     ///   - personalData: où lire et écrire les signets ; `nil` pour un
@@ -232,6 +234,11 @@ final class PlaybackController {
     ///     horloge qu'ils avancent eux-mêmes. `nil` pour celle de l'horloge
     ///     du système, construite ici : une valeur par défaut s'évaluerait
     ///     hors du main actor.
+    ///   - systemPauses: où arrivent les interruptions audio et les sorties
+    ///     perdues ; celui du système par défaut. Un test qui en poste les
+    ///     siennes passe son propre centre : postées sur celui du système,
+    ///     elles atteindraient les lecteurs des suites qui tournent en
+    ///     parallèle, et leurs signets.
     init(
         history: PlayHistoryStore,
         streams: StreamResolver,
@@ -241,8 +248,10 @@ final class PlaybackController {
         player: AVPlayer = AVPlayer(),
         sleepTimer: SleepTimer? = nil,
         makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
+        systemPauses: NotificationCenter = .default,
     ) {
         self.player = player
+        self.systemPauseCenter = systemPauses
         self.history = history
         self.scrobbles = scrobbles
         self.streams = streams
@@ -268,7 +277,7 @@ final class PlaybackController {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         applicationExitObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        systemPauseObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        systemPauseObservers.forEach { systemPauseCenter.removeObserver($0) }
     }
 
     // MARK: - Commandes
@@ -1008,7 +1017,7 @@ final class PlaybackController {
     /// de l'interruption devra vérifier qu'aucune échéance n'est passée
     /// entre-temps.
     private func observeSystemPauses() {
-        let center = NotificationCenter.default
+        let center = systemPauseCenter
         let interruption = center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
