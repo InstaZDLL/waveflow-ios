@@ -49,6 +49,13 @@ final class ServerConnection {
     /// Un échange qui aboutit après coup n'a plus rien à installer.
     private var signInAttempt = 0
 
+    /// L'effacement des comptes en fermeture, à faire à la prochaine lecture
+    /// réussie de l'enregistrement, avant d'en publier la session (D8 ter).
+    /// Retenu tant qu'aucune lecture n'a réussi : un trousseau inaccessible
+    /// au lancement ne fait pas publier, à la reprise d'un écran, une session
+    /// dont les fermetures n'auraient pas été reprises.
+    private var pendingErasures: (@MainActor (CatalogAccount) -> PersonalDataErasure)?
+
     private let storage: SessionStorage
     private let signOutMarker: SignOutMarker
     private let makeClient: @Sendable (ServerAddress) -> AuthClient
@@ -77,14 +84,36 @@ final class ServerConnection {
     /// Une déconnexion que le stockage n'a pas pu effacer passe avant : la
     /// session qu'il garde a été quittée, et la relire la rétablirait — dans
     /// ce lancement, puisque chaque écran du serveur rappelle `restore()`,
-    /// comme au suivant. L'effacement est retenté à la place.
-    func restore() {
+    /// comme au suivant. Le retrait est retenté à la place, sans toucher aux
+    /// fermetures pour effacer.
+    ///
+    /// - Parameter erase: l'effacement des données d'un compte — celui de
+    ///   `PersonalDataStore`, que `WaveFlowApp` passe au lancement. Chaque
+    ///   compte en fermeture pour effacer est effacé **avant** que la session
+    ///   relue soit publiée (D8 ter) : aucun écran ne la voit, et la relève
+    ///   comme la file d'écritures n'ont rien à faire sans elle. Tout se fait
+    ///   ici, sans suspension, sur le main actor : aucune connexion,
+    ///   déconnexion ni renouvellement ne passe entre la lecture, les
+    ///   effacements et la publication. Les comptes effacés sortent des
+    ///   fermetures ; ce qui échoue attend le lancement suivant, et la
+    ///   session se publie quand même. Un enregistrement illisible n'efface
+    ///   rien : une lecture ratée ne dit pas quels comptes ont été fermés.
+    func restore(resumingErasures erase: (@MainActor (CatalogAccount) -> PersonalDataErasure)? = nil) {
+        if let erase { pendingErasures = erase }
         guard connection == nil else { return }
-        guard !signOutMarker.isSet else {
-            forgetStoredConnection()
-            return
+        guard let stored = try? storage.load() else { return }
+
+        var record = resumingPendingErasures(stored)
+        let signedOut = signOutMarker.isSet
+        if signedOut { record = record.closing() }
+        // Une écriture refusée laisse la marque posée ; la session quittée
+        // n'est pas publiée pour autant, `record` n'en a plus. Les comptes
+        // effacés restent alors parmi les fermetures du stockage : le
+        // lancement suivant les efface de nouveau, sans rien y trouver.
+        if record == stored || (try? storage.save(record)) != nil {
+            if signedOut { signOutMarker.set(false) }
         }
-        connection = try? storage.load()
+        connection = record.connection
     }
 
     func dismissFailure() { failure = nil }
@@ -162,14 +191,21 @@ final class ServerConnection {
     /// qui ne doit pas dépendre du serveur : l'effacement des données du
     /// compte (D8 bis) ne peut pas attendre un `POST auth/logout` qui ne
     /// répond pas — l'app peut être tuée avant.
-    func signOutLocally() -> (@MainActor () async -> Void)? {
+    ///
+    /// - Parameter account: le compte dont les données vont être effacées
+    ///   (« Se déconnecter et effacer ses données ») : il entre parmi les
+    ///   fermetures pour effacer **dans la même écriture que la session
+    ///   fermée** (D8 ter). Les deux atteignent le trousseau ensemble, ou pas
+    ///   du tout ; un processus tué avant l'effacement le verra repris au
+    ///   lancement suivant. Une écriture refusée ne confirme rien.
+    func signOutLocally(erasingDataOf account: CatalogAccount? = nil) -> (@MainActor () async -> Void)? {
         guard let connection else { return nil }
         self.connection = nil
         generation += 1
         signInAttempt += 1
         refreshing?.task.cancel()
         refreshing = nil
-        forgetStoredConnection()
+        forgetStoredConnection(erasingDataOf: account)
 
         let client = makeClient(connection.address)
         return { await client.logout(connection.session) }
@@ -263,6 +299,21 @@ final class ServerConnection {
         )
     }
 
+    /// L'effacement de `account`, fait sur le moment : son compte sort des
+    /// fermetures pour effacer (D8 ter).
+    ///
+    /// À n'appeler que pour un effacement fait (`PersonalDataErasure.erased`) :
+    /// un compte rouvert depuis sa fermeture voit le sien abandonné, et une
+    /// nouvelle fermeture du même compte reste alors à reprendre. Un
+    /// enregistrement illisible ou une écriture refusée laissent la
+    /// fermeture : le lancement suivant efface de nouveau, sans rien trouver.
+    func erasureDone(of account: CatalogAccount) {
+        guard let record = try? storage.load() else { return }
+        let next = record.erased(account)
+        guard next != record else { return }
+        try? storage.save(next)
+    }
+
     // MARK: - Interne
 
     /// Échange le jeton de rafraîchissement, puis installe la connexion
@@ -298,7 +349,14 @@ final class ServerConnection {
                 // laisserait une session morte en mémoire, et le prochain appel
                 // se ferait refuser pour de bon. Au pire la connexion ne
                 // survivra pas au prochain démarrage.
-                try? self.storage.save(refreshed)
+                //
+                // Les fermetures pour effacer restent telles qu'elles sont :
+                // relues juste avant, réécrites avec la session prolongée.
+                // Un trousseau inaccessible ne reçoit rien plutôt que de les
+                // perdre.
+                if let record = try? self.recordForWriting() {
+                    try? self.storage.save(record.refreshing(refreshed))
+                }
 
                 return refreshed
             } catch ServerError.unauthorized {
@@ -340,8 +398,17 @@ final class ServerConnection {
     /// prochain démarrage sans que personne ne sache pourquoi. Rien n'est perdu
     /// à recommencer — le raisonnement s'inverse au rafraîchissement, où
     /// l'ancien jeton est déjà dépensé ; voir [validSession].
+    ///
+    /// Le compte ouvert sort des fermetures pour effacer dans la même
+    /// écriture (D8 ter) : une reconnexion annule son effacement, durablement.
+    /// Celles des autres comptes restent.
+    ///
+    /// Si aucune relecture n'a encore réussi depuis le lancement (un trousseau
+    /// inaccessible jusque-là), la reprise des effacements se fait ici, avant
+    /// que la session neuve paraisse — après l'annulation de celui du compte
+    /// qui se reconnecte.
     private func persist(_ connection: StoredConnection) throws {
-        try storage.save(connection)
+        try storage.save(resumingPendingErasures(recordForWriting().opening(connection)))
         // La connexion enregistrée est désormais celle-ci : il n'y a plus de
         // session quittée à effacer, et la laisser marquée ferait oublier la
         // nouvelle au prochain démarrage.
@@ -368,12 +435,39 @@ final class ServerConnection {
     /// ait abouti, elle relirait la session quittée — révoquée si le réseau
     /// répondait à la déconnexion, et refusée alors au premier
     /// rafraîchissement.
-    private func forgetStoredConnection() {
+    ///
+    /// Les fermetures pour effacer restent ; `account` s'y ajoute, dans la
+    /// même écriture que la session retirée.
+    private func forgetStoredConnection(erasingDataOf account: CatalogAccount? = nil) {
         do {
-            try storage.clear()
+            try storage.save(recordForWriting().closing(erasingDataOf: account))
             signOutMarker.set(false)
         } catch {
             signOutMarker.set(true)
+        }
+    }
+
+    /// `record` après la reprise des effacements en attente (D8 ter), s'il y
+    /// en a une : elle ne se fait qu'une fois, à la première lecture réussie.
+    private func resumingPendingErasures(_ record: SessionRecord) -> SessionRecord {
+        guard let erase = pendingErasures else { return record }
+        pendingErasures = nil
+        return record.resumingErasures(erase)
+    }
+
+    /// L'enregistrement à changer, relu juste avant chaque écriture pour
+    /// qu'elle garde ce qu'elle ne touche pas : la session pour une
+    /// fermeture, les fermetures pour une session.
+    ///
+    /// Un enregistrement qui ne se décode plus repart de rien : il ne se
+    /// relira jamais, et refuser de l'écraser empêcherait toute connexion. Ses
+    /// fermetures, illisibles, sont perdues de toute façon. Un trousseau
+    /// inaccessible, lui, lève : écrire sans l'avoir lu les effacerait.
+    private func recordForWriting() throws -> SessionRecord {
+        do {
+            return try storage.load()
+        } catch is UnreadableSessionRecord {
+            return .empty
         }
     }
 

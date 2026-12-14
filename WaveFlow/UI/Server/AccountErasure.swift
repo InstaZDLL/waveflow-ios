@@ -11,6 +11,13 @@ import Foundation
 /// en attente du compte ne repartiront pas à sa prochaine connexion, comme
 /// la confirmation l'a promis. Et l'échec se dit tout de suite, quand
 /// l'écran qui le montre est encore là.
+///
+/// La fermeture confirme l'effacement elle-même (D8 ter) : le compte entre
+/// parmi les fermetures pour effacer dans la même écriture que la session
+/// fermée. Si l'app est tuée avant l'effacement, ou si la base le refuse et
+/// que « Réessayer » ne vient pas, le lancement suivant efface avant de
+/// publier la session relue (`ServerConnection.restore(resumingErasures:)`).
+/// Un effacement fait ici retire le compte des fermetures.
 @MainActor
 enum AccountErasure {
 
@@ -35,18 +42,31 @@ enum AccountErasure {
         // Les ouvertures se lisent avant la fermeture : la demande vaut pour
         // la session qu'elle ferme.
         let request = Request(account: account, openings: personalData.openings(of: account))
-        let revocation = connection.signOutLocally()
+        let revocation = connection.signOutLocally(erasingDataOf: account)
         // Le store apprend la fermeture tout de suite, plutôt qu'au prochain
         // passage de `RootView`, qui la lui redira sans effet : tant qu'il
         // croit le compte ouvert, il abandonne l'effacement.
         personalData.update(account: nil)
-        let erasure = erase(request, in: personalData)
+        let erasure = erase(request, in: personalData, connection: connection)
         if let revocation { Task { await revocation() } }
         return (request, erasure)
     }
 
-    /// Rejoue une demande, après un refus de la base.
-    static func erase(_ request: Request, in personalData: PersonalDataStore) -> PersonalDataErasure {
-        personalData.eraseData(of: request.account, openings: request.openings)
+    /// Efface les données d'une demande — et la rejoue, après un refus de la
+    /// base.
+    ///
+    /// Fait, l'effacement retire le compte des fermetures pour effacer.
+    /// Abandonné (le compte s'est rouvert depuis), il n'y touche pas : la
+    /// reconnexion l'en a déjà retiré, et une nouvelle fermeture du même
+    /// compte reste à reprendre. Refusé, la fermeture attend « Réessayer »
+    /// ou le lancement suivant.
+    static func erase(
+        _ request: Request,
+        in personalData: PersonalDataStore,
+        connection: ServerConnection,
+    ) -> PersonalDataErasure {
+        let erasure = personalData.eraseData(of: request.account, openings: request.openings)
+        if erasure == .erased { connection.erasureDone(of: request.account) }
+        return erasure
     }
 }

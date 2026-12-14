@@ -24,6 +24,7 @@ H3 (voir « L'historique et les signets »).
 | Stockage | `Data/PersonalDataRepository.swift`, `Data/SwiftDataPersonalDataRepository.swift` | un enregistrement par compte |
 | Client | `Server/SyncClient.swift`, `Server/SyncPayload.swift` | les routes, par `CatalogClient` |
 | Faux serveur | `Data/InMemoryPersonalDataSource.swift` | tests, aperçus, galerie |
+| Fermetures pour effacer | `Server/SessionRecord.swift` | la session et les comptes à effacer, d'un bloc dans le trousseau (D8 ter) |
 
 Tout ce qui décide (projection, file, store) ne dépend que de Foundation et
 s'éprouve dans le harnais Linux. SwiftData ne fait que ranger.
@@ -150,6 +151,8 @@ pas.
 
 Le trousseau, lui, suit les sauvegardes chiffrées (`SessionStorage` est en
 `AfterFirstUnlock`, pas `ThisDeviceOnly`) : la session revient, la file non.
+Les fermetures pour effacer reviennent avec la session, sans rien trouver à
+effacer (voir « L'effacement inachevé (D8 ter) »).
 
 Si l'exclusion ne se pose pas, la **file se ferme** : toute écriture est
 refusée (`canKeepWrites()`), et l'exclusion est retentée à l'écriture
@@ -229,22 +232,95 @@ encore contenir le compte : illisible par l'application, jamais rouverte, hors
 des sauvegardes, et elle tient aussi les autres comptes — l'effacer pour un
 seul leur ferait perdre leur file. L'écran ne doit pas promettre davantage.
 
-Deux défauts connus, comme sur Android :
+Un défaut connu, comme sur Android :
 
-- **L'effacement inachevé.** La demande (le compte et ses ouvertures) ne vit
-  que dans l'écran serveur. Un refus de la base suivi d'un redémarrage, ou
-  l'application tuée entre la fermeture de la session et l'effacement, la
-  perdent : au lancement, rien ne distingue un effacement fait d'un
-  effacement à reprendre, et l'action ne s'offre plus sans session. Se
-  reconnecter rouvre le compte, garde donc ses données (la règle qui protège
-  un compte rouvert) et relance sa file, qui part au serveur. Une demande
-  durable, reprise au lancement avant que la session relue ne rouvre le
-  compte, est à faire à part ; Android la propose aussi à part.
 - **La révocation sans reprise.** Le `POST auth/logout` part après
   l'effacement, sans être attendu ni repris : l'application tuée avant son
   envoi, ou un serveur injoignable, laissent le jeton valide jusqu'à son
   échéance. C'était déjà le cas de la simple déconnexion, et c'est le choix
   d'Android (« le prix d'une déconnexion hors ligne »).
+
+### L'effacement inachevé (D8 ter)
+
+La règle est celle d'Android ; la forme suit le trousseau. Android écrit la
+session et ses fermetures pour effacer dans un même fichier (`SessionStore`) ;
+iOS les range dans **le seul élément du trousseau** qui gardait déjà la
+session (`SessionRecord`, `Server/SessionRecord.swift`) : l'adresse et la
+session aux clés d'avant, plus `erasures`, la liste des comptes à effacer. Le
+trousseau ne connaît pas de transaction entre deux éléments ; un seul
+élément, remplacé d'un bloc par `SecItemUpdate`, en tient lieu. Un
+enregistrement d'avant ce lot se relit tel quel, sans fermeture. Plus rien à
+garder (ni session ni fermeture), l'élément est retiré, comme avant.
+
+- **La fermeture confirme.** `AccountErasure` appelle
+  `signOutLocally(erasingDataOf:)` : la session retirée et son compte ajouté
+  aux fermetures forment une seule valeur, donc une seule écriture. Une
+  écriture refusée ne confirme rien : la session est tout de même oubliée en
+  mémoire et la marque de `SignOutMarker` posée (D8 bis côté iOS), et
+  l'effacement se fait sur le moment ; mais si l'application meurt avant lui,
+  rien ne le reprend. C'est un trousseau qui refuse d'écrire : il n'y a nulle
+  part où confirmer.
+- **Toute écriture relit l'enregistrement juste avant** (connexion,
+  renouvellement, fermeture, effacement fait) et ne change que sa part : une
+  session qui s'écrirait seule effacerait les fermetures, et l'inverse. Tout
+  passe par `ServerConnection`, sur le main actor : rien ne s'intercale entre
+  la lecture et l'écriture. Un trousseau inaccessible fait échouer
+  l'écriture plutôt que d'écrire sans avoir lu : la connexion se dit en
+  échec, le renouvellement reste en mémoire (comme un trousseau qui refuse
+  d'écrire), la déconnexion pose la marque. Un enregistrement qui ne se
+  décode plus repart de rien : il ne se relira jamais, et refuser de
+  l'écraser empêcherait toute connexion.
+- **Au lancement**, `WaveFlowApp` construit `PersonalDataStore` avant de
+  relire la session, et passe son effacement à
+  `restore(resumingErasures:)`. Chaque compte en fermeture est effacé avant
+  que la session relue soit publiée ; tout se fait sans suspension, sur le
+  main actor, ce qui tient lieu du verrou de la session d'Android : aucune
+  connexion, déconnexion ni renouvellement ne passe, aucun écran ni
+  `RootView` ne voit de session, et le store n'a pas de compte ouvert. Les
+  ouvertures valent zéro : rien n'abandonne l'effacement.
+- **Un trousseau inaccessible au lancement** (un appareil pas encore
+  déverrouillé) ne publie rien, comme avant ; la reprise est gardée, et la
+  relecture d'un écran qui suit la fait avant de publier la session — ou, si
+  une connexion passe avant toute relecture réussie, l'écriture de la
+  session neuve, après avoir retiré le compte qui se reconnecte.
+- **Pas de « panne autre » à part.** Android distingue la base qui refuse
+  (la reprise s'arrête, les comptes effacés sortent) de toute autre panne
+  (tout reste). Sur iOS, une base qui ne s'ouvre pas a deux issues
+  (`PersonalDatabase.open`). Écartée dans `Damaged-…` et remplacée par une
+  base neuve, la reprise y efface des comptes qu'elle n'a pas, et toutes les
+  fermetures sortent : les données restent dans la copie écartée, jamais
+  rouverte, comme pour l'effacement sur le moment (D8 bis). Impossible à
+  écarter, elle laisse un repli en mémoire qui refuse tout effacement, dès le
+  premier : la même règle — arrêt au premier refus — garde alors toutes les
+  fermetures, pour une base restée sur le disque qui s'ouvrira peut-être au
+  lancement suivant. Un compte
+  abandonné (ouvert, ou rouvert) garde sa fermeture et la reprise continue ;
+  au lancement, le cas ne se produit pas.
+- **Un effacement fait sur le moment** (`.erased`) retire son compte par
+  `erasureDone(of:)`. Abandonné, il n'y touche pas : le compte s'est rouvert,
+  la reconnexion l'a déjà retiré, et une nouvelle fermeture du même compte
+  reste à reprendre. Refusé, la fermeture attend « Réessayer » ou le
+  lancement suivant. Une écriture refusée laisse la fermeture : le lancement
+  suivant efface encore, sans rien trouver.
+- **Une reconnexion au compte** l'enlève des fermetures dans l'écriture de la
+  session ouverte ; la comparaison se fait sur la clé des données (D1), port
+  par défaut compris.
+
+**Sauvegarde.** Android exclut le fichier de la session de la sauvegarde et
+du transfert d'appareil (`data_extraction_rules.xml`), fermetures comprises.
+iOS n'a pas d'équivalent pour un élément du trousseau : `ThisDeviceOnly`
+empêche seulement d'aller vers un autre appareil (une sauvegarde chiffrée
+restaurée sur le même le ramène), et le choisir ferait perdre la session à
+la migration d'appareil, que `KeychainSessionStorage` garde exprès. Sortir
+les fermetures de l'élément casserait l'écriture commune, qui est le cœur de
+la règle. Elles suivent donc la session ; ce qu'elles visent, non : la base
+des données personnelles est hors des sauvegardes, et une restauration
+repart sans elle. Au premier lancement restauré, la reprise efface un compte
+que la base ne contient pas, et la fermeture sort. Une fermeture restaurée ne
+peut viser une session restaurée : la reconnexion du compte l'aurait retirée
+dans la même écriture. Si un transfert d'appareil emportait aussi la base
+(non éprouvé, voir plus bas), la fermeture effacerait ce que l'utilisateur
+avait confirmé d'effacer, quand Android le garde.
 
 ### L'historique et les signets (D28, D29)
 
@@ -436,6 +512,33 @@ jamais de signet.
   avant son envoi (`writeReplacedWhileItsSessionIsObtainedDoesNotLeave`). Une
   session changée entre la lecture d'une écriture et son envoi repose sur
   `CatalogClient`, non éprouvée ici.
+- **L'effacement inachevé (D8 ter)** est éprouvé par un « redémarrage » : une
+  autre `ServerConnection` sur le même faux trousseau, un autre
+  `PersonalDataStore` sur la même base (`ServerConnectionTests`,
+  `AccountErasureTests`), comme Android. Ni la mort réelle du processus, ni
+  le vrai trousseau : l'écriture commune repose sur un seul `SecItemUpdate`,
+  dont l'atomicité n'est pas mesurée ici. Le faux trousseau range les mêmes
+  octets que le vrai (`SessionRecord.encoded()`), le format s'éprouve donc
+  avec lui.
+- **Le retour à un binaire d'avant D8 ter** perd les fermetures pour
+  effacer, sur le même trousseau. Il relit l'élément comme une simple
+  connexion (`StoredConnection`) et ignore `erasures` : il ne les reprend
+  pas, et la moindre écriture les retire — le premier renouvellement
+  réécrit l'élément sans elles, une déconnexion le supprime (au lancement
+  aussi, quand la marque de `SignOutMarker` est posée), et une connexion le
+  remplace. Sans session, l'élément ne se décode plus pour lui : il démarre
+  déconnecté, et la connexion suivante l'écrase. Réinstaller ensuite une
+  version récente ne recrée pas les demandes perdues, et les données des
+  comptes visés restent dans la base. Ce n'est pas un chemin d'utilisateur :
+  rien n'est distribué (`CURRENT_PROJECT_VERSION` vaut encore 1, aucun build
+  TestFlight), et seul un build de développement d'un commit plus ancien,
+  installé par-dessus, y mène. D8 ter précède la première distribution :
+  aucun binaire distribué n'ignorera les fermetures — ce qui compte, puisqu'un
+  binaire distribué ne se corrige pas après coup. Désinstaller avant de revenir n'y change rien : le
+  trousseau survit à la désinstallation (voir
+  `ServerConnection.forgetStoredConnection`). Ce que l'App Store et
+  TestFlight permettent pour revenir à un build plus ancien n'est pas
+  vérifié ici.
 - **Rien n'est vu à l'écran** pour le socle : il n'en a pas. Les
   sections de H3 et l'avis sont vus dans la galerie Debug, sur le faux
   serveur, pas sur une vraie session.
