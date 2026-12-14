@@ -69,10 +69,11 @@ struct EmbeddedLyricsReaderTests {
         ]))
     }
 
-    /// ID3v2.2 nomme ses cadres en trois lettres : `ULT` et `SLT`.
+    /// ID3v2.2 nomme ses cadres en trois lettres : `ULT` et `SLT`, et ne
+    /// connaît que Latin-1 et UTF-16.
     @Test func readsTheThreeLetterFramesOfAnId3v22Tag() async throws {
-        let plain = try writeMP3(version: 2, frames: [ID3.frame("ULT", version: 2, ID3.uslt("Vieux tag"))])
-        let synced = try writeMP3(version: 2, frames: [ID3.frame("SLT", version: 2, ID3.sylt([("Vieux", 500)]))])
+        let plain = try writeMP3(version: 2, frames: [ID3.frame("ULT", version: 2, ID3.uslt("Vieux tag", utf16: true))])
+        let synced = try writeMP3(version: 2, frames: [ID3.frame("SLT", version: 2, ID3.sylt([("Vieux", 500)], utf16: true))])
 
         #expect(await EmbeddedLyricsReader.read(plain) == .plain(["Vieux tag"]))
         #expect(await EmbeddedLyricsReader.read(synced) == .synced([SyncedLine(start: 500, text: "Vieux")]))
