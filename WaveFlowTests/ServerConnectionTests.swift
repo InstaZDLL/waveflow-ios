@@ -341,6 +341,28 @@ struct ServerConnectionTests {
         #expect(relaunched.isConnected)
     }
 
+    /// Une connexion faite avant qu'aucune relecture ait réussi reprend les
+    /// effacements avant de paraître ; celui du compte qui se reconnecte est
+    /// annulé, pas fait.
+    @Test func signingInResumesTheErasuresOfAnInaccessibleLaunch() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = RecoveringStorage(nil, erasures: [listener, former])
+        let connection = make(storage: storage, stub: stub)
+        var erased: [CatalogAccount] = []
+        connection.restore(resumingErasures: { account in
+            erased.append(account)
+            return .erased
+        })
+        storage.recover()
+
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: address, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+
+        #expect(erased == [former])
+        #expect(connection.connection?.session.username == "listener")
+    }
+
     /// Se reconnecter au compte annule son effacement, dans la même écriture
     /// que la session ouverte ; les fermetures des autres comptes restent.
     @Test func reconnectingCancelsTheErasureInTheSameWrite() async throws {
@@ -996,7 +1018,7 @@ private nonisolated final class RecoveringStorage: SessionStorage, @unchecked Se
     private let stored: SessionRecord
     private var isReadable = false
 
-    init(_ stored: StoredConnection, erasures: [CatalogAccount] = []) {
+    init(_ stored: StoredConnection?, erasures: [CatalogAccount] = []) {
         self.stored = SessionRecord(stored, erasures: erasures)
     }
 

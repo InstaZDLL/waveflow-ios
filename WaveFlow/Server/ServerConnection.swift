@@ -103,11 +103,7 @@ final class ServerConnection {
         guard connection == nil else { return }
         guard let stored = try? storage.load() else { return }
 
-        var record = stored
-        if let erase = pendingErasures {
-            pendingErasures = nil
-            record = record.resumingErasures(erase)
-        }
+        var record = resumingPendingErasures(stored)
         let signedOut = signOutMarker.isSet
         if signedOut { record = record.closing() }
         // Une écriture refusée laisse la marque posée ; la session quittée
@@ -406,8 +402,13 @@ final class ServerConnection {
     /// Le compte ouvert sort des fermetures pour effacer dans la même
     /// écriture (D8 ter) : une reconnexion annule son effacement, durablement.
     /// Celles des autres comptes restent.
+    ///
+    /// Si aucune relecture n'a encore réussi depuis le lancement (un trousseau
+    /// inaccessible jusque-là), la reprise des effacements se fait ici, avant
+    /// que la session neuve paraisse — après l'annulation de celui du compte
+    /// qui se reconnecte.
     private func persist(_ connection: StoredConnection) throws {
-        try storage.save(recordForWriting().opening(connection))
+        try storage.save(resumingPendingErasures(recordForWriting().opening(connection)))
         // La connexion enregistrée est désormais celle-ci : il n'y a plus de
         // session quittée à effacer, et la laisser marquée ferait oublier la
         // nouvelle au prochain démarrage.
@@ -444,6 +445,14 @@ final class ServerConnection {
         } catch {
             signOutMarker.set(true)
         }
+    }
+
+    /// `record` après la reprise des effacements en attente (D8 ter), s'il y
+    /// en a une : elle ne se fait qu'une fois, à la première lecture réussie.
+    private func resumingPendingErasures(_ record: SessionRecord) -> SessionRecord {
+        guard let erase = pendingErasures else { return record }
+        pendingErasures = nil
+        return record.resumingErasures(erase)
     }
 
     /// L'enregistrement à changer, relu juste avant chaque écriture pour

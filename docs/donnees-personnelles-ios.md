@@ -280,7 +280,9 @@ garder (ni session ni fermeture), l'élément est retiré, comme avant.
   ouvertures valent zéro : rien n'abandonne l'effacement.
 - **Un trousseau inaccessible au lancement** (un appareil pas encore
   déverrouillé) ne publie rien, comme avant ; la reprise est gardée, et la
-  relecture d'un écran qui suit la fait avant de publier la session.
+  relecture d'un écran qui suit la fait avant de publier la session — ou, si
+  une connexion passe avant toute relecture réussie, l'écriture de la
+  session neuve, après avoir retiré le compte qui se reconnecte.
 - **Pas de « panne autre » à part.** Android distingue la base qui refuse
   (la reprise s'arrête, les comptes effacés sortent) de toute autre panne
   (tout reste). Sur iOS, une base qui ne s'ouvre pas laisse un repli en
