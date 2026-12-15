@@ -49,6 +49,12 @@ final class InMemoryScrobbleDestination: ScrobbleDestination {
     /// ferme.
     var holdsAnnouncements = false
 
+    /// Vrai : un signal retenu le reste malgré son annulation, jusqu'à
+    /// [releaseAnnouncements()] — comme une requête annulée pendant un
+    /// renouvellement du jeton, que `ServerConnection` mène à son terme hors
+    /// de la tâche de l'appelant.
+    var announcementsOutliveCancellation = false
+
     /// Les signaux partis et pas encore finis.
     private(set) var announcementsInFlight = 0
 
@@ -94,7 +100,10 @@ final class InMemoryScrobbleDestination: ScrobbleDestination {
                 heldAnnouncements[id] = continuation
             }
         } onCancel: {
-            Task { @MainActor in self.release(id) }
+            Task { @MainActor in
+                guard !self.announcementsOutliveCancellation else { return }
+                self.release(id)
+            }
         }
     }
 

@@ -35,16 +35,21 @@ struct RemoteScrobbleTests {
     private let destination = InMemoryScrobbleDestination(holder: Self.account)
     private let history = InMemoryPlayHistoryRepository()
     private let sound = ScriptedPlayer()
+    private let clock = MutableClock(Date(timeIntervalSince1970: 1_000))
 
     private func makePlayer() -> (PlaybackController, ScrobbleStore) {
         let scrobbles = ScrobbleStore(destination: destination, storage: InMemoryScrobbleStorage())
         scrobbles.update(account: Self.account)
         let player = PlaybackController(
             history: PlayHistoryStore(repository: history),
-            streams: StreamResolver(source: InMemoryCatalogSource(
-                albums: [RemoteAlbumDetail(album: Fixture.album("A"), songs: songs)],
-                holder: Self.account,
-            )),
+            streams: StreamResolver(
+                source: InMemoryCatalogSource(
+                    albums: [RemoteAlbumDetail(album: Fixture.album("A"), songs: songs)],
+                    holder: Self.account,
+                    now: clock.read,
+                ),
+                now: clock.read,
+            ),
             scrobbles: scrobbles,
             player: sound,
             makeItem: { NeverLoading.item(for: $0) },
@@ -56,8 +61,14 @@ struct RemoteScrobbleTests {
     /// Laisse passer les notifications du lecteur — relues sur le main actor
     /// par une tâche — et les signaux qu'elles font partir.
     private func settle(_ scrobbles: ScrobbleStore) async {
-        for _ in 0..<5 { await Task.yield() }
+        await drain()
         await scrobbles.waitForAnnouncements()
+    }
+
+    /// Laisse passer les notifications du lecteur sans attendre les signaux :
+    /// pour un signal que le faux retient.
+    private func drain() async {
+        for _ in 0..<5 { await Task.yield() }
     }
 
     /// Lance `songs` depuis `startIndex` et attend leur ticket : le lecteur a
@@ -220,6 +231,27 @@ struct RemoteScrobbleTests {
         #expect(destination.announced.count == 2)
     }
 
+    /// Un retour en arrière qui demande un ticket neuf : le signal attend le
+    /// son du nouvel item, pas l'ancien, que le renouvellement fait taire.
+    @Test func announcesAJumpBackWithAFreshTicketWhenTheNewSoundStarts() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        sound.plays(through: 30)
+        await settle(scrobbles)
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.seek(to: 10)
+        await player.resolving?.value
+        await settle(scrobbles)
+        #expect(player.currentItem != nil)
+        #expect(destination.announced.count == 1)
+
+        sound.soundStarts()
+        await settle(scrobbles)
+        #expect(destination.announced.count == 2)
+    }
+
     /// Une file orpheline n'envoie rien non plus après un retour en arrière,
     /// même revenue au compte de la file.
     @Test func announcesNothingWhenAnOrphanedQueueJumpsBack() async {
@@ -232,6 +264,30 @@ struct RemoteScrobbleTests {
         player.serverAccountChanged(to: nil)
         player.serverAccountChanged(to: Self.account)
         player.seek(to: 10)
+        await settle(scrobbles)
+
+        #expect(player.currentItem != nil)
+        #expect(destination.announced.count == 1)
+    }
+
+    /// Un signal qui attend la fin du précédent quand la file devient
+    /// orpheline ne part pas, même si son compte revient avant (N15).
+    @Test func withdrawsAWaitingAnnouncementWhenTheQueueLeavesItsAccount() async {
+        destination.holdsAnnouncements = true
+        destination.announcementsOutliveCancellation = true
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await drain()
+        #expect(destination.announcementsInFlight == 1)
+
+        player.togglePlayPause()
+        player.togglePlayPause()
+        sound.soundStarts()
+        await drain()
+        player.serverAccountChanged(to: nil)
+        player.serverAccountChanged(to: Self.account)
+        destination.releaseAnnouncements()
         await settle(scrobbles)
 
         #expect(player.currentItem != nil)

@@ -364,6 +364,10 @@ final class PlaybackController {
         serverAccount = account
         if let track = currentTrack?.remoteTrack, track.account != account {
             queueLeftItsAccount = true
+            // Un signal qui attend encore la fin du précédent partirait sous
+            // le compte quitté — même revenu entre-temps (N15). Les écoutes,
+            // elles, restent en file pour leur compte.
+            scrobbles?.withdrawNowPlaying()
             // Les avis du signet parlent du compte quitté : ils ne restent pas
             // dans la session d'un autre, même si le morceau finit.
             resumeNotice = nil
@@ -414,12 +418,12 @@ final class PlaybackController {
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
         // Un retour en arrière renvoie le signal « en cours d'écoute » : le
         // serveur fait expirer l'état à sa réception plus la durée du
-        // morceau, et le perdrait en pleine réécoute. En lecture il part tout
-        // de suite ; en pause, à la reprise ; jamais pour une file orpheline.
-        if clamped < intendedPosition {
-            nowPlaying.rewound()
-            announceIfSoundStarted()
-        }
+        // morceau, et le perdrait en pleine réécoute. Armé ici, il part une
+        // fois le saut posé : tout de suite si le son continue, au début réel
+        // du son si un ticket neuf recharge le morceau, à la reprise en
+        // pause ; jamais pour une file orpheline.
+        let rewinding = clamped < intendedPosition
+        if rewinding { nowPlaying.rewound() }
 
         // Un morceau du serveur sans URL valable : son ticket est en route,
         // ou trop près de son échéance pour qu'on lui confie la plage visée —
@@ -450,6 +454,9 @@ final class PlaybackController {
                 player.replaceCurrentItem(with: nil)
             }
             updateNowPlayingPlaybackState()
+            // Après le renouvellement, qui a fait taire l'ancien son : le
+            // signal attend le nouveau.
+            if rewinding { announceIfSoundStarted() }
             return
         }
 
@@ -458,6 +465,7 @@ final class PlaybackController {
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600)) { [weak self] _ in
             MainActor.assumeIsolated { self?.didSeek(jump, to: clamped) }
         }
+        if rewinding { announceIfSoundStarted() }
     }
 
     /// Appelé que le saut ait abouti ou qu'un autre l'ait interrompu : le
