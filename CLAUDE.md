@@ -485,13 +485,16 @@ Les **paroles** suivent P1 à P19 d'Android (`../waveflow-android/docs/paroles.m
 `docs/paroles-ios.md` ne dit que ce qu'iOS adapte, dont ce qu'AVFoundation rend des tags. Un
 seul chemin : `LyricsFeed` (`UI/Player/`, construit par `WaveFlowApp`, posé dans
 l'environnement) tient le choix de les montrer et ne cherche que si elles sont à l'écran (P6) ;
-il demande à `LyricsRepository` (`Data/`), qui garde trouvé et absent pour 32 morceaux au plus
-(P7), jamais une panne. Un **fichier de l'appareil** ne prend ses paroles que dans ses tags
+il demande à `LyricsRepository` (`Data/`), qui garde pour 32 morceaux au plus ce qu'il a trouvé
+et l'absence d'un fichier (P7), jamais une panne ni l'absence d'un morceau du serveur — écart à
+P7, redemandée au prochain affichage : une recherche LRCLIB lente n'arrive qu'à la réponse
+suivante. Un **fichier de l'appareil** ne prend ses paroles que dans ses tags
 (`EmbeddedLyricsReader`, AVFoundation ; le choix entre tags, budget compris, est
 `EmbeddedLyrics` dans `Model/`), puis dans le `.lrc` voisin (`SidecarLyrics`) : aucun appel
 réseau, même connecté. Un **morceau du serveur** prend la première feuille de
 `GET /api/v2/tracks/{id}/lyrics` (`Server/LyricsClient.swift`, par
-`CatalogSource.lyrics(trackID:for:)`), sous le compte de la file comme son ticket : un 404 est
+`CatalogSource.lyrics(trackID:for:)`), sous le compte de la file comme son ticket, et rien pour
+une file orpheline, même son compte revenu (`QueueTrack.asksLyrics`) : un 404 est
 l'absence, tout autre échec une panne qu'on peut réessayer — un 429 n'a jamais dit qu'il n'y avait
 pas de paroles —, et la lecture ne suit pas de redirection (`OutgoingRequest.refusesRedirects`,
 le relais n'apprend pas ce qui joue). Une réponse arrivée sous un autre morceau est ignorée (P8).
@@ -563,7 +566,8 @@ Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Cinquante-cinq suite
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
-morceau du serveur jamais pris pour un fichier, ni compté), `StreamResolverTests` (un ticket
+morceau du serveur jamais pris pour un fichier, ni compté, ni ses paroles demandées hors du
+compte de sa file), `StreamResolverTests` (un ticket
 par morceau, gardé jusqu'à son échéance, jamais sous un autre compte), `QueueEndTests` (quand la
 file est allée au bout d'elle-même, ce qui la pose et ce qui l'efface), `InMemoryPlaylistRepositoryTests`
 (le contrat du dépôt de playlists), `PlaylistStoreTests`, `ServerAddressTests`,
@@ -626,9 +630,11 @@ vérification en échec ou ambiguë qui garde l'écoute). Celles des paroles :
 `LrcTests` (horodatages multiples, balises, lignes vides, texte simple, encodages),
 `EmbeddedLyricsTests` (synchronisées devant simples, `SYLT` décodé et regroupé, plafonds),
 `SidecarLyricsTests` (le `.lrc` voisin, sa casse, sa taille), `LyricsRepositoryTests` (ordre des
-sources, aucun appel réseau pour un fichier, cache de 32, panne jamais gardée),
+sources, aucun appel réseau pour un fichier, cache de 32, panne jamais gardée, absence du
+serveur redemandée),
 `LyricsPayloadTests` (la réponse du serveur, première feuille), `LyricsFeedTests` (rien
-cherché hors de l'écran, réponse d'un autre morceau ignorée, « Réessayer ») et
+cherché hors de l'écran, réponse d'un autre morceau ignorée, « Réessayer », absence du serveur
+redemandée à l'affichage suivant, rien pour une file orpheline) et
 `LyricsRulesTests` (ligne chantée, position suivie, opacités, textes) ; et celle de la
 minuterie : `SleepTimerTests` (échéance sur horloge réglable — `ManualTime`, partagée avec
 la suite Mac —, remplacement, annulation, réveil tardif sans pause, textes).
@@ -658,8 +664,8 @@ orpheline sans signal même revenue à son compte et dont l'écoute reste au com
 dossier), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USLT`/`SYLT` en ID3
 v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fichiers fabriqués
 par le test), `SleepTimerPlaybackTests` (AVFoundation, la minuterie au lecteur : pause à
-l'échéance, échéance gardée au changement de morceau et à la pause, aucune reprise à la fin
-d'une interruption),
+l'échéance, échéance gardée au changement de morceau et à la pause, échéance tombée pendant une
+interruption postée par le test, qui met en pause, et dont la fin ne relance rien),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
