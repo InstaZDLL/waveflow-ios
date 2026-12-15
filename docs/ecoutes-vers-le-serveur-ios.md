@@ -56,6 +56,10 @@ sous un autre compte : la file ne tend au client que les écoutes du compte
 ouvert, et le client refuse en `CancellationError`, sans rien envoyer, une
 connexion qui n'est pas au compte de l'écoute.
 
+« Le compte ouvert » s'entend à la clé du compte (`storageKey`, D1) : une
+écoute notée sous `https://hôte:443` part quand la session se rouvre sous
+`https://hôte`, et l'envoi la présente sous l'adresse de la session.
+
 ### La file : un fichier à part, qui suit les sauvegardes (N5, N7)
 
 `Application Support/Scrobbles/PendingScrobbles.json`, réécrit d'un bloc et
@@ -74,7 +78,7 @@ atomiquement à chaque changement, relu au premier besoin. Pourquoi pas
 - « Se déconnecter et effacer ses données » efface l'enregistrement entier du
   compte dans `PersonalData.store` ; les écoutes en attente doivent rester
   (D8 bis d'Android : ce sont des écoutes faites, pas une copie du serveur),
-  et repartent au retour du compte.
+  et repartent au retour du compte. La confirmation de l'effacement le dit.
 
 Ni `Playlists.store` : la base des playlists et de l'historique ne change pas
 de schéma pour une file sans relation. Le fichier ne dépend que de
@@ -100,6 +104,14 @@ pour la file d'écritures (`docs/donnees-personnelles-ios.md`, D20) :
 - **`409`** : seul le code `conflict` abandonne l'écoute. `cursor_expired`,
   qui n'a rien à faire sur cette route, et un code inconnu comptent un essai :
   le projet ne branche jamais sur le statut `409` seul ;
+- **`404`**, écart à N8 : Android abandonne l'écoute sur tout `404`. iOS ne
+  l'abandonne que sur le code `not_found` du corps, celui que le serveur rend
+  pour une piste qu'il ne trouve pas (`ApiError::NotFound`). Un `404` sans ce
+  code — la page d'un relais, un corps vide — ne dit rien de la piste :
+  l'écoute reste, sans essai compté, comme une redirection. Limite connue : le
+  serveur rend aussi `not_found` pour une route `/api/` qu'il ne connaît pas
+  (`src/http/webui/mod.rs`), et un serveur sans `/scrobbles` reste donc pris
+  pour une piste disparue ;
 - **`403`**, écart à N8 : Android renouvelle le jeton puis réessaie, sur un
   `401` comme sur un `403`. iOS ne renouvelle que sur un `401`, la règle de
   `CatalogClient` pour toute requête : un `403` refuse le droit du compte, pas
@@ -126,9 +138,11 @@ Les réveils (N12) :
   pendant la suspension ;
 - le retour du réseau, par `NWPathMonitor` (`NetworkReturnMonitor`), pendant
   l'attente qui suit un échec ou pendant la requête qui échoue. Un retour,
-  c'est un chemin `.satisfied` après un chemin qui ne l'était pas, ou par une
-  autre interface que celle du moment ; le premier chemin livré n'en est pas
-  un. Un réseau que le système interdit à l'application n'est pas
+  c'est un chemin `.satisfied` après un chemin qui ne l'était pas, ou par
+  d'autres interfaces que celles du moment (`NetworkReturnRule`) — celles que
+  le chemin emprunte (`usesInterfaceType`), pas la première disponible, qui
+  peut rester le Wi-Fi pendant que le trafic passe au réseau mobile ; le
+  premier chemin livré n'en est pas un. Un réseau que le système interdit à l'application n'est pas
   `.satisfied`. Le suivi s'ouvre au premier envoi d'une tournée et se ferme
   quand la file du compte est vide ou la session bloquée. C'est un réveil,
   jamais la preuve que le serveur répond.
@@ -157,8 +171,9 @@ morceau, plus 60 s (`now_playing.expires_at`). Décision de l'utilisateur,
   qui rembobine : tous les chemins de `seek(to:)` dont la cible est avant la
   position courante. L'état posé au début expire à sa réception plus la durée
   du morceau : un morceau de 4 min ramené au début à 3:50 disparaîtrait vers
-  1:10 de sa réécoute. En lecture le signal part aussitôt ; en pause, à la
-  reprise, une seule fois. Un saut en avant ne renvoie rien : il raccourcit ce
+  1:10 de sa réécoute. En lecture le signal part aussitôt — au début réel
+  du son du nouvel item quand un ticket neuf recharge le morceau, dont le
+  renouvellement fait taire l'ancien ; en pause, à la reprise, une seule fois. Un saut en avant ne renvoie rien : il raccourcit ce
   qui reste à jouer. Android a le même trou (il ne renvoie qu'au début et à la
   reprise), que ce portage ferme.
 
@@ -169,7 +184,10 @@ file, sans renvoi, sans second essai, sans identifiant d'opération et sans
 (`OutgoingRequest.replaysAfterRefusal`). Le compte est celui de la file,
 comparé à la session avant tout renouvellement du jeton (N15) ; une file
 orpheline n'envoie aucun signal, même revenue à son compte — la session est
-alors la sienne, et seul le lecteur sait qu'elle l'a quitté. Un seul signal en vol (N18) : un morceau qui
+alors la sienne, et seul le lecteur sait qu'elle l'a quitté. Quand la file
+devient orpheline, le lecteur retire aussi le signal qui attendait encore la
+fin du précédent : il serait parti sous le compte quitté, revenu entre-temps.
+Un seul signal en vol (N18) : un morceau qui
 commence annule celui du précédent, et le sien attend que tous ceux encore en
 vol aient fini. Un renouvellement de jeton que le signal a lancé va à son
 terme : `ServerConnection` le mène dans sa propre tâche.
@@ -180,8 +198,10 @@ terme : `ServerConnection` le mène dans sa propre tâche.
   l'état en cours peut expirer avant la fin du morceau, et le son qui revient
   ne le renvoie pas. Android a le même trou.
 
-- Le vrai `NWPathMonitor` : la règle du retour est relue, jamais vue sur un
-  vrai changement de réseau ; les tests passent par un faux suivi.
+- Le vrai `NWPathMonitor` : la règle du retour est éprouvée dans le harnais
+  sur des chemins construits, la lecture de `usesInterfaceType` jamais vue
+  sur un vrai changement de réseau ; les tests du store passent par un faux
+  suivi.
 - La mort réelle du processus entre la notation et l'écriture du fichier, une
   vraie restauration de sauvegarde, et un vrai serveur.
 - Un signal annulé dont la requête était déjà arrivée au serveur peut y être
