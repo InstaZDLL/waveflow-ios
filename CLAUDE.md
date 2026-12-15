@@ -460,8 +460,10 @@ fois (`POST /scrobbles`, `Server/ScrobbleClient.swift`, les règles de session d
 doublées jusqu'à 30 min ; réveils : écoute notée, compte ouvert (`update(account:)`, par
 `RootView`), retour au premier plan, retour du réseau (`NetworkReturnMonitor`, un réveil
 seulement). Le signal « en cours d'écoute » (`submission: false`) part au **début réel du
-son** (`AVPlayer` à `.playing`, `NowPlayingCue`) et à chaque reprise après une pause, jamais à
-la pause ; un seul en vol, sans file ni second essai, un `401` jamais rejoué
+son** (`AVPlayer` à `.playing`, `NowPlayingCue`), à chaque reprise après une pause et après
+tout retour en arrière dans le morceau (`seek(to:)` vers une position antérieure : barre, écran
+verrouillé, « précédent » qui rembobine ; en pause, il attend la reprise), jamais à la pause ni
+sur un saut en avant — le serveur fait expirer l'état à réception + durée + 60 s ; un seul en vol, sans file ni second essai, un `401` jamais rejoué
 (`OutgoingRequest.replaysAfterRefusal`), rien pour une file orpheline.
 
 ## Design : Sonic Editorial
@@ -591,7 +593,8 @@ comprise, au changement de piste, à la relance de la même, à l'arrêt et en q
 postées par le test —, effacement au terme, répétition depuis le début (lancement explicite repris), « Depuis le début » et son
 échec, avis retirés au compte quitté, réessai caduc après une écriture ou l'effacement du terme),
 `RemoteScrobbleTests` (AVFoundation, les écoutes au lecteur : signal au début réel du son, à la
-reprise et non à la pause, répétition et morceau suivant, écoute partie au serveur seul, file
+reprise et non à la pause, retour en arrière (saut, « précédent ») et rien sur un saut en avant
+ni en pause avant la reprise, répétition et morceau suivant, écoute partie au serveur seul, file
 orpheline sans signal même revenue à son compte et dont l'écoute reste au compte de la file),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier),
