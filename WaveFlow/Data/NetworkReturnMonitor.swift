@@ -5,10 +5,11 @@ import Network
 /// l'envoi des écoutes après un échec (N12).
 ///
 /// Un retour, c'est un chemin utilisable (`.satisfied`) après un chemin qui
-/// ne l'était pas, ou par d'autres interfaces que celles du moment
-/// ([NetworkReturnRule], éprouvée dans le harnais) : celles que le chemin
-/// emprunte (`usesInterfaceType`), pas la première disponible, qui peut
-/// rester le Wi-Fi pendant que le trafic passe au réseau mobile. Un réseau que le système interdit
+/// ne l'était pas, ou dont les interfaces possibles ont changé
+/// ([NetworkReturnRule], éprouvée dans le harnais) : celles que ses
+/// connexions peuvent emprunter (`usesInterfaceType`), pas la première
+/// disponible, qui peut rester le Wi-Fi pendant que le chemin passe au réseau
+/// mobile. Une bascule qui laisse le même ensemble ne se voit pas. Un réseau que le système interdit
 /// à l'application (données mobiles coupées pour elle) n'est pas
 /// `.satisfied` : il ne relance rien tant qu'il le reste.
 ///

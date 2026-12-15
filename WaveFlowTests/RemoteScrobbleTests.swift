@@ -71,6 +71,15 @@ struct RemoteScrobbleTests {
         for _ in 0..<5 { await Task.yield() }
     }
 
+    /// Cède la main jusqu'à ce que `condition` tienne, en écoutant
+    /// l'annulation : la limite de temps en fait un échec.
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        while !condition() {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
     /// Lance `songs` depuis `startIndex` et attend leur ticket : le lecteur a
     /// reçu l'ordre de jouer, le son n'a pas commencé.
     private func start(
@@ -272,19 +281,20 @@ struct RemoteScrobbleTests {
 
     /// Un signal qui attend la fin du précédent quand la file devient
     /// orpheline ne part pas, même si son compte revient avant (N15).
-    @Test func withdrawsAWaitingAnnouncementWhenTheQueueLeavesItsAccount() async {
+    @Test func withdrawsAWaitingAnnouncementWhenTheQueueLeavesItsAccount() async throws {
         destination.holdsAnnouncements = true
         destination.announcementsOutliveCancellation = true
         let (player, scrobbles) = makePlayer()
         await start(player, scrobbles)
         sound.soundStarts()
-        await drain()
-        #expect(destination.announcementsInFlight == 1)
+        try await waitUntil { destination.announcementsInFlight == 1 }
 
         player.togglePlayPause()
         player.togglePlayPause()
         sound.soundStarts()
-        await drain()
+        // Le second attend le premier, retenu malgré son annulation.
+        try await waitUntil { scrobbles.announcementsInProgress == 2 }
+        #expect(destination.announced.count == 1)
         player.serverAccountChanged(to: nil)
         player.serverAccountChanged(to: Self.account)
         destination.releaseAnnouncements()

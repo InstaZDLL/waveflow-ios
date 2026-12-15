@@ -603,9 +603,10 @@ struct NetworkReturnRuleTests {
         #expect(!same)
     }
 
-    /// Le trafic passe du Wi-Fi au réseau mobile : un retour, même si le
-    /// Wi-Fi reste la première interface disponible — la règle ne lit que
-    /// les interfaces empruntées.
+    /// Les interfaces possibles du chemin passent du Wi-Fi au réseau mobile :
+    /// un retour. La règle ne lit pas les interfaces disponibles, où le Wi-Fi
+    /// peut rester en tête ; le test construit le changement d'ensemble, pas
+    /// une observation du trafic.
     @Test func seesARouteSwitchAsAReturn() {
         var rule = NetworkReturnRule()
         _ = rule.receive(Self.path(.wifi))

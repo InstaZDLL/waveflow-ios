@@ -18,11 +18,15 @@ protocol NetworkReturnWatch: AnyObject {
 }
 
 /// Ce qu'on retient d'un chemin du réseau pour reconnaître un retour : s'il
-/// est utilisable, et les interfaces qu'il emprunte **vraiment**.
+/// est utilisable, et les sortes d'interfaces que ses connexions peuvent
+/// emprunter (`usesInterfaceType`).
 ///
-/// Pas les interfaces disponibles : leur liste peut rester la même — le
-/// Wi-Fi en tête — pendant que le trafic passe au réseau mobile, et la
-/// bascule ne se verrait pas.
+/// Pas la première interface disponible : la liste peut garder le Wi-Fi en
+/// tête pendant que le chemin passe au réseau mobile. `usesInterfaceType` ne
+/// désigne pas pour autant l'interface qui porte le trafic — il peut en
+/// nommer plusieurs, ou celles d'un tunnel : une bascule qui laisse le même
+/// ensemble ne se voit pas. C'est un indice de retour, comme tout ce
+/// réveil.
 nonisolated struct NetworkPathState: Equatable, Sendable {
 
     /// Les sortes d'interfaces de `NWInterface.InterfaceType`, sans `Network`,
@@ -45,8 +49,8 @@ nonisolated struct NetworkPathState: Equatable, Sendable {
 /// Reconnaît un retour du réseau dans la suite des chemins livrés (N12).
 ///
 /// Un retour, c'est un chemin utilisable après un chemin qui ne l'était pas,
-/// ou par d'autres interfaces que celles du moment — le Wi-Fi qui prend la
-/// main sur le réseau mobile, ou l'inverse. Le premier chemin livré, celui
+/// ou dont les interfaces possibles ont changé — le Wi-Fi qui prend la main
+/// sur le réseau mobile, ou l'inverse. Le premier chemin livré, celui
 /// du départ, n'en est pas un.
 nonisolated struct NetworkReturnRule: Sendable {
 
@@ -406,6 +410,10 @@ final class ScrobbleStore {
     func withdrawNowPlaying() {
         announcements.values.forEach { $0.cancel() }
     }
+
+    /// Les signaux partis ou en attente de leur prédécesseur, pas encore
+    /// finis — point d'accroche des tests.
+    var announcementsInProgress: Int { announcements.count }
 
     /// Attend la fin des signaux en vol — point d'accroche des tests.
     func waitForAnnouncements() async {

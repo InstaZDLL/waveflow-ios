@@ -138,11 +138,14 @@ Les réveils (N12) :
   pendant la suspension ;
 - le retour du réseau, par `NWPathMonitor` (`NetworkReturnMonitor`), pendant
   l'attente qui suit un échec ou pendant la requête qui échoue. Un retour,
-  c'est un chemin `.satisfied` après un chemin qui ne l'était pas, ou par
-  d'autres interfaces que celles du moment (`NetworkReturnRule`) — celles que
-  le chemin emprunte (`usesInterfaceType`), pas la première disponible, qui
-  peut rester le Wi-Fi pendant que le trafic passe au réseau mobile ; le
-  premier chemin livré n'en est pas un. Un réseau que le système interdit à l'application n'est pas
+  c'est un chemin `.satisfied` après un chemin qui ne l'était pas, ou dont
+  les interfaces possibles ont changé (`NetworkReturnRule`) : celles que ses
+  connexions peuvent emprunter (`usesInterfaceType`), pas la première
+  disponible, qui peut rester le Wi-Fi pendant que le chemin passe au réseau
+  mobile. Ce n'est pas l'interface qui porte le trafic : `usesInterfaceType`
+  peut en nommer plusieurs, ou celles d'un tunnel, et une bascule qui laisse
+  le même ensemble ne réveille rien — l'attente de 30 min au plus reste alors
+  le filet. Le premier chemin livré n'est pas un retour. Un réseau que le système interdit à l'application n'est pas
   `.satisfied`. Le suivi s'ouvre au premier envoi d'une tournée et se ferme
   quand la file du compte est vide ou la session bloquée. C'est un réveil,
   jamais la preuve que le serveur répond.
@@ -199,8 +202,8 @@ terme : `ServerConnection` le mène dans sa propre tâche.
   ne le renvoie pas. Android a le même trou.
 
 - Le vrai `NWPathMonitor` : la règle du retour est éprouvée dans le harnais
-  sur des chemins construits, la lecture de `usesInterfaceType` jamais vue
-  sur un vrai changement de réseau ; les tests du store passent par un faux
+  sur des ensembles d'interfaces construits, la lecture de
+  `usesInterfaceType` jamais vue sur un vrai changement de réseau ; les tests du store passent par un faux
   suivi.
 - La mort réelle du processus entre la notation et l'écriture du fichier, une
   vraie restauration de sauvegarde, et un vrai serveur.
