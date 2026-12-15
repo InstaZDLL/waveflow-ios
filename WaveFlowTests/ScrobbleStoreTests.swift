@@ -231,6 +231,8 @@ struct ScrobbleStoreTests {
         .unexpected(status: 504, code: nil),
         .unexpected(status: 200, code: nil),
         .unexpected(status: 302, code: nil),
+        // Un 404 sans le code du serveur : un relais, une route absente.
+        .unexpected(status: 404, code: nil),
     ])
     func keepsWithoutCounting(error: ServerError) async {
         let destination = InMemoryScrobbleDestination(holder: Self.ana)
@@ -277,6 +279,23 @@ struct ScrobbleStoreTests {
 
         store.flush()
         await settle(store)
+        #expect(store.pending.isEmpty)
+    }
+
+    /// Une écoute notée sous `https://hôte:443` part quand la session se
+    /// rouvre sous `https://hôte` : le même compte à la clé près (D1), envoyé
+    /// sous l'adresse de la session.
+    @Test func sendsTheListenOfTheSameAccountUnderAnotherSpelling() async {
+        let spelled = CatalogAccount(server: URL(string: "https://music.example.com:443")!, username: "ana")
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        let store = store(destination)
+        store.update(account: nil)
+        store.record(trackID: Self.trackID, as: spelled)
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.map(\.account) == [Self.ana])
         #expect(store.pending.isEmpty)
     }
 
@@ -568,6 +587,44 @@ struct ScrobbleStoreTests {
 }
 
 /// Un suivi du réseau dont le test décide des retours.
+/// Le retour du réseau tel que `NetworkReturnMonitor` le lit des chemins.
+struct NetworkReturnRuleTests {
+
+    private static func path(usable: Bool = true, _ routes: NetworkPathState.Interface...) -> NetworkPathState {
+        NetworkPathState(usable: usable) { routes.contains($0) }
+    }
+
+    /// Le chemin du départ n'est pas un retour, ni le même chemin relivré.
+    @Test func ignoresTheFirstPathAndTheSameRoute() {
+        var rule = NetworkReturnRule()
+        let first = rule.receive(Self.path(.wifi))
+        let same = rule.receive(Self.path(.wifi))
+        #expect(!first)
+        #expect(!same)
+    }
+
+    /// Le trafic passe du Wi-Fi au réseau mobile : un retour, même si le
+    /// Wi-Fi reste la première interface disponible — la règle ne lit que
+    /// les interfaces empruntées.
+    @Test func seesARouteSwitchAsAReturn() {
+        var rule = NetworkReturnRule()
+        _ = rule.receive(Self.path(.wifi))
+        let switched = rule.receive(Self.path(.cellular))
+        #expect(switched)
+    }
+
+    /// Un réseau qui revient après sa perte est un retour ; un chemin
+    /// inutilisable ne l'est jamais.
+    @Test func seesAPathBackAfterItsLoss() {
+        var rule = NetworkReturnRule()
+        _ = rule.receive(Self.path(.wifi))
+        let lost = rule.receive(Self.path(usable: false))
+        let back = rule.receive(Self.path(.wifi))
+        #expect(!lost)
+        #expect(back)
+    }
+}
+
 private final class FakeNetwork: NetworkReturnWatch {
 
     private var onReturn: (@MainActor () -> Void)?

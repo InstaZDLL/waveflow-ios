@@ -361,7 +361,13 @@ final class CatalogClient: CatalogSource {
             throw ServerError.redirected
         }
 
-        if let error = ServerError.from(status: status, body: data) { throw error }
+        if let error = ServerError.from(status: status, body: data) {
+            let code = ServerError.code(in: data)
+            if error == .notFound, outgoing.requiresNamedNotFound, code != "not_found" {
+                throw ServerError.unexpected(status: status, code: code)
+            }
+            throw error
+        }
 
         if Payload.self == NoContent.self, let none = NoContent() as? Payload {
             // Le serveur rend 204 à chaque écriture et à l'accusé, rejeu

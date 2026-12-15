@@ -20,9 +20,9 @@ nonisolated struct PendingScrobble: Codable, Hashable, Sendable {
     let operationID: UUID
 
     /// L'origine du serveur du compte qui a fait l'écoute.
-    let server: URL
+    private(set) var server: URL
 
-    let username: String
+    private(set) var username: String
 
     /// L'identifiant du morceau sur ce serveur : un UUID (N2).
     let trackID: String
@@ -46,6 +46,15 @@ nonisolated struct PendingScrobble: Codable, Hashable, Sendable {
 
     /// Le compte qui a fait l'écoute, le seul vers qui elle part (N3).
     var account: CatalogAccount { CatalogAccount(server: server, username: username) }
+
+    /// La même écoute, sous `account` tel que la session l'écrit — le même
+    /// compte à la clé près : l'envoi la compare à la session telle quelle.
+    func under(_ account: CatalogAccount) -> PendingScrobble {
+        var copy = self
+        copy.server = account.server
+        copy.username = account.username
+        return copy
+    }
 
     fileprivate mutating func countFailure() {
         failures += 1
@@ -90,8 +99,12 @@ nonisolated struct ScrobbleQueue: Equatable, Sendable {
 
     /// La plus ancienne écoute de `account`, la prochaine à partir (N10).
     /// Celles des autres comptes attendent le leur (N3).
+    ///
+    /// Comparée à la clé du compte (D1), pas aux adresses brutes : une écoute
+    /// notée sous `https://hôte:443` est celle d'une session rouverte sous
+    /// `https://hôte`, et attendrait sinon pour toujours.
     func next(for account: CatalogAccount) -> PendingScrobble? {
-        scrobbles.first { $0.server == account.server && $0.username == account.username }
+        scrobbles.first { $0.account.storageKey == account.storageKey }
     }
 
     /// Retire l'écoute — reçue, ou abandonnée. Sans effet si elle n'y est

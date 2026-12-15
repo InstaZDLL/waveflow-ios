@@ -5,9 +5,10 @@ import Network
 /// l'envoi des écoutes après un échec (N12).
 ///
 /// Un retour, c'est un chemin utilisable (`.satisfied`) après un chemin qui
-/// ne l'était pas, ou par une autre interface que celle du moment — le Wi-Fi
-/// qui prend la main sur le réseau mobile, ou l'inverse. Le premier chemin
-/// livré, celui du départ, n'en est pas un. Un réseau que le système interdit
+/// ne l'était pas, ou par d'autres interfaces que celles du moment
+/// ([NetworkReturnRule], éprouvée dans le harnais) : celles que le chemin
+/// emprunte (`usesInterfaceType`), pas la première disponible, qui peut
+/// rester le Wi-Fi pendant que le trafic passe au réseau mobile. Un réseau que le système interdit
 /// à l'application (données mobiles coupées pour elle) n'est pas
 /// `.satisfied` : il ne relance rien tant qu'il le reste.
 ///
@@ -15,15 +16,9 @@ import Network
 /// serveur répond. Hors du harnais Linux, où `Network` n'existe pas.
 final class NetworkReturnMonitor: NetworkReturnWatch {
 
-    /// Ce qu'on retient d'un chemin pour reconnaître un retour.
-    private nonisolated struct Path: Equatable, Sendable {
-        let usable: Bool
-        let interface: String?
-    }
-
     private var monitor: NWPathMonitor?
     private var onReturn: (@MainActor () -> Void)?
-    private var last: Path?
+    private var rule = NetworkReturnRule()
 
     /// Avance à chaque suivi ouvert : un chemin livré par un suivi fermé
     /// depuis ne compte pas.
@@ -37,7 +32,7 @@ final class NetworkReturnMonitor: NetworkReturnWatch {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             // Lu sur la file du suivi — le main actor —, puis passé tel quel.
-            let seen = Path(usable: path.status == .satisfied, interface: path.availableInterfaces.first?.name)
+            let seen = NetworkPathState(usable: path.status == .satisfied) { path.usesInterfaceType($0.type) }
             MainActor.assumeIsolated { self?.received(seen, from: current) }
         }
         self.monitor = monitor
@@ -48,18 +43,24 @@ final class NetworkReturnMonitor: NetworkReturnWatch {
         monitor?.cancel()
         monitor = nil
         onReturn = nil
-        last = nil
+        rule = NetworkReturnRule()
     }
 
-    private func received(_ path: Path, from generation: Int) {
+    private func received(_ path: NetworkPathState, from generation: Int) {
         guard generation == self.generation, monitor != nil else { return }
-        let returned = isReturn(path)
-        last = path
-        if returned { onReturn?() }
+        if rule.receive(path) { onReturn?() }
     }
+}
 
-    private func isReturn(_ path: Path) -> Bool {
-        guard let last, path.usable else { return false }
-        return !last.usable || last.interface != path.interface
+private nonisolated extension NetworkPathState.Interface {
+
+    var type: NWInterface.InterfaceType {
+        switch self {
+        case .wifi: .wifi
+        case .cellular: .cellular
+        case .wiredEthernet: .wiredEthernet
+        case .loopback: .loopback
+        case .other: .other
+        }
     }
 }

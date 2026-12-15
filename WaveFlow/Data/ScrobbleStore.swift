@@ -17,6 +17,51 @@ protocol NetworkReturnWatch: AnyObject {
     func stop()
 }
 
+/// Ce qu'on retient d'un chemin du réseau pour reconnaître un retour : s'il
+/// est utilisable, et les interfaces qu'il emprunte **vraiment**.
+///
+/// Pas les interfaces disponibles : leur liste peut rester la même — le
+/// Wi-Fi en tête — pendant que le trafic passe au réseau mobile, et la
+/// bascule ne se verrait pas.
+nonisolated struct NetworkPathState: Equatable, Sendable {
+
+    /// Les sortes d'interfaces de `NWInterface.InterfaceType`, sans `Network`,
+    /// absent du harnais Linux.
+    enum Interface: CaseIterable, Sendable {
+        case wifi, cellular, wiredEthernet, loopback, other
+    }
+
+    let usable: Bool
+    let routes: Set<Interface>
+
+    /// - Parameter uses: vrai si le chemin emprunte une interface de cette
+    ///   sorte (`NWPath.usesInterfaceType`).
+    init(usable: Bool, uses: (Interface) -> Bool) {
+        self.usable = usable
+        self.routes = Set(Interface.allCases.filter(uses))
+    }
+}
+
+/// Reconnaît un retour du réseau dans la suite des chemins livrés (N12).
+///
+/// Un retour, c'est un chemin utilisable après un chemin qui ne l'était pas,
+/// ou par d'autres interfaces que celles du moment — le Wi-Fi qui prend la
+/// main sur le réseau mobile, ou l'inverse. Le premier chemin livré, celui
+/// du départ, n'en est pas un.
+nonisolated struct NetworkReturnRule: Sendable {
+
+    private var last: NetworkPathState?
+
+    init() {}
+
+    /// Retient `path` et dit s'il est un retour.
+    mutating func receive(_ path: NetworkPathState) -> Bool {
+        defer { last = path }
+        guard let last, path.usable else { return false }
+        return !last.usable || last.routes != path.routes
+    }
+}
+
 /// Les écoutes des morceaux du serveur, mises en file sur l'appareil puis
 /// envoyées au serveur, et le signal « en cours d'écoute ».
 ///
@@ -225,7 +270,7 @@ final class ScrobbleStore {
 
             watchNetwork()
             do {
-                try await destination.submit(scrobble)
+                try await destination.submit(scrobble.under(account))
             } catch {
                 switch Self.outcome(of: error) {
                 case .blocked:
@@ -273,6 +318,10 @@ final class ScrobbleStore {
         // chose. Jamais sur le 409 seul : un code inconnu ou `cursor_expired`
         // tombent avec les échecs comptés.
         case ServerError.notFound, ServerError.operationConflict: .abandoned
+        // Un 404 sans le code `not_found` du serveur — un relais, un serveur
+        // sans la route — ne parle pas de la piste : l'écoute reste, sans
+        // essai compté, comme une redirection (écart à N8).
+        case ServerError.unexpected(status: 404, _): .stays
         // 429, 503, et 502 ou 504 d'un relais qui ne joint pas le serveur.
         case let error as ServerError where error.isRetriable: .stays
         // Une redirection n'est jamais suivie, ni une écoute remise : le

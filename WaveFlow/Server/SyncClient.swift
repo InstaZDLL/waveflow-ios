@@ -120,18 +120,26 @@ nonisolated struct OutgoingRequest {
     /// n'a jamais de second essai (N16 des écoutes).
     var replaysAfterRefusal: Bool
 
+    /// Vrai : un `404` n'est `ServerError.notFound` que s'il porte le code
+    /// `not_found` du serveur ; sans lui — la page d'un relais, un corps
+    /// vide —, il remonte en `ServerError.unexpected(status: 404, …)`. Pour
+    /// une écoute, qu'un 404 ferait abandonner (N8).
+    var requiresNamedNotFound: Bool
+
     init(
         body: Data? = nil,
         headers: [String: String] = [:],
         beforeSending: @escaping () -> Bool = { true },
         separatesSessionFailures: Bool = false,
         replaysAfterRefusal: Bool = true,
+        requiresNamedNotFound: Bool = false,
     ) {
         self.body = body
         self.headers = headers
         self.beforeSending = beforeSending
         self.separatesSessionFailures = separatesSessionFailures
         self.replaysAfterRefusal = replaysAfterRefusal
+        self.requiresNamedNotFound = requiresNamedNotFound
     }
 
     /// L'appelant a retiré la requête avant son envoi.

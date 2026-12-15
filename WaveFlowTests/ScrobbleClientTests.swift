@@ -74,6 +74,22 @@ struct ScrobbleClientTests {
         #expect(stub.served.isEmpty)
     }
 
+    /// Seul le 404 du serveur, avec son code `not_found`, dit que la piste a
+    /// disparu ; celui d'un relais, sans ce code, n'est pas pris pour lui.
+    @Test(arguments: [
+        (Data(#"{"code":"not_found","message":"Resource not found"}"#.utf8), ServerError.notFound),
+        (Data(), ServerError.unexpected(status: 404, code: nil)),
+        (Data("<html>Introuvable</html>".utf8), ServerError.unexpected(status: 404, code: nil)),
+    ])
+    func takesOnlyTheServerNotFoundForAMissingTrack(body: Data, expected: ServerError) async throws {
+        let stub = StubServer()
+        stub.respond(status: 404, body: body)
+
+        await #expect(throws: expected) {
+            try await make(stub).submit(scrobble())
+        }
+    }
+
     /// Un renouvellement qui échoue sans refus n'est pas une réponse de la
     /// route : l'écoute n'est pas partie (N8).
     @Test func listenWhoseSessionCannotBeRenewedIsNotSent() async throws {

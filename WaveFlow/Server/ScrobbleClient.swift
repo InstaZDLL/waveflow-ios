@@ -33,6 +33,8 @@ extension CatalogClient: ScrobbleDestination {
                 // Un renouvellement en échec sans refus n'est pas un essai de
                 // l'écoute (N8).
                 separatesSessionFailures: true,
+                // Seul le 404 du serveur dit que la piste a disparu.
+                requiresNamedNotFound: true,
             ),
         )
     }
