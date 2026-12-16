@@ -116,10 +116,16 @@ pour la file d'écritures (`docs/donnees-personnelles-ios.md`, D20) :
   - le `404` `not_found` du catalogue : la piste a disparu, l'écoute sort et
     la tournée continue ;
   - un `200` qui se lit en piste : c'est la route qui manque. L'écoute reste,
-    sans essai compté, et la tournée s'arrête jusqu'au délai suivant (30 s
-    doublées jusqu'à 30 min) — une vérification par tournée, jamais une par
-    écoute. Les réveils de N12 relancent pourtant une tournée : un serveur
-    sans la route reçoit donc un envoi et une vérification par réveil ;
+    sans essai compté, la tournée s'arrête, et une **échéance** est posée
+    pour le compte, celle du délai en cours (30 s doublées jusqu'à 30 min,
+    `quietUntil`). Jusqu'à elle, les réveils de N12 ne relancent rien — ni
+    l'écoute notée, ni le premier plan, ni le retour du réseau — : sinon
+    chaque écoute notée, toutes les quelques minutes, vaudrait un envoi et une
+    vérification à un serveur qui ne connaît pas la route. Les écoutes entrent
+    en file comme d'habitude. La fin de l'attente relance une tournée ; deux
+    événements lèvent l'échéance avant : l'ouverture d'un compte
+    (`update(account:)` — une reconnexion peut viser un serveur mis à jour) et
+    le lancement de l'application, l'échéance ne vivant qu'en mémoire ;
   - un refus (`401`, `403`) ou une connexion passée à un autre compte :
     l'écoute attend un réveil, comme après un refus de l'envoi ;
   - tout le reste — réseau absent, `429`, `5xx`, `404` sans code,
@@ -167,6 +173,10 @@ Les réveils (N12) :
   `.satisfied`. Le suivi s'ouvre au premier envoi d'une tournée et se ferme
   quand la file du compte est vide ou la session bloquée. C'est un réveil,
   jamais la preuve que le serveur répond.
+
+Après une route `/scrobbles` absente (« Les réponses »), ces réveils
+attendent l'échéance du délai en cours ; seuls l'ouverture d'un compte et le
+lancement la lèvent avant.
 
 Après un refus de la session, Android reprend aussi au premier jeton
 différent du jeton refusé. iOS ne voit pas le jeton (`RootView` ne suit que
