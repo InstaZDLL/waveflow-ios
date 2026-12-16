@@ -124,6 +124,18 @@ final class ScrobbleStore {
     /// L'attente après le prochain échec (N11).
     @ObservationIgnored private(set) var retryDelay = ScrobbleStore.minRetryDelay
 
+    /// Après une route `/scrobbles` absente, le compte (sa clé) et l'échéance
+    /// du délai en cours : d'ici là, les réveils de N12 ne relancent rien
+    /// pour lui. Sinon chaque écoute notée — toutes les quelques minutes
+    /// pendant l'écoute — vaudrait un envoi et une vérification à un serveur
+    /// qui ne connaît pas la route. Seuls la fin de l'attente, l'ouverture
+    /// d'un compte et le lancement (l'état ne vit qu'en mémoire) la lèvent.
+    @ObservationIgnored private(set) var quietUntil: (key: String, date: Date)?
+
+    /// Un compte s'est ouvert pendant la tournée : elle ne pose pas
+    /// d'échéance, la reconnexion l'a levée avant qu'elle finisse.
+    @ObservationIgnored private var quietLiftedDuringRound = false
+
     /// Le réseau est suivi : de la première écoute envoyée d'une tournée
     /// jusqu'à une file vide ou une session bloquée (N12).
     @ObservationIgnored private(set) var isWatchingNetwork = false
@@ -167,6 +179,10 @@ final class ScrobbleStore {
     func update(account next: CatalogAccount?) {
         guard next != account else { return }
         account = next
+        // Une reconnexion peut viser un serveur mis à jour : l'échéance d'une
+        // route absente tombe.
+        quietUntil = nil
+        if flushTask != nil { quietLiftedDuringRound = true }
         if next != nil { flush() }
     }
 
@@ -203,6 +219,19 @@ final class ScrobbleStore {
     /// Relance une tournée sans attendre (N12). Interrompt l'attente qui
     /// suit un échec ; pendant une tournée, en relance une autre à sa fin.
     func flush() {
+        // Un serveur sans route : les réveils attendent l'échéance, et
+        // l'attente en cours continue.
+        guard !isQuiet else { return }
+        startFlush()
+    }
+
+    /// L'échéance d'une route absente tient encore pour le compte ouvert.
+    private var isQuiet: Bool {
+        guard let quietUntil, let account, quietUntil.key == account.storageKey else { return false }
+        return now() < quietUntil.date
+    }
+
+    private func startFlush() {
         retryTask?.cancel()
         retryTask = nil
         if flushTask != nil {
@@ -224,16 +253,27 @@ final class ScrobbleStore {
         /// Le serveur n'a pas pris l'écoute de tête : nouvelle tournée après
         /// l'attente.
         case failed
+
+        /// La route `/scrobbles` manque, la piste existant au catalogue :
+        /// nouvelle tournée après l'attente, et aucun réveil avant.
+        case routeMissing
     }
 
     private func runFlushes() async {
         var outcome = RoundOutcome.emptied
         repeat {
             flushAgain = false
+            quietLiftedDuringRound = false
+            let roundAccount = account
             outcome = await sendRound()
-        } while flushAgain
+            if outcome == .routeMissing, !quietLiftedDuringRound, let roundAccount {
+                quietUntil = (roundAccount.storageKey, now().addingTimeInterval(retryDelay / .seconds(1)))
+            }
+            // Un réveil reçu pendant une tournée qui a trouvé la route absente
+            // attend l'échéance comme les autres.
+        } while flushAgain && !isQuiet
         flushTask = nil
-        guard outcome == .failed else {
+        guard outcome == .failed || outcome == .routeMissing else {
             // L'application ne tient pas de suivi du système pour une file
             // vide ou une session qui refuse (N12).
             stopWatchingNetwork()
@@ -243,10 +283,11 @@ final class ScrobbleStore {
         retryDelay = min(retryDelay * 2, Self.maxRetryDelay)
         // Le réseau revenu pendant la requête qui vient d'échouer : la
         // requête est peut-être partie sur celui d'avant (N12).
-        if networkReturned {
+        if networkReturned, !isQuiet {
             networkReturned = false
             return flush()
         }
+        networkReturned = false
         retryTask = Task { [retryPause] in
             do {
                 try await retryPause(delay)
@@ -259,7 +300,10 @@ final class ScrobbleStore {
             // actor.
             guard !Task.isCancelled else { return }
             self.retryTask = nil
-            self.flush()
+            // L'échéance est atteinte : l'horloge du système a pu dire
+            // autrement pendant une suspension, l'attente fait foi.
+            self.quietUntil = nil
+            self.startFlush()
         }
     }
 
@@ -294,14 +338,19 @@ final class ScrobbleStore {
                         continue
                     case .blocked:
                         return .blocked
-                    // La route manque, ou la réponse ne tranche pas : la
-                    // tournée s'arrête, et la suivante attend son délai.
+                    case .routeMissing:
+                        return .routeMissing
+                    // La réponse ne tranche pas : la tournée s'arrête, et la
+                    // suivante attend son délai.
                     case .stays, .counted, .checkTrack:
                         return .failed
                     }
                 case .counted:
                     update { $0.countFailure(scrobble.operationID) }
                     return .failed
+                case .routeMissing:
+                    // Seule la vérification de la piste le conclut.
+                    return .routeMissing
                 }
             }
             update { $0.remove(scrobble.operationID) }
@@ -327,6 +376,10 @@ final class ScrobbleStore {
         /// Le `404` du serveur : la piste a disparu, ou la route manque — le
         /// catalogue tranche.
         case checkTrack
+
+        /// La piste existe : c'est la route qui manque. Elle reste, sans essai
+        /// compté, et les réveils attendent l'échéance.
+        case routeMissing
     }
 
     /// Ce que décide la vérification au catalogue du morceau de `scrobble`,
@@ -341,7 +394,7 @@ final class ScrobbleStore {
         do {
             switch try await destination.trackPresence(trackID: scrobble.trackID, for: account) {
             case .gone: return .abandoned
-            case .present: return .stays
+            case .present: return .routeMissing
             }
         } catch {
             switch error {

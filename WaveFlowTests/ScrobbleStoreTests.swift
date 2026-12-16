@@ -341,6 +341,75 @@ struct ScrobbleStoreTests {
         #expect(store.retryTask != nil)
     }
 
+    /// Une route absente pose l'échéance du délai en cours : d'ici là, ni
+    /// les écoutes notées, ni le premier plan, ni le retour du réseau ne
+    /// relancent d'envoi ni de vérification. L'attente finie, une tournée.
+    @Test func holdsTheWakesUntilTheDeadlineWhenTheRouteIsMissing() async throws {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.present)]
+        let network = FakeNetwork()
+        let pause = PauseGate()
+        let store = store(destination, network: network, retryPause: { _ in try await pause.wait() })
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        #expect(destination.submitted.count == 1)
+        #expect(destination.checkedTrackIDs.count == 1)
+
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.flush()
+        network.returns()
+        await settle(store)
+        #expect(destination.submitted.count == 1)
+        #expect(destination.checkedTrackIDs.count == 1)
+        #expect(store.pending.count == 3)
+
+        pause.open()
+        try await waitUntil { destination.submitted.count == 4 }
+        await settle(store)
+        #expect(destination.checkedTrackIDs.count == 1)
+        #expect(store.pending.isEmpty)
+    }
+
+    /// Le réseau revenu pendant la tournée qui trouve la route absente ne
+    /// relance rien, et l'attente du délai est bien posée.
+    @Test func keepsTheWaitWhenTheNetworkReturnsDuringAMissingRoute() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.present)]
+        let network = FakeNetwork()
+        destination.onSubmit = { _ in network.returns() }
+        let store = store(destination, network: network)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.count == 1)
+        #expect(store.retryTask != nil)
+    }
+
+    /// L'ouverture d'un compte lève l'échéance : une reconnexion peut viser
+    /// un serveur mis à jour.
+    @Test func liftsTheDeadlineWhenAnAccountOpens() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.present)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        store.update(account: nil)
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.count == 2)
+        #expect(store.pending.isEmpty)
+    }
+
     /// Une vérification qui échoue pour l'instant — réseau, 429, 5xx — garde
     /// l'écoute, sans essai compté, pour le délai suivant.
     @Test(arguments: [
@@ -727,6 +796,39 @@ struct NetworkReturnRuleTests {
         let back = rule.receive(Self.path(.wifi))
         #expect(!lost)
         #expect(back)
+    }
+}
+
+/// L'attente d'après un échec, tenue par le test : elle finit quand il
+/// l'ouvre, ou levée en annulation quand sa tâche l'est, comme `Task.sleep`.
+@MainActor
+private final class PauseGate {
+
+    private var waiting: [UUID: CheckedContinuation<Void, any Error>] = [:]
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    waiting[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.cancel(id) }
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        waiting.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    func open() {
+        let all = waiting.values
+        waiting = [:]
+        all.forEach { $0.resume() }
     }
 }
 
