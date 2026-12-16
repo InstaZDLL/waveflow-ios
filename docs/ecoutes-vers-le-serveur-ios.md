@@ -104,14 +104,32 @@ pour la file d'écritures (`docs/donnees-personnelles-ios.md`, D20) :
 - **`409`** : seul le code `conflict` abandonne l'écoute. `cursor_expired`,
   qui n'a rien à faire sur cette route, et un code inconnu comptent un essai :
   le projet ne branche jamais sur le statut `409` seul ;
-- **`404`**, écart à N8 : Android abandonne l'écoute sur tout `404`. iOS ne
-  l'abandonne que sur le code `not_found` du corps, celui que le serveur rend
-  pour une piste qu'il ne trouve pas (`ApiError::NotFound`). Un `404` sans ce
-  code — la page d'un relais, un corps vide — ne dit rien de la piste :
-  l'écoute reste, sans essai compté, comme une redirection. Limite connue : le
-  serveur rend aussi `not_found` pour une route `/api/` qu'il ne connaît pas
-  (`src/http/webui/mod.rs`), et un serveur sans `/scrobbles` reste donc pris
-  pour une piste disparue ;
+- **`404`**, écart à N8 : Android abandonne l'écoute sur tout `404`. Le
+  serveur rend pourtant le même `404` `not_found` pour une piste qu'il ne
+  trouve plus (`ApiError::NotFound`) et pour une route `/api/` qu'il ne
+  connaît pas (`src/http/webui/mod.rs`) : un serveur sans `/scrobbles` ferait
+  perdre toute la file. Décision de l'utilisatrice — dans le doute, l'écoute
+  reste —, iOS **vérifie la piste** au catalogue
+  (`ScrobbleDestination.trackPresence`, `GET /tracks/{id}`, sous le compte
+  de l'écoute, avec les règles de session de `CatalogClient`, sans suivre de
+  redirection) :
+  - le `404` `not_found` du catalogue : la piste a disparu, l'écoute sort et
+    la tournée continue ;
+  - un `200` qui se lit en piste : c'est la route qui manque. L'écoute reste,
+    sans essai compté, et la tournée s'arrête jusqu'au délai suivant (30 s
+    doublées jusqu'à 30 min) — une vérification par tournée, jamais une par
+    écoute. Les réveils de N12 relancent pourtant une tournée : un serveur
+    sans la route reçoit donc un envoi et une vérification par réveil ;
+  - un refus (`401`, `403`) ou une connexion passée à un autre compte :
+    l'écoute attend un réveil, comme après un refus de l'envoi ;
+  - tout le reste — réseau absent, `429`, `5xx`, `404` sans code,
+    redirection, page qui n'est pas une piste, session indisponible — garde
+    l'écoute par précaution, sans essai compté.
+
+  Un `404` sans le code `not_found` sur l'envoi lui-même (un relais, un corps
+  vide) ne lance aucune vérification : l'écoute reste, sans essai compté,
+  comme une redirection. Un code propre au serveur pour une piste inconnue
+  (`track_not_found`) rendrait la vérification inutile ;
 - **`403`**, écart à N8 : Android renouvelle le jeton puis réessaie, sur un
   `401` comme sur un `403`. iOS ne renouvelle que sur un `401`, la règle de
   `CatalogClient` pour toute requête : un `403` refuse le droit du compte, pas
