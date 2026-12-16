@@ -90,6 +90,69 @@ struct ScrobbleClientTests {
         }
     }
 
+    // MARK: - Vérification de la piste
+
+    /// La page de la piste, sous la session : `200` lisible, la piste est là ;
+    /// le 404 du serveur, elle a disparu.
+    @Test func checksTheTrackOnItsPage() async throws {
+        let stub = StubServer()
+        let path = "/api/v2/tracks/\(CatalogJSON.songID)"
+        stub.respond(status: 200, body: Data(CatalogJSON.song.utf8))
+        let client = make(stub)
+
+        #expect(try await client.trackPresence(trackID: CatalogJSON.songID, for: account) == .present)
+        #expect(stub.served.map { $0.method } == ["GET"])
+        #expect(stub.served.map { $0.url?.path() } == [path])
+
+        stub.respond(status: 404, body: Data(#"{"code":"not_found","message":"Resource not found"}"#.utf8))
+        #expect(try await client.trackPresence(trackID: CatalogJSON.songID, for: account) == .gone)
+    }
+
+    /// Ce qui ne tranche pas est levé, jamais pris pour une piste disparue :
+    /// un 404 sans le code du serveur, une page qui n'est pas une piste.
+    @Test(arguments: [
+        (404, Data()),
+        (404, Data("<html>Introuvable</html>".utf8)),
+        (200, Data("<html>Connexion</html>".utf8)),
+    ])
+    func raisesWhatDoesNotSettleTheTrack(status: Int, body: Data) async throws {
+        let stub = StubServer()
+        stub.respond(status: status, body: body)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await make(stub).trackPresence(trackID: CatalogJSON.songID, for: account)
+        }
+    }
+
+    /// Une redirection n'est pas suivie, même pour cette lecture : sa réponse
+    /// déciderait de l'abandon d'une écoute.
+    @Test func doesNotFollowARedirectedCheck() async throws {
+        let stub = StubServer()
+        stub.redirect(
+            path: "/api/v2/tracks/\(CatalogJSON.songID)",
+            to: URL(string: "https://ailleurs.example.com/connexion")!,
+        )
+        stub.respond(status: 404, body: Data(#"{"code":"not_found"}"#.utf8))
+
+        await #expect(throws: ServerError.redirected) {
+            _ = try await make(stub).trackPresence(trackID: CatalogJSON.songID, for: account)
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Jamais sous un autre compte que celui de l'écoute — pas même le
+    /// renouvellement d'un jeton échu, qui appartient à la session d'un autre.
+    @Test func checksNothingForAnotherAccountNorRenews() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(CatalogJSON.song.utf8))
+        let other = CatalogAccount(server: address.origin, username: "bea")
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await make(stub, expiresAt: .distantPast).trackPresence(trackID: CatalogJSON.songID, for: other)
+        }
+        #expect(stub.served.isEmpty)
+    }
+
     /// Un renouvellement qui échoue sans refus n'est pas une réponse de la
     /// route : l'écoute n'est pas partie (N8).
     @Test func listenWhoseSessionCannotBeRenewedIsNotSent() async throws {

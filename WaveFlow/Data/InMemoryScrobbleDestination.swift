@@ -39,6 +39,13 @@ final class InMemoryScrobbleDestination: ScrobbleDestination {
     /// prend tout.
     var submitFailures: [any Error] = []
 
+    /// Les réponses aux vérifications de piste, dans l'ordre ; vide, la piste
+    /// a disparu — ce que dit d'ordinaire le `404` d'une écoute.
+    var trackPresences: [Result<TrackPresence, any Error>] = []
+
+    /// Les morceaux vérifiés, dans l'ordre.
+    private(set) var checkedTrackIDs: [String] = []
+
     /// Appelé à la réception de chaque écoute, avant sa réponse : ce que
     /// voit un serveur qui la reçoit.
     var onSubmit: ((PendingScrobble) -> Void)?
@@ -105,6 +112,15 @@ final class InMemoryScrobbleDestination: ScrobbleDestination {
                 self.release(id)
             }
         }
+    }
+
+    func trackPresence(trackID: String, for account: CatalogAccount) async throws -> TrackPresence {
+        try check(account)
+        checkedTrackIDs.append(trackID)
+        await Task.yield()
+        try check(account)
+        guard !trackPresences.isEmpty else { return .gone }
+        return try trackPresences.removeFirst().get()
     }
 
     /// Laisse finir les signaux retenus.

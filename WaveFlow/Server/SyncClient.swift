@@ -126,6 +126,12 @@ nonisolated struct OutgoingRequest {
     /// une écoute, qu'un 404 ferait abandonner (N8).
     var requiresNamedNotFound: Bool
 
+    /// Vrai : une redirection n'est pas suivie, même pour un `GET` — le `3xx`
+    /// ou une réponse venue d'une autre adresse lèvent
+    /// `ServerError.redirected`. Pour la vérification d'une piste, dont la
+    /// réponse décide si une écoute est abandonnée.
+    var refusesRedirects: Bool
+
     init(
         body: Data? = nil,
         headers: [String: String] = [:],
@@ -133,6 +139,7 @@ nonisolated struct OutgoingRequest {
         separatesSessionFailures: Bool = false,
         replaysAfterRefusal: Bool = true,
         requiresNamedNotFound: Bool = false,
+        refusesRedirects: Bool = false,
     ) {
         self.body = body
         self.headers = headers
@@ -140,6 +147,7 @@ nonisolated struct OutgoingRequest {
         self.separatesSessionFailures = separatesSessionFailures
         self.replaysAfterRefusal = replaysAfterRefusal
         self.requiresNamedNotFound = requiresNamedNotFound
+        self.refusesRedirects = refusesRedirects
     }
 
     /// L'appelant a retiré la requête avant son envoi.

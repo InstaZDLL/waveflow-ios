@@ -299,6 +299,110 @@ struct ScrobbleStoreTests {
         #expect(store.pending.isEmpty)
     }
 
+    // MARK: - Le 404 vérifié au catalogue
+
+    /// Une piste supprimée : le catalogue confirme le 404, l'écoute sort et la
+    /// tournée continue avec la suivante.
+    @Test func abandonsTheListenOfADeletedTrack() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.gone)]
+        let store = store(destination)
+        store.update(account: nil)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.checkedTrackIDs == [Self.trackID])
+        #expect(destination.submitted.map(\.trackID) == [Self.trackID, Self.otherTrackID])
+        #expect(store.pending.isEmpty)
+    }
+
+    /// La piste existe : c'est la route `/scrobbles` qui manque. L'écoute
+    /// reste sans essai compté, et la tournée s'arrête jusqu'au délai — pas
+    /// une vérification par écoute.
+    @Test func keepsTheListenWhenTheRouteIsMissing() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.present)]
+        let store = store(destination)
+        store.update(account: nil)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+
+        store.update(account: Self.ana)
+        await settle(store)
+
+        #expect(destination.checkedTrackIDs == [Self.trackID])
+        #expect(destination.submitted.map(\.trackID) == [Self.trackID])
+        #expect(store.pending.map(\.failures) == [0, 0])
+        #expect(store.retryTask != nil)
+    }
+
+    /// Une vérification qui échoue pour l'instant — réseau, 429, 5xx — garde
+    /// l'écoute, sans essai compté, pour le délai suivant.
+    @Test(arguments: [
+        URLError(.notConnectedToInternet),
+        ServerError.rateLimited,
+        ServerError.unavailable,
+        ServerError.unexpected(status: 500, code: nil),
+        ServerError.unexpected(status: 502, code: nil),
+    ] as [any Error & Sendable])
+    func keepsTheListenWhenTheCheckFailsForNow(error: any Error & Sendable) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.failure(error)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.map(\.failures) == [0])
+        #expect(store.retryTask != nil)
+    }
+
+    /// Une réponse qui ne tranche pas garde l'écoute par précaution :
+    /// 404 sans code, redirection, corps illisible, session indisponible.
+    @Test(arguments: [
+        ServerError.unexpected(status: 404, code: nil),
+        ServerError.redirected,
+        DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "page d'un relais")),
+        SessionUnavailable(underlying: ServerError.notFound),
+    ] as [any Error & Sendable])
+    func keepsTheListenWhenTheCheckIsAmbiguous(error: any Error & Sendable) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.failure(error)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.map(\.failures) == [0])
+        #expect(store.retryTask != nil)
+    }
+
+    /// Une vérification refusée, ou partie sous une autre connexion : les
+    /// règles de session, sans abandon — l'écoute attend un réveil.
+    @Test(arguments: [ServerError.unauthorized, .forbidden])
+    func waitsForAWakeWhenTheCheckIsRefused(error: ServerError) async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.failure(error)]
+        let store = store(destination)
+        store.update(account: Self.ana)
+
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        #expect(store.pending.map(\.failures) == [0])
+        #expect(store.retryTask == nil)
+    }
+
     /// 404 et 409 `conflict` ne changeront pas : l'écoute sort, et la tournée
     /// continue avec la suivante.
     @Test(arguments: [ServerError.notFound, .operationConflict])

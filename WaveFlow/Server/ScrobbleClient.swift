@@ -57,6 +57,31 @@ extension CatalogClient: ScrobbleDestination {
         )
     }
 
+    func trackPresence(trackID: String, for account: CatalogAccount) async throws -> TrackPresence {
+        try sessionGuard(account)
+        let path = "tracks/\(try Self.segment(trackID))"
+        do {
+            // Le corps doit se lire en piste : la page d'un relais servie en
+            // `200` n'est pas une réponse du catalogue, et l'erreur de lecture
+            // garde l'écoute.
+            let _: (SongPayload, ServerAddress) = try await call(
+                "GET",
+                path,
+                heldBy: account,
+                request: OutgoingRequest(
+                    // Le 404 d'un renouvellement n'est pas celui de la piste.
+                    separatesSessionFailures: true,
+                    requiresNamedNotFound: true,
+                    // Une réponse venue d'ailleurs ne décide pas de l'abandon.
+                    refusesRedirects: true,
+                ),
+            )
+            return .present
+        } catch ServerError.notFound {
+            return .gone
+        }
+    }
+
     /// Lève `CancellationError` sans rien envoyer si la connexion n'est pas
     /// celle de `account`, ou si la tâche est annulée.
     private func sessionGuard(_ account: CatalogAccount) throws {

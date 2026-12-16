@@ -282,10 +282,23 @@ final class ScrobbleStore {
                 case .stays:
                     return .failed
                 case .abandoned:
-                    // 404 ou 409 `conflict` : la renvoyer n'y changerait rien.
+                    // 409 `conflict` : la renvoyer n'y changerait rien.
                     update { $0.remove(scrobble.operationID) }
                     retryDelay = Self.minRetryDelay
                     continue
+                case .checkTrack:
+                    switch await trackOutcome(of: scrobble, under: account) {
+                    case .abandoned:
+                        update { $0.remove(scrobble.operationID) }
+                        retryDelay = Self.minRetryDelay
+                        continue
+                    case .blocked:
+                        return .blocked
+                    // La route manque, ou la réponse ne tranche pas : la
+                    // tournée s'arrête, et la suivante attend son délai.
+                    case .stays, .counted, .checkTrack:
+                        return .failed
+                    }
                 case .counted:
                     update { $0.countFailure(scrobble.operationID) }
                     return .failed
@@ -310,6 +323,38 @@ final class ScrobbleStore {
 
         /// Elle reste, un essai compté (N9).
         case counted
+
+        /// Le `404` du serveur : la piste a disparu, ou la route manque — le
+        /// catalogue tranche.
+        case checkTrack
+    }
+
+    /// Ce que décide la vérification au catalogue du morceau de `scrobble`,
+    /// sous `account`, après le `404` de son envoi.
+    ///
+    /// Décision de l'utilisatrice : dans le doute, l'écoute reste. Seul le
+    /// `404` du catalogue la fait sortir ; une piste présente dit que la
+    /// route `/scrobbles` manque, et l'écoute attend, sans essai compté. Une
+    /// vérification à la fois — la tournée en cours —, jamais sous un autre
+    /// compte : le client lève alors `CancellationError`.
+    private func trackOutcome(of scrobble: PendingScrobble, under account: CatalogAccount) async -> FailureOutcome {
+        do {
+            switch try await destination.trackPresence(trackID: scrobble.trackID, for: account) {
+            case .gone: return .abandoned
+            case .present: return .stays
+            }
+        } catch {
+            switch error {
+            // Une autre session, une déconnexion, un refus : comme pour
+            // l'envoi, l'écoute attend sa session.
+            case is CancellationError, ServerError.unauthorized, ServerError.forbidden: return .blocked
+            // Pas de réseau, 429, 5xx : la vérification se refera au délai
+            // suivant. Tout le reste — 404 sans code, redirection, corps
+            // illisible, session indisponible — ne tranche pas : l'écoute
+            // reste par précaution.
+            default: return .stays
+            }
+        }
     }
 
     private static func outcome(of error: any Error) -> FailureOutcome {
@@ -318,10 +363,13 @@ final class ScrobbleStore {
         // son renouvellement, un 403 : l'écoute attend sa session.
         case is CancellationError: .blocked
         case ServerError.unauthorized, ServerError.forbidden: .blocked
-        // La piste a disparu, ou l'identifiant d'opération sert déjà à autre
-        // chose. Jamais sur le 409 seul : un code inconnu ou `cursor_expired`
-        // tombent avec les échecs comptés.
-        case ServerError.notFound, ServerError.operationConflict: .abandoned
+        // Le 404 du serveur dit la piste disparue ou la route absente : le
+        // catalogue tranche ([trackOutcome]).
+        case ServerError.notFound: .checkTrack
+        // L'identifiant d'opération sert déjà à autre chose. Jamais sur le
+        // 409 seul : un code inconnu ou `cursor_expired` tombent avec les
+        // échecs comptés.
+        case ServerError.operationConflict: .abandoned
         // Un 404 sans le code `not_found` du serveur — un relais, un serveur
         // sans la route — ne parle pas de la piste : l'écoute reste, sans
         // essai compté, comme une redirection (écart à N8).

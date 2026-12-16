@@ -341,7 +341,7 @@ final class CatalogClient: CatalogSource {
             // un autre hôte peut-être. Le 3xx revient tel quel.
             (data, response) = try await session.data(
                 for: request,
-                delegate: method == "GET" ? nil : RedirectRefusal.shared,
+                delegate: method == "GET" && !outgoing.refusesRedirects ? nil : RedirectRefusal.shared,
             )
         } catch let error as URLError where error.code == .cancelled {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
@@ -357,7 +357,8 @@ final class CatalogClient: CatalogSource {
         // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
         // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
         // une session que personne n'a refusée.
-        if method != "GET", (300..<400).contains(status) || !Self.answeredFrom(request, response) {
+        if method != "GET" || outgoing.refusesRedirects,
+           (300..<400).contains(status) || !Self.answeredFrom(request, response) {
             throw ServerError.redirected
         }
 
@@ -393,7 +394,7 @@ final class CatalogClient: CatalogSource {
     /// Le serveur n'en émet que des UUID. Tout autre chose ne désigne rien
     /// qu'il connaisse — et un `/` ou un `..` désignerait une autre route :
     /// c'est donc un absent, sans requête.
-    private static func segment(_ id: String) throws -> String {
+    static func segment(_ id: String) throws -> String {
         guard UUID(uuidString: id) != nil else { throw ServerError.notFound }
         return id
     }

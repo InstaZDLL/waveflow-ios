@@ -213,4 +213,20 @@ protocol ScrobbleDestination: AnyObject {
     /// renvoi, ni rejeu après un refus (N16). Le compte est comparé à la
     /// session avant tout renouvellement du jeton (N15).
     func announceNowPlaying(trackID: String, for account: CatalogAccount) async throws
+
+    /// Demande au catalogue si le morceau `trackID` existe encore, sous
+    /// `account` seulement, après qu'une écoute a reçu le `404` du serveur :
+    /// ce même `404` dit aussi une route `/scrobbles` absente. Toute autre
+    /// réponse qu'un `200` lisible ou que le `404` du serveur est levée.
+    func trackPresence(trackID: String, for account: CatalogAccount) async throws -> TrackPresence
+}
+
+/// Ce que le catalogue dit d'un morceau dont l'écoute a reçu un `404`.
+nonisolated enum TrackPresence: Equatable, Sendable {
+
+    /// Il existe : c'est la route des écoutes qui manque.
+    case present
+
+    /// Le serveur ne le trouve plus : l'écoute n'a plus où aller.
+    case gone
 }
