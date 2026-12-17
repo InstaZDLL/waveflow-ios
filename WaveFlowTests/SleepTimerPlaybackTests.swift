@@ -11,7 +11,9 @@ import Testing
 /// s'éprouve sans lecteur (`SleepTimerTests`). Comme `RemotePlaybackTests`,
 /// aucun réseau : les tickets viennent d'`InMemoryCatalogSource`, et chaque
 /// item est servi par [NeverLoading], qui le laisse en chargement — le
-/// lecteur montre la lecture demandée. L'horloge de la minuterie est
+/// lecteur montre la lecture demandée. Un chargeur par test, lâché à sa fin
+/// comme dans les autres suites du lecteur : une demande gardée bloque un
+/// fil d'AVFoundation au-delà du test. L'horloge de la minuterie est
 /// [ManualTime].
 ///
 /// Les interruptions passent par un centre propre à chaque test
@@ -20,7 +22,12 @@ import Testing
 /// milieu de `RemoteBookmarkTests`. En série tout de même : l'écran
 /// verrouillé et sa session audio sont communs.
 @Suite(.serialized, .timeLimit(.minutes(1)))
-struct SleepTimerPlaybackTests {
+final class SleepTimerPlaybackTests {
+
+    /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
+    private let loading = NeverLoading()
+
+    deinit { loading.release() }
 
     private static let account = CatalogAccount(server: URL(string: "https://192.0.2.1")!, username: "ana")
 
@@ -38,7 +45,7 @@ struct SleepTimerPlaybackTests {
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             sleepTimer: time.sleepTimer(),
-            makeItem: { NeverLoading.item(for: $0) },
+            makeItem: { [loading] in loading.item(for: $0) },
             systemPauses: systemPauses,
         )
         player.serverAccountChanged(to: Self.account)
