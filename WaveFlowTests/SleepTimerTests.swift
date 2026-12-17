@@ -187,9 +187,9 @@ struct SleepTimerTests {
     /// échouer le test au lieu de pendre l'hôte.
     @Test func waitingForASleepRequestEndsWhenCancelled() async {
         let waiting = Task { try await time.sleepRequested(1) }
-        // Le temps qu'elle s'inscrive : l'annulation doit trouver une
-        // attente en cours, pas seulement une tâche qui n'a pas commencé.
-        await Task.yield()
+        // L'annulation doit trouver une attente inscrite, pas une tâche qui
+        // n'a pas commencé : celle-ci lèverait sans rien attendre.
+        while time.requestWaiters == 0 { await Task.yield() }
         waiting.cancel()
 
         let outcome = await waiting.result

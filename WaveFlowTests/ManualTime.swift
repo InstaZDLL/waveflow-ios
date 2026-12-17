@@ -40,6 +40,9 @@ final class ManualTime {
         waking.forEach { $0.continuation.resume() }
     }
 
+    /// Les tests en attente d'une demande ([sleepRequested(_:)]).
+    var requestWaiters: Int { sleepWaiters.count }
+
     /// Attend que `count` attentes aient été demandées en tout.
     ///
     /// Lève `CancellationError` si la tâche est annulée, comme
