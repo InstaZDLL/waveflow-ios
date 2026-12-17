@@ -221,14 +221,15 @@ struct RemotePlaybackTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(player.position == 42)
 
+        // Mesuré depuis la pause, avant la reprise : l'item y est à 10 au
+        // plus, et le temps écoulé majore celui de la lecture. Atteint en
+        // moins de 32 s, 42 ne vient donc pas d'une lecture partie de 10 ou
+        // de 0, mais du saut. L'attente, elle, n'a pas de borne, la charge de
+        // la suite pouvant retarder la préparation de l'item.
+        let resumed = ContinuousClock.now
         player.togglePlayPause()
         await settle(player)
-        let resumed = ContinuousClock.now
         try await waitUntil { (player.currentItem?.currentTime().seconds ?? 0) >= 42 }
-        // Le temps écoulé majore celui de la lecture : atteint en moins de
-        // 32 s, 42 ne vient pas d'une lecture partie de 10 ou de 0, mais du
-        // saut. L'attente, elle, n'a pas de borne, la charge de la suite
-        // pouvant retarder la préparation de l'item.
         #expect(ContinuousClock.now - resumed < .seconds(32))
         player.togglePlayPause()
     }
