@@ -178,14 +178,14 @@ final class RemoteBookmarkTests {
         )
         player.serverAccountChanged(to: Self.ana)
 
-        // Le lancement pose l'item et son saut au signet, puis la pause
-        // arrête tout aussitôt, avant que l'item ne soit prêt : sa position
-        // ne bouge plus que par le saut. 40 ne peut donc venir que de lui —
-        // un saut perdu laisse l'item à 0. L'attente n'a pas de borne, la
-        // charge de la suite pouvant retarder la préparation de l'item.
+        // La pause, posée pendant que le ticket est en route, fait poser
+        // l'item et son saut au signet sans jamais le lancer : sa position ne
+        // bouge que par le saut. 40 ne peut donc venir que de lui — un saut
+        // perdu laisse l'item à 0. L'attente n'a pas de borne, la charge de
+        // la suite pouvant retarder la préparation de l'item.
         player.play(album.songs, startIndex: 0, account: Self.ana)
-        await settle(player)
         player.togglePlayPause()
+        await settle(player)
         #expect(!player.isPlaying)
         let item = try #require(player.currentItem)
 

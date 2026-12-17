@@ -226,15 +226,15 @@ final class RemotePlaybackTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(player.position == 42)
 
-        // La reprise recharge au saut différé, puis la pause arrête tout
-        // aussitôt, avant que l'item neuf ne soit prêt : sa position ne
-        // bouge plus que par le saut. 42 ne peut donc venir que de lui — un
-        // saut perdu laisse l'item à 0, l'ancienne cible à 10. L'attente n'a
-        // pas de borne, la charge de la suite pouvant retarder la
-        // préparation de l'item.
+        // La reprise recharge au saut différé ; la pause, posée pendant que
+        // le ticket est en route, fait poser l'item neuf et son saut sans
+        // jamais le lancer : sa position ne bouge que par le saut. 42 ne peut
+        // donc venir que de lui — un saut perdu laisse l'item à 0, l'ancienne
+        // cible à 10. L'attente n'a pas de borne, la charge de la suite
+        // pouvant retarder la préparation de l'item.
+        player.togglePlayPause()
         player.togglePlayPause()
         await settle(player)
-        player.togglePlayPause()
         #expect(!player.isPlaying)
         let item = try #require(player.currentItem)
         try await waitUntil { item.status == .readyToPlay && abs(item.currentTime().seconds - 42) < 0.5 }
