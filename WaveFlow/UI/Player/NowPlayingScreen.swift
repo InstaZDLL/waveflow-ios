@@ -491,13 +491,15 @@ private struct NowPlayingLayout: Layout {
 /// demandées et que la place le permet.
 ///
 /// Elle dit à [LyricsFeed] quel morceau est montré et si la zone des
-/// paroles est à l'écran : rien ne se cherche pour un lecteur replié ni
-/// pour une disposition compacte (P6).
+/// paroles est à l'écran : rien ne se cherche pour un lecteur replié, pour
+/// une disposition compacte, ni pour une application passée en arrière-plan
+/// (P6).
 private struct CoverSlot: View {
 
     @Environment(LyricsFeed.self) private var lyrics
     @Environment(PlaybackController.self) private var player
     @Environment(\.catalogAccount) private var account
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let song: QueueTrack
@@ -505,8 +507,20 @@ private struct CoverSlot: View {
     @Binding var roomy: Bool
     let onCollapse: () -> Void
 
+    /// La place a été mesurée une fois. [roomy] part à vrai, et la
+    /// disposition compacte ne se sait qu'après la première mesure : un
+    /// lecteur qui s'ouvre compact, paroles choisies, les aurait demandées
+    /// d'ici là. La recherche, annulée aussitôt, appelait quand même la
+    /// source (relevé au simulateur).
+    @State private var measured = false
+
     var body: some View {
         let showsLyrics = lyrics.isShown && roomy
+        // Écran verrouillé ou application quittée, le lecteur reste dans la
+        // hiérarchie : sans la phase, chaque morceau enchaîné demanderait des
+        // paroles que personne ne regarde. `inactive` (centre de contrôle,
+        // sélecteur d'apps) les laisse visibles.
+        let onScreen = showsLyrics && measured && scenePhase != .background
         // Une fermeture explicite, pas `lyrics.toggle` : la référence à la
         // méthode, dans un ternaire face à `nil`, fait renoncer le
         // vérificateur de types (Xcode 26.6) sur tout le corps.
@@ -525,8 +539,11 @@ private struct CoverSlot: View {
         // En disposition compacte, la pochette est une vignette de 96 pt.
         .onGeometryChange(for: Bool.self) { geometry in
             geometry.size.width >= NowPlayingLayout.compactBelow
-        } action: { roomy = $0 }
-        .onChange(of: showsLyrics, initial: true) { _, shown in lyrics.setOnScreen(shown) }
+        } action: {
+            roomy = $0
+            measured = true
+        }
+        .onChange(of: onScreen, initial: true) { _, shown in lyrics.setOnScreen(shown) }
         .onChange(of: LyricsSubject(id: song.id, withheld: withheld), initial: true) {
             lyrics.update(track: song, withheld: withheld)
         }

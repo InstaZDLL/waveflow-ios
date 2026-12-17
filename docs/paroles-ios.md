@@ -76,6 +76,20 @@ lecteur plein écran, et **pas en disposition compacte** (pochette en
 vignette, sous 120 pt), où la pastille *Paroles* disparaît aussi. Le choix
 tient quand on replie le lecteur ou qu'on passe en disposition compacte.
 
+La disposition ne se sait qu'à la première mesure de la place de la
+pochette : rien ne se cherche avant elle. Sans cette attente, un lecteur qui
+s'ouvrait compact, paroles choisies, lançait une recherche aussitôt annulée,
+qui appelait quand même la source (relevé au simulateur).
+
+Ajout à P6 : **rien ne se cherche en arrière-plan** (`scenePhase`). Écran
+verrouillé, le lecteur reste ouvert dans la hiérarchie, et chaque morceau
+enchaîné demanderait des paroles que personne ne regarde. Android ne le
+traite pas. L'état `inactive` (centre de contrôle, sélecteur d'apps) laisse
+les paroles visibles, et ne coupe donc rien. Au retour au premier plan, le
+morceau montré se cherche s'il n'est pas gardé (P7). Vu au simulateur en
+quittant l'app et en y revenant ; l'écran verrouillé d'un vrai iPhone, avec
+des morceaux qui s'enchaînent, reste à éprouver.
+
 ### P7 — ce qui se garde
 
 Écart à P7 : **l'absence d'un morceau du serveur ne se garde pas**
