@@ -43,8 +43,14 @@ final class ScrobbleFile: ScrobbleStorage {
 
     private let url: URL
 
-    init(url: URL) {
+    /// Le déplacement d'un fichier illisible : `FileManager.moveItem`, qui
+    /// n'écrase jamais une destination existante ; les tests y mettent un
+    /// déplacement qui échoue.
+    private let move: (URL, URL) throws -> Void
+
+    init(url: URL, move: @escaping (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }) {
         self.url = url
+        self.move = move
     }
 
     /// Le fichier de l'application.
@@ -73,10 +79,18 @@ final class ScrobbleFile: ScrobbleStorage {
         } catch {
             // Lu mais illisible : jamais réécrit par-dessus. Il est mis de
             // côté, à côté de la file, et la file repart vide — sans quoi
-            // aucune écoute n'entrerait plus jamais.
-            let aside = url.deletingPathExtension().appendingPathExtension("unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
-            try FileManager.default.moveItem(at: url, to: aside)
+            // aucune écoute n'entrerait plus jamais. Chaque mise de côté a son
+            // nom (`PendingScrobbles.unreadable-<horodatage>-<tirage>.json`,
+            // comme les `Damaged-…` des bases) et aucune copie n'est jamais
+            // supprimée : une seconde file illisible garde la première. Un
+            // déplacement qui échoue — collision de noms comprise, que
+            // `moveItem` refuse au lieu d'écraser — lève, et le fichier reste
+            // tel quel, comme une lecture refusée.
+            let name = url.deletingPathExtension().lastPathComponent
+            let stamp = Int(Date().timeIntervalSince1970)
+            let aside = url.deletingLastPathComponent()
+                .appending(path: "\(name).unreadable-\(stamp)-\(UUID().uuidString.prefix(8)).json")
+            try move(url, aside)
             return []
         }
     }

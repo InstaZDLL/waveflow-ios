@@ -246,9 +246,49 @@ struct ScrobbleFileTests {
 
         #expect(try ScrobbleFile(url: url).load().isEmpty)
 
-        let aside = url.deletingLastPathComponent().appending(path: "PendingScrobbles.unreadable.json")
-        #expect(try Data(contentsOf: aside) == garbage)
+        #expect(try setAside() == [garbage])
         try ScrobbleFile(url: url).save([scrobble()])
         #expect(try ScrobbleFile(url: url).load().count == 1)
+    }
+
+    /// Deux files illisibles l'une après l'autre : chacune garde sa copie, la
+    /// seconde n'écrase pas la première.
+    @Test func keepsEveryUnreadableFileSetAside() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let first = Data("pas du JSON".utf8)
+        let second = Data("toujours pas".utf8)
+
+        try first.write(to: url)
+        #expect(try ScrobbleFile(url: url).load().isEmpty)
+        try second.write(to: url)
+        #expect(try ScrobbleFile(url: url).load().isEmpty)
+
+        #expect(try Set(setAside()) == [first, second])
+    }
+
+    /// Un déplacement qui échoue ne supprime rien : ni la copie mise de côté
+    /// d'avant, ni le fichier, et la lecture lève.
+    @Test func losesNothingWhenSettingAsideFails() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let first = Data("pas du JSON".utf8)
+        let second = Data("toujours pas".utf8)
+        try first.write(to: url)
+        #expect(try ScrobbleFile(url: url).load().isEmpty)
+        try second.write(to: url)
+        let refusing = ScrobbleFile(url: url, move: { _, _ in throw CocoaError(.fileWriteNoPermission) })
+
+        #expect(throws: CocoaError.self) { try refusing.load() }
+
+        #expect(try setAside() == [first])
+        #expect(try Data(contentsOf: url) == second)
+    }
+
+    /// Le contenu des copies mises de côté, à côté de la file.
+    private func setAside() throws -> [Data] {
+        try FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("PendingScrobbles.unreadable-") }
+            .map { try Data(contentsOf: $0) }
     }
 }

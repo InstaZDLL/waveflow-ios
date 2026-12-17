@@ -85,8 +85,10 @@ de schéma pour une file sans relation. Le fichier ne dépend que de
 Foundation : le vrai stockage s'éprouve dans le harnais. Une file qui ne se
 lit pas (fichier protégé tant que l'appareil n'a pas été déverrouillé, dossier qui ne s'ouvre pas) n'est
 jamais réécrite : aucune écoute n'entre tant qu'elle ne s'est pas relue. Un
-fichier lu mais illisible est mis de côté (`PendingScrobbles.unreadable.json`)
-et la file repart vide. Une écriture refusée à l'entrée perd l'écoute pour le
+fichier lu mais illisible est mis de côté, sous un nom à lui
+(`PendingScrobbles.unreadable-<horodatage>-<tirage>.json`), et la file repart
+vide ; aucune copie mise de côté n'est jamais supprimée ni écrasée, et un
+déplacement qui échoue laisse le fichier tel quel, la lecture levant. Une écriture refusée à l'entrée perd l'écoute pour le
 serveur, pas la lecture (N5). Une écriture refusée après une réponse laisse la
 mémoire en avance : une écoute reçue repartirait au lancement suivant, et le
 serveur la reconnaîtrait.
