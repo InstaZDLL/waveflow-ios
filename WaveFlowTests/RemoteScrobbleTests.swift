@@ -18,7 +18,12 @@ import Testing
 /// En série, comme `RemotePlaybackTests` : la notification de fin de morceau
 /// est commune à tous les lecteurs.
 @Suite(.serialized, .timeLimit(.minutes(1)))
-struct RemoteScrobbleTests {
+final class RemoteScrobbleTests {
+
+    /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
+    private let loading = NeverLoading()
+
+    deinit { loading.release() }
 
     private typealias Fixture = RemoteCatalogFixture
 
@@ -31,8 +36,8 @@ struct RemoteScrobbleTests {
         "66666666-7777-4888-9999-000000000000",
     ]
 
-    private let songs = Self.trackIDs.map { Fixture.song($0, album: "A") }
-    private let destination = InMemoryScrobbleDestination(holder: Self.account)
+    private let songs = RemoteScrobbleTests.trackIDs.map { Fixture.song($0, album: "A") }
+    private let destination = InMemoryScrobbleDestination(holder: RemoteScrobbleTests.account)
     private let history = InMemoryPlayHistoryRepository()
     private let sound = ScriptedPlayer()
     private let clock = MutableClock(Date(timeIntervalSince1970: 1_000))
@@ -52,7 +57,7 @@ struct RemoteScrobbleTests {
             ),
             scrobbles: scrobbles,
             player: sound,
-            makeItem: { NeverLoading.item(for: $0) },
+            makeItem: { [loading] in loading.item(for: $0) },
         )
         player.serverAccountChanged(to: Self.account)
         return (player, scrobbles)

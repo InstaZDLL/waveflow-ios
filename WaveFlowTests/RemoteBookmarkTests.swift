@@ -19,7 +19,12 @@ import UIKit
 /// En série : la notification de fin de morceau est commune à tous les
 /// lecteurs.
 @Suite(.serialized, .timeLimit(.minutes(1)))
-struct RemoteBookmarkTests {
+final class RemoteBookmarkTests {
+
+    /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
+    private let loading = NeverLoading()
+
+    deinit { loading.release() }
 
     private typealias Fixture = RemoteCatalogFixture
 
@@ -62,7 +67,7 @@ struct RemoteBookmarkTests {
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             personalData: store,
-            makeItem: { NeverLoading.item(for: $0) },
+            makeItem: { [loading] in loading.item(for: $0) },
         )
         player.serverAccountChanged(to: Self.ana)
         return player
@@ -92,7 +97,7 @@ struct RemoteBookmarkTests {
         }
     }
 
-    private func bookmarkMs(_ store: PersonalDataStore, _ trackID: String = Self.firstID) -> Int64? {
+    private func bookmarkMs(_ store: PersonalDataStore, _ trackID: String = RemoteBookmarkTests.firstID) -> Int64? {
         store.bookmark(trackID: trackID, under: Self.ana)?.positionMs
     }
 
