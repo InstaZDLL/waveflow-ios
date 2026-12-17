@@ -460,8 +460,8 @@ fois (`POST /scrobbles`, `Server/ScrobbleClient.swift`, les règles de session d
 fait **vérifier la piste** au catalogue (`GET /tracks/{id}`, `trackPresence`) : le serveur rend
 le même pour une piste disparue et pour une route qu'il ne connaît pas, et seul le `404` du
 catalogue retire l'écoute ; une piste qui se lit dit la route absente, et pose une échéance,
-celle du délai en cours, que les réveils respectent jusqu'à l'ouverture d'un compte ou au
-lancement ; dans le doute (réseau, `429`, `5xx`, réponse ambiguë), l'écoute reste, sans essai
+celle du délai en cours, mesurée sur une horloge monotone et consommée par chaque tournée, que
+les réveils respectent jusqu'à l'ouverture d'un compte ou au lancement ; dans le doute (réseau, `429`, `5xx`, réponse ambiguë), l'écoute reste, sans essai
 compté. Après un échec, 30 s
 doublées jusqu'à 30 min ; réveils : écoute notée, compte ouvert (`update(account:)`, par
 `RootView`), retour au premier plan, retour du réseau (`NetworkReturnMonitor`, un réveil
