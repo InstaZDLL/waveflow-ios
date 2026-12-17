@@ -456,7 +456,13 @@ fichier à part qui **suit les sauvegardes**, ni `PersonalData.store` ni `Playli
 **avant** le premier envoi, avec son identifiant d'opération, mille au plus. Un envoi à la
 fois (`POST /scrobbles`, `Server/ScrobbleClient.swift`, les règles de session de
 `CatalogClient`), dix essais comptés au plus ; ni le réseau absent, ni une redirection, ni un
-`2xx` autre que `204`, ni une session indisponible n'en consomment. Après un échec, 30 s
+`2xx` autre que `204`, ni une session indisponible n'en consomment. Un `404` `not_found`
+fait **vérifier la piste** au catalogue (`GET /tracks/{id}`, `trackPresence`) : le serveur rend
+le même pour une piste disparue et pour une route qu'il ne connaît pas, et seul le `404` du
+catalogue retire l'écoute ; une piste qui se lit dit la route absente, et pose une échéance,
+celle du délai en cours, que les réveils respectent jusqu'à l'ouverture d'un compte ou au
+lancement ; dans le doute (réseau, `429`, `5xx`, réponse ambiguë), l'écoute reste, sans essai
+compté. Après un échec, 30 s
 doublées jusqu'à 30 min ; réveils : écoute notée, compte ouvert (`update(account:)`, par
 `RootView`), retour au premier plan, retour du réseau (`NetworkReturnMonitor`, un réveil
 seulement). Le signal « en cours d'écoute » (`submission: false`) part au **début réel du
@@ -574,7 +580,8 @@ d'opération stable, signal au début du son et à la reprise), `ScrobbleFileTes
 fichier : relu, mis de côté s'il est illisible, jamais pris pour vide derrière un dossier fermé) et `ScrobbleStoreTests` (écrite avant l'envoi,
 jamais sous un autre compte, gardée après une déconnexion, tableau des réponses, réseau absent
 qui ne compte rien, attente doublée, réveils dont le premier plan et le retour du réseau, un
-seul signal en vol).
+seul signal en vol, piste vérifiée sur un `404` : disparue, route absente et son échéance,
+vérification en échec ou ambiguë qui garde l'écoute).
 
 Vingt et une exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
