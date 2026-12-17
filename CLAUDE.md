@@ -679,7 +679,7 @@ annule le test, et l'attente l'écoute ; aucun délai dans le helper.
 
 Le chargeur de ressources qui ne répond jamais (`NeverLoading`) appartient à chaque test, et
 les suites qui s'en servent (`RemotePlaybackTests`, `RemoteBookmarkTests`,
-`RemoteScrobbleTests`) sont des classes qui le lâchent dans leur `deinit` : il annule alors les
+`RemoteScrobbleTests`, `SleepTimerPlaybackTests`) sont des classes qui le lâchent dans leur `deinit` : il annule alors les
 demandes qu'il retenait. Une demande restée sans réponse bloque un fil d'AVFoundation même après
 la fin du test et la libération de l'item ; ces fils sont pris sur ceux que le système accorde
 au processus (64), les mêmes que ceux de Swift Testing, et une fois épuisés, tout le processus
