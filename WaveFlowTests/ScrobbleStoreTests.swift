@@ -366,6 +366,10 @@ struct ScrobbleStoreTests {
         #expect(destination.checkedTrackIDs.count == 1)
         #expect(store.pending.count == 3)
 
+        // La reprise est une tâche à part, que `settle` n'attend pas : ouvert
+        // avant qu'elle n'entre dans l'attente, le portillon ne retiendrait
+        // personne, et elle y resterait jusqu'à la limite de temps.
+        try await waitUntil { pause.isWaiting }
         pause.open()
         try await waitUntil { destination.submitted.count == 4 }
         await settle(store)
@@ -801,10 +805,15 @@ struct NetworkReturnRuleTests {
 
 /// L'attente d'après un échec, tenue par le test : elle finit quand il
 /// l'ouvre, ou levée en annulation quand sa tâche l'est, comme `Task.sleep`.
+/// Une ouverture ne libère que les attentes déjà là : le test attend
+/// `isWaiting` avant d'ouvrir.
 @MainActor
 private final class PauseGate {
 
     private var waiting: [UUID: CheckedContinuation<Void, any Error>] = [:]
+
+    /// Vrai dès qu'une attente est effectivement retenue.
+    var isWaiting: Bool { !waiting.isEmpty }
 
     func wait() async throws {
         let id = UUID()
