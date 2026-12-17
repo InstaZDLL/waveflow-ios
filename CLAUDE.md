@@ -594,7 +594,8 @@ Vingt et une exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/Li
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
 item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
-chargement, une source à la fois, compte quitté, même revenu), `RemoteBookmarkTests`
+chargement, une source à la fois, compte quitté, même revenu, demandes retenues lâchées qui
+laissent les autres items se charger), `RemoteBookmarkTests`
 (AVFoundation, les signets au lecteur : reprise par le ticket, saut gardé jusqu'à l'item prêt et
 lié à sa piste, écriture à la pause, système
 comprise, au changement de piste, à la relance de la même, à l'arrêt et en quittant l'application — notifications d'arrière-plan et de fin
@@ -616,6 +617,15 @@ qui obligeait à sérialiser les suites et laissait un test sans réponse instal
 celle du précédent. Les suites qui s'en servent portent `.timeLimit(.minutes(1))` : une requête attendue
 (`requestReceived`) qui ne vient pas devient un échec nommé au lieu de pendre l'hôte — la limite
 annule le test, et l'attente l'écoute ; aucun délai dans le helper.
+
+Le chargeur de ressources qui ne répond jamais (`NeverLoading`) appartient à chaque test, et
+les suites qui s'en servent (`RemotePlaybackTests`, `RemoteBookmarkTests`,
+`RemoteScrobbleTests`) sont des classes qui le lâchent dans leur `deinit` : il annule alors les
+demandes qu'il retenait. Une demande restée sans réponse bloque un fil d'AVFoundation même après
+la fin du test et la libération de l'item ; ces fils sont pris sur ceux que le système accorde
+au processus (64), les mêmes que ceux de Swift Testing, et une fois épuisés, tout le processus
+se fige près d'une minute — les tests sans rapport compris (mesuré en CI). Ne jamais laisser un
+tel chargeur partagé ni sans libération.
 
 `LibraryScannerTests` fabrique ses fichiers audio au lieu d'en déposer dans le dépôt : du silence
 encodé en AAC par `AVAudioFile`, puis remuxé avec ses tags par un export en passthrough. Un `.m4a`
