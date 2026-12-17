@@ -110,6 +110,7 @@ final class ScrobbleStore {
     @ObservationIgnored private let network: (any NetworkReturnWatch)?
     @ObservationIgnored private let retryPause: (Duration) async throws -> Void
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let clock: () -> ContinuousClock.Instant
 
     /// La file telle qu'elle est sur disque ; `nil` tant qu'elle ne s'est pas
     /// lue — rien ne l'écrit alors, pour ne jamais remplacer à l'aveugle une
@@ -130,7 +131,14 @@ final class ScrobbleStore {
     /// pendant l'écoute — vaudrait un envoi et une vérification à un serveur
     /// qui ne connaît pas la route. Seuls la fin de l'attente, l'ouverture
     /// d'un compte et le lancement (l'état ne vit qu'en mémoire) la lèvent.
-    @ObservationIgnored private(set) var quietUntil: (key: String, date: Date)?
+    ///
+    /// Mesurée sur une horloge monotone, jamais à l'heure murale : une
+    /// horloge réglée en avant laisserait passer un réveil avant le délai,
+    /// réglée en arrière ferait attendre au-delà. Consommée au début de chaque
+    /// tournée, et reposée seulement par une tournée qui trouve encore la
+    /// route absente : aucune échéance ne survit à la tournée qui la suit, ni
+    /// donc à l'attente qui l'annonçait.
+    @ObservationIgnored private(set) var quietUntil: (key: String, deadline: ContinuousClock.Instant)?
 
     /// Un compte s'est ouvert pendant la tournée : elle ne pose pas
     /// d'échéance, la reconnexion l'a levée avant qu'elle finisse.
@@ -153,18 +161,24 @@ final class ScrobbleStore {
     /// - Parameter retryPause: l'attente d'avant une nouvelle tournée, après
     ///   un échec. Elle doit lever `CancellationError` quand sa tâche est
     ///   annulée, comme `Task.sleep` : un réveil l'interrompt.
+    /// - Parameter now: l'heure murale, celle de `played_at`.
+    /// - Parameter clock: l'horloge monotone de l'échéance d'une route
+    ///   absente — `ContinuousClock`, celle de `Task.sleep`, qui court aussi
+    ///   pendant la veille de l'appareil.
     init(
         destination: any ScrobbleDestination,
         storage: any ScrobbleStorage,
         network: (any NetworkReturnWatch)? = nil,
         retryPause: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping () -> Date = { Date() },
+        clock: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
     ) {
         self.destination = destination
         self.storage = storage
         self.network = network
         self.retryPause = retryPause
         self.now = now
+        self.clock = clock
     }
 
     /// Les écoutes en attente, tous comptes confondus, la plus ancienne
@@ -228,7 +242,7 @@ final class ScrobbleStore {
     /// L'échéance d'une route absente tient encore pour le compte ouvert.
     private var isQuiet: Bool {
         guard let quietUntil, let account, quietUntil.key == account.storageKey else { return false }
-        return now() < quietUntil.date
+        return clock() < quietUntil.deadline
     }
 
     private func startFlush() {
@@ -264,10 +278,13 @@ final class ScrobbleStore {
         repeat {
             flushAgain = false
             quietLiftedDuringRound = false
+            // La tournée consomme l'échéance : seule une route encore absente
+            // la repose.
+            quietUntil = nil
             let roundAccount = account
             outcome = await sendRound()
             if outcome == .routeMissing, !quietLiftedDuringRound, let roundAccount {
-                quietUntil = (roundAccount.storageKey, now().addingTimeInterval(retryDelay / .seconds(1)))
+                quietUntil = (roundAccount.storageKey, clock().advanced(by: retryDelay))
             }
             // Un réveil reçu pendant une tournée qui a trouvé la route absente
             // attend l'échéance comme les autres.
@@ -300,9 +317,7 @@ final class ScrobbleStore {
             // actor.
             guard !Task.isCancelled else { return }
             self.retryTask = nil
-            // L'échéance est atteinte : l'horloge du système a pu dire
-            // autrement pendant une suspension, l'attente fait foi.
-            self.quietUntil = nil
+            // L'attente fait foi : la tournée qui part consomme l'échéance.
             self.startFlush()
         }
     }

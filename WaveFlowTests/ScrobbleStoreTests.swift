@@ -22,13 +22,16 @@ struct ScrobbleStoreTests {
         _ storage: (any ScrobbleStorage)? = nil,
         network: (any NetworkReturnWatch)? = nil,
         retryPause: @escaping (Duration) async throws -> Void = Self.neverEnding,
+        now: @escaping () -> Date = { Date(timeIntervalSince1970: 1_700_000_000) },
+        clock: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
     ) -> ScrobbleStore {
         ScrobbleStore(
             destination: destination,
             storage: storage ?? InMemoryScrobbleStorage(),
             network: network,
             retryPause: retryPause,
-            now: { Date(timeIntervalSince1970: 1_700_000_000) },
+            now: now,
+            clock: clock,
         )
     }
 
@@ -393,6 +396,57 @@ struct ScrobbleStoreTests {
 
         #expect(destination.submitted.count == 1)
         #expect(store.retryTask != nil)
+    }
+
+    /// L'échéance se mesure sur l'horloge monotone : l'heure murale réglée
+    /// en avant d'une heure, puis en arrière, ne laisse passer aucun réveil
+    /// avant la fin du délai.
+    @Test func waitsOnAMonotonicClockWhenTheWallClockJumps() async {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.present)]
+        var wall = Date(timeIntervalSince1970: 1_700_000_000)
+        let instant = ContinuousClock.now
+        let store = store(destination, now: { wall }, clock: { instant })
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+
+        wall += 3_600
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+        await settle(store)
+        wall -= 7_200
+        store.flush()
+        await settle(store)
+
+        #expect(destination.submitted.count == 1)
+        #expect(store.pending.count == 2)
+    }
+
+    /// La tournée que lance la fin de l'attente consomme l'échéance, même si
+    /// l'horloge ne l'a pas encore atteinte : une écoute notée ensuite part,
+    /// au lieu d'attendre un minuteur qui n'existe plus.
+    @Test func consumesTheDeadlineWhenItsRoundStarts() async throws {
+        let destination = InMemoryScrobbleDestination(holder: Self.ana)
+        destination.submitFailures = [ServerError.notFound]
+        destination.trackPresences = [.success(.present)]
+        let pause = PauseGate()
+        let instant = ContinuousClock.now
+        let store = store(destination, retryPause: { _ in try await pause.wait() }, clock: { instant })
+        store.update(account: Self.ana)
+        store.record(trackID: Self.trackID, as: Self.ana)
+        await settle(store)
+        try await waitUntil { pause.isWaiting }
+        pause.open()
+        try await waitUntil { destination.submitted.count == 2 }
+        await settle(store)
+        #expect(store.pending.isEmpty)
+
+        store.record(trackID: Self.otherTrackID, as: Self.ana)
+        await settle(store)
+
+        #expect(destination.submitted.count == 3)
+        #expect(store.pending.isEmpty)
     }
 
     /// L'ouverture d'un compte lève l'échéance : une reconnexion peut viser

@@ -120,14 +120,18 @@ pour la file d'écritures (`docs/donnees-personnelles-ios.md`, D20) :
   - un `200` qui se lit en piste : c'est la route qui manque. L'écoute reste,
     sans essai compté, la tournée s'arrête, et une **échéance** est posée
     pour le compte, celle du délai en cours (30 s doublées jusqu'à 30 min,
-    `quietUntil`). Jusqu'à elle, les réveils de N12 ne relancent rien — ni
+    `quietUntil`), mesurée sur une horloge monotone (`ContinuousClock`,
+    celle de `Task.sleep`), jamais à l'heure murale, qui peut être réglée
+    en avant ou en arrière. Jusqu'à elle, les réveils de N12 ne relancent rien — ni
     l'écoute notée, ni le premier plan, ni le retour du réseau — : sinon
     chaque écoute notée, toutes les quelques minutes, vaudrait un envoi et une
     vérification à un serveur qui ne connaît pas la route. Les écoutes entrent
     en file comme d'habitude. La fin de l'attente relance une tournée ; deux
     événements lèvent l'échéance avant : l'ouverture d'un compte
     (`update(account:)` — une reconnexion peut viser un serveur mis à jour) et
-    le lancement de l'application, l'échéance ne vivant qu'en mémoire ;
+    le lancement de l'application, l'échéance ne vivant qu'en mémoire.
+    Chaque tournée la consomme en partant, et seule une route encore absente
+    la repose : aucune ne survit à la tournée qui la suit ;
   - un refus (`401`, `403`) ou une connexion passée à un autre compte :
     l'écoute attend un réveil, comme après un refus de l'envoi ;
   - tout le reste — réseau absent, `429`, `5xx`, `404` sans code,
