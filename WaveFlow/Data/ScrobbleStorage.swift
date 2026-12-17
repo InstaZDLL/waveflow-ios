@@ -53,11 +53,12 @@ final class ScrobbleFile: ScrobbleStorage {
         self.move = move
     }
 
-    /// Le fichier de l'application.
+    /// Le fichier de l'application, dans `Application Support` comme les
+    /// bases (`SwiftDataPersonalDataRepository.directory`), sans repli :
+    /// `Documents` se montre dans l'app Fichiers, et la file n'a rien à y
+    /// faire.
     static func standard() -> ScrobbleFile {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? AppPaths.documents
-        return ScrobbleFile(url: base.appending(path: "Scrobbles", directoryHint: .isDirectory)
+        ScrobbleFile(url: URL.applicationSupportDirectory.appending(path: "Scrobbles", directoryHint: .isDirectory)
             .appending(path: "PendingScrobbles.json"))
     }
 
