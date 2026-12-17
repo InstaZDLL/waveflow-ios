@@ -178,18 +178,18 @@ final class RemoteBookmarkTests {
         )
         player.serverAccountChanged(to: Self.ana)
 
-        // Mesuré avant le lancement, quand aucun item n'a encore joué : le
-        // temps écoulé majore celui de la lecture. Atteint en moins de 39 s,
-        // 39 ne vient donc pas d'une lecture partie de 0, mais du saut au
-        // signet. L'attente, elle, n'a pas de borne, la charge de la suite
-        // pouvant retarder la préparation de l'item.
-        let started = ContinuousClock.now
+        // Le lancement pose l'item et son saut au signet, puis la pause
+        // arrête tout aussitôt, avant que l'item ne soit prêt : sa position
+        // ne bouge plus que par le saut. 40 ne peut donc venir que de lui —
+        // un saut perdu laisse l'item à 0. L'attente n'a pas de borne, la
+        // charge de la suite pouvant retarder la préparation de l'item.
         player.play(album.songs, startIndex: 0, account: Self.ana)
         await settle(player)
+        player.togglePlayPause()
+        #expect(!player.isPlaying)
         let item = try #require(player.currentItem)
 
-        try await waitUntil { item.status == .readyToPlay && item.currentTime().seconds >= 39 }
-        #expect(ContinuousClock.now - started < .seconds(39))
+        try await waitUntil { item.status == .readyToPlay && abs(item.currentTime().seconds - 40) < 0.5 }
     }
 
     /// Un saut demandé pendant que le ticket est en route reste à sa piste :
