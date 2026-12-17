@@ -72,15 +72,24 @@ struct RemoteBookmarkTests {
         await player.resolving?.value
     }
 
+    /// Attend que [condition] devienne vraie, sans horloge à elle : sous la
+    /// charge de la suite entière, AVFoundation livre l'état d'un item bien
+    /// après les quelques secondes qu'une borne locale lui laissait (5,3 s
+    /// sur la CI). La limite de temps de la suite annule le test ; l'attente,
+    /// qui l'écoute, en fait un échec nommé, pas un retour qui laisserait les
+    /// assertions suivantes juger un état qu'on n'a pas atteint.
     private func waitUntil(
-        seconds: Double = 2,
         sourceLocation: SourceLocation = #_sourceLocation,
         _ condition: () -> Bool,
     ) async throws {
-        for _ in 0..<Int(seconds * 20) where !condition() {
-            try await Task.sleep(for: .milliseconds(50))
+        while !condition() {
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation)
+                throw error
+            }
         }
-        if !condition() { Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation) }
     }
 
     private func bookmarkMs(_ store: PersonalDataStore, _ trackID: String = Self.firstID) -> Int64? {
@@ -169,7 +178,7 @@ struct RemoteBookmarkTests {
         let item = try #require(player.currentItem)
 
         // Lu depuis 0, le fichier n'atteindrait pas 39 s dans ce délai.
-        try await waitUntil(seconds: 10) { item.status == .readyToPlay && item.currentTime().seconds >= 39 }
+        try await waitUntil { item.status == .readyToPlay && item.currentTime().seconds >= 39 }
     }
 
     /// Un saut demandé pendant que le ticket est en route reste à sa piste :

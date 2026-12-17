@@ -64,18 +64,24 @@ struct RemotePlaybackTests {
         await player.resolving?.value
     }
 
-    /// Attend que [condition] devienne vraie, [seconds] au plus ; au-delà,
-    /// l'attente est un échec nommé, pas un retour qui laisserait les
+    /// Attend que [condition] devienne vraie, sans horloge à elle : sous la
+    /// charge de la suite entière, AVFoundation livre l'état d'un item bien
+    /// après les quelques secondes qu'une borne locale lui laissait (5,3 s
+    /// sur la CI). La limite de temps de la suite annule le test ; l'attente,
+    /// qui l'écoute, en fait un échec nommé, pas un retour qui laisserait les
     /// assertions suivantes juger un état qu'on n'a pas atteint.
     private func waitUntil(
-        seconds: Double = 2,
         sourceLocation: SourceLocation = #_sourceLocation,
         _ condition: () -> Bool,
     ) async throws {
-        for _ in 0..<Int(seconds * 20) where !condition() {
-            try await Task.sleep(for: .milliseconds(50))
+        while !condition() {
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation)
+                throw error
+            }
         }
-        if !condition() { Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation) }
     }
 
     private func local(_ id: String) -> Song {
@@ -199,7 +205,7 @@ struct RemotePlaybackTests {
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
         player.togglePlayPause()
-        try await waitUntil(seconds: 5) { player.currentItem?.status == .readyToPlay }
+        try await waitUntil { player.currentItem?.status == .readyToPlay }
 
         player.seek(to: 10)
         // En vol : sa cible n'est pas encore posée.
@@ -217,7 +223,7 @@ struct RemotePlaybackTests {
 
         player.togglePlayPause()
         await settle(player)
-        try await waitUntil(seconds: 5) { (player.currentItem?.currentTime().seconds ?? 0) >= 42 }
+        try await waitUntil { (player.currentItem?.currentTime().seconds ?? 0) >= 42 }
         player.togglePlayPause()
     }
 
@@ -303,7 +309,7 @@ struct RemotePlaybackTests {
         let player = makePlayer(source, account: unreachable)
 
         player.play(album.songs, startIndex: 0, account: unreachable)
-        try await waitUntil(seconds: 5) {
+        try await waitUntil {
             source.calls.count == 2 && player.currentItem?.status == .failed && !player.isPlaying
         }
 
@@ -503,7 +509,7 @@ struct RemotePlaybackTests {
         #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
 
         loading.fail()
-        try await waitUntil(seconds: 5) { player.currentTrack == nil }
+        try await waitUntil { player.currentTrack == nil }
         #expect(player.resolving == nil)
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }
