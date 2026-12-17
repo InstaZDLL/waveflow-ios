@@ -484,7 +484,8 @@ sur un saut en avant — le serveur fait expirer l'état à réception + durée 
 Les **paroles** suivent P1 à P19 d'Android (`../waveflow-android/docs/paroles.md`) ;
 `docs/paroles-ios.md` ne dit que ce qu'iOS adapte, dont ce qu'AVFoundation rend des tags. Un
 seul chemin : `LyricsFeed` (`UI/Player/`, construit par `WaveFlowApp`, posé dans
-l'environnement) tient le choix de les montrer et ne cherche que si elles sont à l'écran (P6) ;
+l'environnement) tient le choix de les montrer et ne cherche que si elles sont à l'écran (P6) —
+lecteur plein écran, place de la pochette mesurée, application au premier plan (`scenePhase`) ;
 il demande à `LyricsRepository` (`Data/`), qui garde pour 32 morceaux au plus ce qu'il a trouvé
 et l'absence d'un fichier (P7), jamais une panne ni l'absence d'un morceau du serveur — écart à
 P7, redemandée au prochain affichage : une recherche LRCLIB lente n'arrive qu'à la réponse
@@ -637,7 +638,8 @@ cherché hors de l'écran, réponse d'un autre morceau ignorée, « Réessayer �
 redemandée à l'affichage suivant, rien pour une file orpheline) et
 `LyricsRulesTests` (ligne chantée, position suivie, opacités, textes) ; et celle de la
 minuterie : `SleepTimerTests` (échéance sur horloge réglable — `ManualTime`, partagée avec
-la suite Mac —, remplacement, annulation, réveil tardif sans pause, textes).
+la suite Mac, dont l'attente écoute la limite de la suite —, remplacement, annulation, réveil
+tardif sans pause, textes).
 
 Vingt-trois exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
@@ -685,6 +687,12 @@ la fin du test et la libération de l'item ; ces fils sont pris sur ceux que le 
 au processus (64), les mêmes que ceux de Swift Testing, et une fois épuisés, tout le processus
 se fige près d'une minute — les tests sans rapport compris (mesuré en CI). Ne jamais laisser un
 tel chargeur partagé ni sans libération.
+
+De même, un test qui poste des interruptions audio ou des sorties perdues les poste sur un
+`NotificationCenter` à lui, passé au lecteur (`PlaybackController(systemPauses:)`), comme
+`RemoteBookmarkTests` et `SleepTimerPlaybackTests` : postées sur le centre du système, elles
+mettraient en pause les lecteurs des suites qui tournent en parallèle et réarmeraient leur
+signal « en cours d'écoute ».
 
 `LibraryScannerTests` fabrique ses fichiers audio au lieu d'en déposer dans le dépôt : du silence
 encodé en AAC par `AVAudioFile`, puis remuxé avec ses tags par un export en passthrough. Un `.m4a`
