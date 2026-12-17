@@ -23,15 +23,19 @@ struct ScrobbleStoreTests {
         network: (any NetworkReturnWatch)? = nil,
         retryPause: @escaping (Duration) async throws -> Void = Self.neverEnding,
         now: @escaping () -> Date = { Date(timeIntervalSince1970: 1_700_000_000) },
-        clock: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
+        clock: (() -> ContinuousClock.Instant)? = nil,
     ) -> ScrobbleStore {
-        ScrobbleStore(
+        // Figée par défaut, comme l'heure murale : une machine chargée ne fait
+        // pas tomber l'échéance d'une route absente au milieu d'un test. Seuls
+        // les tests de l'échéance la font avancer.
+        let frozen = ContinuousClock.now
+        return ScrobbleStore(
             destination: destination,
             storage: storage ?? InMemoryScrobbleStorage(),
             network: network,
             retryPause: retryPause,
             now: now,
-            clock: clock,
+            clock: clock ?? { frozen },
         )
     }
 

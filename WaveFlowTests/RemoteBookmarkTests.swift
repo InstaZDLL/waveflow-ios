@@ -176,9 +176,14 @@ struct RemoteBookmarkTests {
         player.play(album.songs, startIndex: 0, account: Self.ana)
         await settle(player)
         let item = try #require(player.currentItem)
+        let started = ContinuousClock.now
 
-        // Lu depuis 0, le fichier n'atteindrait pas 39 s dans ce délai.
         try await waitUntil { item.status == .readyToPlay && item.currentTime().seconds >= 39 }
+        // Le temps écoulé majore celui de la lecture : atteint en moins de
+        // 39 s, 39 ne vient pas d'une lecture partie de 0, mais du saut au
+        // signet. L'attente, elle, n'a pas de borne, la charge de la suite
+        // pouvant retarder la préparation de l'item.
+        #expect(ContinuousClock.now - started < .seconds(39))
     }
 
     /// Un saut demandé pendant que le ticket est en route reste à sa piste :
