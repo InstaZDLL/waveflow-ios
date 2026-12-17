@@ -55,11 +55,11 @@ final class SleepTimerPlaybackTests {
     }
 
     /// À l'échéance, une pause — pas un arrêt : le morceau reste.
-    @Test func pausesPlaybackAtTheDeadline() async {
+    @Test func pausesPlaybackAtTheDeadline() async throws {
         let player = await playing()
         #expect(player.isPlaying)
         player.sleepTimer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = player.sleepTimer.waiting
 
         time.advance(to: .seconds(900))
@@ -93,10 +93,10 @@ final class SleepTimerPlaybackTests {
     /// Une échéance passée pendant la pause — l'attente retenue par la
     /// suspension de l'application — ne coupe pas la lecture qu'on relance
     /// ensuite : la reprise la consomme, et le réveil qui suit n'arrête rien.
-    @Test func resumingAfterTheDeadlineKeepsPlaying() async {
+    @Test func resumingAfterTheDeadlineKeepsPlaying() async throws {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = player.sleepTimer.waiting
         player.togglePlayPause()
         time.now = .seconds(905)
@@ -111,10 +111,10 @@ final class SleepTimerPlaybackTests {
 
     /// « Suivant » après l'échéance relance la lecture : il la consomme
     /// aussi, comme la reprise.
-    @Test func skippingAfterTheDeadlineKeepsPlaying() async {
+    @Test func skippingAfterTheDeadlineKeepsPlaying() async throws {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = player.sleepTimer.waiting
         player.togglePlayPause()
         time.now = .seconds(905)
@@ -136,10 +136,10 @@ final class SleepTimerPlaybackTests {
     /// Le début de l'interruption ne fait que garder le signet : `AVPlayer`
     /// s'arrête de lui-même sur un appareil, mais l'item de [NeverLoading]
     /// reste en lecture demandée, et c'est l'échéance qui le met en pause.
-    @Test func pausesDuringAnInterruptionAndStaysPausedAfterIt() async {
+    @Test func pausesDuringAnInterruptionAndStaysPausedAfterIt() async throws {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = player.sleepTimer.waiting
 
         postInterruption(.began)

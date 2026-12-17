@@ -20,21 +20,21 @@ struct SleepTimerTests {
         timer.onExpire = { [expirations] in expirations.value += 1 }
     }
 
-    @Test func armsADeadlineOnTheClock() async {
+    @Test func armsADeadlineOnTheClock() async throws {
         time.now = .seconds(100)
 
         timer.start(minutes: 15)
 
         #expect(timer.endsAt == .seconds(100 + 900))
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         #expect(time.requested == [.seconds(900)])
         time.now = .seconds(160)
         #expect(timer.remaining() == .seconds(840))
     }
 
-    @Test func pausesAtTheDeadline() async {
+    @Test func pausesAtTheDeadline() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = timer.waiting
 
         time.advance(to: .seconds(900))
@@ -47,12 +47,12 @@ struct SleepTimerTests {
 
     /// L'échéance fait foi, pas l'attente : réveillée trop tôt, la
     /// minuterie attend encore ce qu'il manque.
-    @Test func waitsAgainWhenWokenEarly() async {
+    @Test func waitsAgainWhenWokenEarly() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
 
         time.advance(to: .seconds(899))
-        await time.sleepRequested(2)
+        try await time.sleepRequested(2)
 
         #expect(time.requested.last == .seconds(1))
         #expect(expirations.value == 0)
@@ -60,9 +60,9 @@ struct SleepTimerTests {
     }
 
     /// Réarmer remplace : l'ancienne attente ne déclenche rien.
-    @Test func replacesTheRunningTimer() async {
+    @Test func replacesTheRunningTimer() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let first = timer.waiting
 
         time.now = .seconds(60)
@@ -76,9 +76,9 @@ struct SleepTimerTests {
     /// L'ancienne attente s'est réveillée à son échéance juste avant qu'on
     /// réarme : elle ne doit ni effacer la nouvelle échéance, ni mettre en
     /// pause la lecture à laquelle on vient de donner une demi-heure.
-    @Test func ignoresTheWakeOfATimerThatWasReplaced() async {
+    @Test func ignoresTheWakeOfATimerThatWasReplaced() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let first = timer.waiting
 
         time.advance(to: .seconds(900))
@@ -89,9 +89,9 @@ struct SleepTimerTests {
         #expect(timer.endsAt == .seconds(900 + 1_800))
     }
 
-    @Test func cancelsWithoutPausing() async {
+    @Test func cancelsWithoutPausing() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = timer.waiting
 
         timer.cancel()
@@ -125,9 +125,9 @@ struct SleepTimerTests {
     /// Un réveil très en retard vient d'une application suspendue : rien ne
     /// jouait, l'échéance s'éteint sans mettre en pause ce qui a pu être
     /// relancé depuis.
-    @Test func extinguishesWithoutPausingWhenWokenLate() async {
+    @Test func extinguishesWithoutPausingWhenWokenLate() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = timer.waiting
 
         time.advance(to: .seconds(900) + SleepTimer.lateness + .seconds(1))
@@ -137,9 +137,9 @@ struct SleepTimerTests {
         #expect(timer.endsAt == nil)
     }
 
-    @Test func stillPausesWithinTheToleratedDelay() async {
+    @Test func stillPausesWithinTheToleratedDelay() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = timer.waiting
 
         time.advance(to: .seconds(900) + SleepTimer.lateness)
@@ -151,9 +151,9 @@ struct SleepTimerTests {
     /// Relancée cinq secondes après une échéance que la suspension a
     /// retenue, la lecture n'est pas coupée par le réveil qui suit : le
     /// lancement a consommé l'échéance.
-    @Test func explicitStartAfterTheDeadlineConsumesIt() async {
+    @Test func explicitStartAfterTheDeadlineConsumesIt() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         let waiting = timer.waiting
         time.now = .seconds(905)
 
@@ -166,9 +166,9 @@ struct SleepTimerTests {
     }
 
     /// Une échéance encore à venir reste.
-    @Test func explicitStartBeforeTheDeadlineKeepsIt() async {
+    @Test func explicitStartBeforeTheDeadlineKeepsIt() async throws {
         timer.start(minutes: 15)
-        await time.sleepRequested(1)
+        try await time.sleepRequested(1)
         time.now = .seconds(899)
 
         timer.settleBeforeExplicitStart()
@@ -178,6 +178,23 @@ struct SleepTimerTests {
         time.advance(to: .seconds(900))
         await waiting?.value
         #expect(expirations.value == 1)
+    }
+
+    // MARK: - L'horloge des tests
+
+    /// L'attente d'une demande écoute l'annulation, celle que pose la limite
+    /// de la suite : une minuterie qui ne demande jamais son attente fait
+    /// échouer le test au lieu de pendre l'hôte.
+    @Test func waitingForASleepRequestEndsWhenCancelled() async {
+        let waiting = Task { try await time.sleepRequested(1) }
+        // Le temps qu'elle s'inscrive : l'annulation doit trouver une
+        // attente en cours, pas seulement une tâche qui n'a pas commencé.
+        await Task.yield()
+        waiting.cancel()
+
+        let outcome = await waiting.result
+        #expect(throws: CancellationError.self) { try outcome.get() }
+        #expect(time.requested.isEmpty)
     }
 
     // MARK: - Textes

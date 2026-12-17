@@ -12,7 +12,7 @@ final class ManualTime {
     private(set) var requested: [Duration] = []
     private var sleepers: [(id: Int, continuation: CheckedContinuation<Void, any Error>)] = []
     private var nextID = 0
-    private var sleepWaiters: [CheckedContinuation<Void, Never>] = []
+    private var sleepWaiters: [(id: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     /// Attend que le test réveille ; lève si la tâche est annulée, comme
     /// `Task.sleep`.
@@ -20,7 +20,7 @@ final class ManualTime {
         requested.append(duration)
         let waiting = sleepWaiters
         sleepWaiters = []
-        waiting.forEach { $0.resume() }
+        waiting.forEach { $0.continuation.resume() }
         let id = nextID
         nextID += 1
         try await withTaskCancellationHandler {
@@ -41,15 +41,35 @@ final class ManualTime {
     }
 
     /// Attend que `count` attentes aient été demandées en tout.
-    func sleepRequested(_ count: Int) async {
+    ///
+    /// Lève `CancellationError` si la tâche est annulée, comme
+    /// `StubServer.requestReceived` : c'est le `.timeLimit` des suites qui
+    /// borne l'attente d'une minuterie qui ne demande jamais la sienne, et il
+    /// n'agit qu'en annulant le test — une attente qui ne l'écouterait pas
+    /// laisserait l'hôte pendu au lieu d'échouer.
+    func sleepRequested(_ count: Int) async throws {
         while requested.count < count {
-            await withCheckedContinuation { sleepWaiters.append($0) }
+            try Task.checkCancellation()
+            let id = nextID
+            nextID += 1
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { sleepWaiters.append((id, $0)) }
+            } onCancel: {
+                // Comme pour `sleep` : le saut vers le main actor passe après
+                // l'inscription de la continuation.
+                Task { @MainActor [weak self] in self?.wakeWaiter(id) }
+            }
         }
     }
 
     /// La minuterie de veille réglée sur cette horloge.
     func sleepTimer() -> SleepTimer {
         SleepTimer(now: { [self] in now }, sleep: { [self] in try await sleep($0) })
+    }
+
+    private func wakeWaiter(_ id: Int) {
+        guard let index = sleepWaiters.firstIndex(where: { $0.id == id }) else { return }
+        sleepWaiters.remove(at: index).continuation.resume()
     }
 
     private func cancel(_ id: Int) {
