@@ -99,6 +99,12 @@ nonisolated enum ServerError: Error, Equatable {
         }
     }
 
+    /// Le code du corps d'une réponse en erreur ; `nil` sans corps JSON qui
+    /// en porte un.
+    static func code(in body: Data) -> String? {
+        (try? JSONDecoder().decode(Payload.self, from: body))?.code
+    }
+
     private struct Payload: Decodable {
         let code: String?
         let message: String?

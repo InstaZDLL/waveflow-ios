@@ -115,16 +115,39 @@ nonisolated struct OutgoingRequest {
     /// dit `CatalogSource`.
     var separatesSessionFailures: Bool
 
+    /// Faux : un `401` remonte tel quel, sans périmer le jeton, le renouveler
+    /// ni rejouer. Pour le signal « en cours d'écoute », qui part au mieux et
+    /// n'a jamais de second essai (N16 des écoutes).
+    var replaysAfterRefusal: Bool
+
+    /// Vrai : un `404` n'est `ServerError.notFound` que s'il porte le code
+    /// `not_found` du serveur ; sans lui — la page d'un relais, un corps
+    /// vide —, il remonte en `ServerError.unexpected(status: 404, …)`. Pour
+    /// une écoute, qu'un 404 ferait abandonner (N8).
+    var requiresNamedNotFound: Bool
+
+    /// Vrai : une redirection n'est pas suivie, même pour un `GET` — le `3xx`
+    /// ou une réponse venue d'une autre adresse lèvent
+    /// `ServerError.redirected`. Pour la vérification d'une piste, dont la
+    /// réponse décide si une écoute est abandonnée.
+    var refusesRedirects: Bool
+
     init(
         body: Data? = nil,
         headers: [String: String] = [:],
         beforeSending: @escaping () -> Bool = { true },
         separatesSessionFailures: Bool = false,
+        replaysAfterRefusal: Bool = true,
+        requiresNamedNotFound: Bool = false,
+        refusesRedirects: Bool = false,
     ) {
         self.body = body
         self.headers = headers
         self.beforeSending = beforeSending
         self.separatesSessionFailures = separatesSessionFailures
+        self.replaysAfterRefusal = replaysAfterRefusal
+        self.requiresNamedNotFound = requiresNamedNotFound
+        self.refusesRedirects = refusesRedirects
     }
 
     /// L'appelant a retiré la requête avant son envoi.

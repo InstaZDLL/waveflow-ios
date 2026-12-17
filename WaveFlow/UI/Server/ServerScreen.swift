@@ -257,7 +257,9 @@ struct ServerAccountPage: View {
             // au lancement (`Damaged-…`) peut encore tenir le compte, illisible
             // par l'app et jamais rouverte ; elle tient aussi les autres
             // comptes, et ne s'efface donc pas pour un seul.
-            Text("Les favoris, les notes, l'historique et les signets de \(account.username) sont effacés de l'application, avec les changements pas encore envoyés, qui sont perdus. Ce que le serveur a déjà reçu y reste.")
+            // Les écoutes en attente ne s'effacent pas (D8 bis) : elles
+            // repartent au retour du compte, et le texte doit le dire.
+            Text("Les favoris, les notes, l'historique et les signets de \(account.username) sont effacés de l'application, avec les changements pas encore envoyés, qui sont perdus. Les écoutes pas encore envoyées restent, et partiront à ta prochaine connexion à ce compte. Ce que le serveur a déjà reçu y reste.")
         }
         .trackCollapse(scroll, over: titleHeight)
         .sonicFormPage()

@@ -19,7 +19,12 @@ import UIKit
 /// En série : la notification de fin de morceau est commune à tous les
 /// lecteurs.
 @Suite(.serialized, .timeLimit(.minutes(1)))
-struct RemoteBookmarkTests {
+final class RemoteBookmarkTests {
+
+    /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
+    private let loading = NeverLoading()
+
+    deinit { loading.release() }
 
     private typealias Fixture = RemoteCatalogFixture
 
@@ -62,7 +67,7 @@ struct RemoteBookmarkTests {
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             personalData: store,
-            makeItem: { NeverLoading.item(for: $0) },
+            makeItem: { [loading] in loading.item(for: $0) },
         )
         player.serverAccountChanged(to: Self.ana)
         return player
@@ -72,18 +77,27 @@ struct RemoteBookmarkTests {
         await player.resolving?.value
     }
 
+    /// Attend que [condition] devienne vraie, sans horloge à elle : sous la
+    /// charge de la suite entière, AVFoundation livre l'état d'un item bien
+    /// après les quelques secondes qu'une borne locale lui laissait (5,3 s
+    /// sur la CI). La limite de temps de la suite annule le test ; l'attente,
+    /// qui l'écoute, en fait un échec nommé, pas un retour qui laisserait les
+    /// assertions suivantes juger un état qu'on n'a pas atteint.
     private func waitUntil(
-        seconds: Double = 2,
         sourceLocation: SourceLocation = #_sourceLocation,
         _ condition: () -> Bool,
     ) async throws {
-        for _ in 0..<Int(seconds * 20) where !condition() {
-            try await Task.sleep(for: .milliseconds(50))
+        while !condition() {
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation)
+                throw error
+            }
         }
-        if !condition() { Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation) }
     }
 
-    private func bookmarkMs(_ store: PersonalDataStore, _ trackID: String = Self.firstID) -> Int64? {
+    private func bookmarkMs(_ store: PersonalDataStore, _ trackID: String = RemoteBookmarkTests.firstID) -> Int64? {
         store.bookmark(trackID: trackID, under: Self.ana)?.positionMs
     }
 
@@ -164,12 +178,18 @@ struct RemoteBookmarkTests {
         )
         player.serverAccountChanged(to: Self.ana)
 
+        // La pause, posée pendant que le ticket est en route, fait poser
+        // l'item et son saut au signet sans jamais le lancer : sa position ne
+        // bouge que par le saut. 40 ne peut donc venir que de lui — un saut
+        // perdu laisse l'item à 0. L'attente n'a pas de borne, la charge de
+        // la suite pouvant retarder la préparation de l'item.
         player.play(album.songs, startIndex: 0, account: Self.ana)
+        player.togglePlayPause()
         await settle(player)
+        #expect(!player.isPlaying)
         let item = try #require(player.currentItem)
 
-        // Lu depuis 0, le fichier n'atteindrait pas 39 s dans ce délai.
-        try await waitUntil(seconds: 10) { item.status == .readyToPlay && item.currentTime().seconds >= 39 }
+        try await waitUntil { item.status == .readyToPlay && abs(item.currentTime().seconds - 40) < 0.5 }
     }
 
     /// Un saut demandé pendant que le ticket est en route reste à sa piste :

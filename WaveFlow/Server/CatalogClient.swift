@@ -227,7 +227,7 @@ final class CatalogClient: CatalogSource {
     ) async throws -> Payload {
         do {
             return try await send(method, path, query: query, request: request, with: first)
-        } catch ServerError.unauthorized {
+        } catch ServerError.unauthorized where request.replaysAfterRefusal {
             // Un refus tardif, arrivé sous un autre compte ou après une
             // déconnexion, ne porte que sur la session d'avant : renouveler
             // maintenant lancerait le rafraîchissement du nouveau compte — ou
@@ -341,7 +341,7 @@ final class CatalogClient: CatalogSource {
             // un autre hôte peut-être. Le 3xx revient tel quel.
             (data, response) = try await session.data(
                 for: request,
-                delegate: method == "GET" ? nil : RedirectRefusal.shared,
+                delegate: method == "GET" && !outgoing.refusesRedirects ? nil : RedirectRefusal.shared,
             )
         } catch let error as URLError where error.code == .cancelled {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
@@ -357,11 +357,18 @@ final class CatalogClient: CatalogSource {
         // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
         // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
         // une session que personne n'a refusée.
-        if method != "GET", (300..<400).contains(status) || !Self.answeredFrom(request, response) {
+        if method != "GET" || outgoing.refusesRedirects,
+           (300..<400).contains(status) || !Self.answeredFrom(request, response) {
             throw ServerError.redirected
         }
 
-        if let error = ServerError.from(status: status, body: data) { throw error }
+        if let error = ServerError.from(status: status, body: data) {
+            let code = ServerError.code(in: data)
+            if error == .notFound, outgoing.requiresNamedNotFound, code != "not_found" {
+                throw ServerError.unexpected(status: status, code: code)
+            }
+            throw error
+        }
 
         if Payload.self == NoContent.self, let none = NoContent() as? Payload {
             // Le serveur rend 204 à chaque écriture et à l'accusé, rejeu
@@ -387,7 +394,7 @@ final class CatalogClient: CatalogSource {
     /// Le serveur n'en émet que des UUID. Tout autre chose ne désigne rien
     /// qu'il connaisse — et un `/` ou un `..` désignerait une autre route :
     /// c'est donc un absent, sans requête.
-    private static func segment(_ id: String) throws -> String {
+    static func segment(_ id: String) throws -> String {
         guard UUID(uuidString: id) != nil else { throw ServerError.notFound }
         return id
     }

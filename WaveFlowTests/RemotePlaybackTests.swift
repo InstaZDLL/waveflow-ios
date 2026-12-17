@@ -10,10 +10,10 @@ import UIKit
 ///
 /// Mac seulement (AVFoundation) : exclu du harnais Linux. Les tickets viennent
 /// d'`InMemoryCatalogSource`, sur l'origine du compte. Aucun item ne touche
-/// le réseau : le lecteur reçoit une fabrique d'items ([makeItem]) qui donne
-/// à l'URL d'un ticket un schéma à elle, servi par un chargeur de ressources
-/// qui ne répond jamais ([NeverLoading]) — l'item reste en chargement, sans
-/// jouer ni échouer. Un test qui veut un échec à un instant choisi prend
+/// le réseau : le lecteur reçoit une fabrique d'items qui donne à l'URL d'un
+/// ticket un schéma à elle, servi par un chargeur de ressources qui ne répond
+/// pas tant que le test court ([NeverLoading], un par test, lâché à sa fin)
+/// — l'item reste en chargement, sans jouer ni échouer. Un test qui veut un échec à un instant choisi prend
 /// [FailingOnDemand] ; celui qui veut seulement un échec, une origine
 /// `file://` : l'URL du ticket y désigne un fichier absent, que la fabrique
 /// passe tel quel, et l'item échoue.
@@ -21,7 +21,12 @@ import UIKit
 /// En série, comme `PlaybackEndTests` : la notification de fin de morceau est
 /// commune à tous les lecteurs.
 @Suite(.serialized, .timeLimit(.minutes(1)))
-struct RemotePlaybackTests {
+final class RemotePlaybackTests {
+
+    /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
+    private let loading = NeverLoading()
+
+    deinit { loading.release() }
 
     private typealias Fixture = RemoteCatalogFixture
 
@@ -31,7 +36,7 @@ struct RemotePlaybackTests {
     private let clock = MutableClock(Date(timeIntervalSince1970: 1_000))
     private let album = Fixture.detail(Fixture.album("a"), songs: 3)
 
-    private func makeSource(holder: CatalogAccount = Self.account) -> InMemoryCatalogSource {
+    private func makeSource(holder: CatalogAccount = RemotePlaybackTests.account) -> InMemoryCatalogSource {
         InMemoryCatalogSource(albums: [album], holder: holder, now: clock.read)
     }
 
@@ -39,15 +44,15 @@ struct RemotePlaybackTests {
     /// lui dit.
     private func makePlayer(
         _ source: InMemoryCatalogSource,
-        account: CatalogAccount = Self.account,
+        account: CatalogAccount = RemotePlaybackTests.account,
         artwork: (any ServerArtworkSource)? = nil,
-        items: @escaping (URL) -> AVPlayerItem = Self.makeItem,
+        items: ((URL) -> AVPlayerItem)? = nil,
     ) -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             artwork: artwork,
-            makeItem: items,
+            makeItem: items ?? Self.makeItem(holdingWith: loading),
         )
         player.serverAccountChanged(to: account)
         return player
@@ -55,8 +60,8 @@ struct RemotePlaybackTests {
 
     /// Un fichier — absent : l'item échoue — tel quel ; toute autre URL
     /// servie par [NeverLoading], qui laisse l'item en chargement.
-    private nonisolated static func makeItem(_ url: URL) -> AVPlayerItem {
-        url.isFileURL ? AVPlayerItem(url: url) : NeverLoading.item(for: url)
+    private nonisolated static func makeItem(holdingWith loading: NeverLoading) -> (URL) -> AVPlayerItem {
+        { url in url.isFileURL ? AVPlayerItem(url: url) : loading.item(for: url) }
     }
 
     /// Le ticket en route, attendu comme `AVPlayer` attendrait sa réponse.
@@ -64,18 +69,24 @@ struct RemotePlaybackTests {
         await player.resolving?.value
     }
 
-    /// Attend que [condition] devienne vraie, [seconds] au plus ; au-delà,
-    /// l'attente est un échec nommé, pas un retour qui laisserait les
+    /// Attend que [condition] devienne vraie, sans horloge à elle : sous la
+    /// charge de la suite entière, AVFoundation livre l'état d'un item bien
+    /// après les quelques secondes qu'une borne locale lui laissait (5,3 s
+    /// sur la CI). La limite de temps de la suite annule le test ; l'attente,
+    /// qui l'écoute, en fait un échec nommé, pas un retour qui laisserait les
     /// assertions suivantes juger un état qu'on n'a pas atteint.
     private func waitUntil(
-        seconds: Double = 2,
         sourceLocation: SourceLocation = #_sourceLocation,
         _ condition: () -> Bool,
     ) async throws {
-        for _ in 0..<Int(seconds * 20) where !condition() {
-            try await Task.sleep(for: .milliseconds(50))
+        while !condition() {
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation)
+                throw error
+            }
         }
-        if !condition() { Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation) }
     }
 
     private func local(_ id: String) -> Song {
@@ -199,7 +210,7 @@ struct RemotePlaybackTests {
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
         player.togglePlayPause()
-        try await waitUntil(seconds: 5) { player.currentItem?.status == .readyToPlay }
+        try await waitUntil { player.currentItem?.status == .readyToPlay }
 
         player.seek(to: 10)
         // En vol : sa cible n'est pas encore posée.
@@ -215,10 +226,18 @@ struct RemotePlaybackTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(player.position == 42)
 
+        // La reprise recharge au saut différé ; la pause, posée pendant que
+        // le ticket est en route, fait poser l'item neuf et son saut sans
+        // jamais le lancer : sa position ne bouge que par le saut. 42 ne peut
+        // donc venir que de lui — un saut perdu laisse l'item à 0, l'ancienne
+        // cible à 10. L'attente n'a pas de borne, la charge de la suite
+        // pouvant retarder la préparation de l'item.
+        player.togglePlayPause()
         player.togglePlayPause()
         await settle(player)
-        try await waitUntil(seconds: 5) { (player.currentItem?.currentTime().seconds ?? 0) >= 42 }
-        player.togglePlayPause()
+        #expect(!player.isPlaying)
+        let item = try #require(player.currentItem)
+        try await waitUntil { item.status == .readyToPlay && abs(item.currentTime().seconds - 42) < 0.5 }
     }
 
     /// En lecture, le même saut redemande aussitôt, et recharge.
@@ -303,7 +322,7 @@ struct RemotePlaybackTests {
         let player = makePlayer(source, account: unreachable)
 
         player.play(album.songs, startIndex: 0, account: unreachable)
-        try await waitUntil(seconds: 5) {
+        try await waitUntil {
             source.calls.count == 2 && player.currentItem?.status == .failed && !player.isPlaying
         }
 
@@ -312,6 +331,29 @@ struct RemotePlaybackTests {
         // notification.
         try await Task.sleep(for: .milliseconds(500))
         #expect(source.calls.count == 2)
+    }
+
+    // MARK: - Chargeur qui retient
+
+    /// Une demande lâchée rend son fil à AVFoundation : quarante items
+    /// retenus puis lâchés l'un après l'autre — plus que n'en tient le
+    /// réservoir — laissent encore un fichier absent échouer. Sans
+    /// `release()`, ils le remplissaient : l'échec n'arrivait plus, et la
+    /// CI, où les suites tournent en parallèle, attendait jusqu'à la limite.
+    @Test func releasedHoldsLeaveOtherItemsLoading() async throws {
+        for index in 0..<40 {
+            let held = NeverLoading()
+            let item = held.item(for: URL(string: "https://example.com/retenu-\(index)")!)
+            let player = AVPlayer(playerItem: item)
+            try await waitUntil { held.heldCount > 0 }
+            held.release()
+            player.replaceCurrentItem(with: nil)
+        }
+
+        let missing = AVPlayerItem(url: URL(fileURLWithPath: "/RemotePlaybackTests-\(UUID().uuidString).m4a"))
+        let player = AVPlayer(playerItem: missing)
+        try await waitUntil { missing.status == .failed }
+        player.replaceCurrentItem(with: nil)
     }
 
     // MARK: - Pochette de l'écran verrouillé
@@ -503,7 +545,7 @@ struct RemotePlaybackTests {
         #expect(player.currentTrack?.remoteTrack?.song.id == "a-1")
 
         loading.fail()
-        try await waitUntil(seconds: 5) { player.currentTrack == nil }
+        try await waitUntil { player.currentTrack == nil }
         #expect(player.resolving == nil)
         #expect(source.calls == [.streamTicket(trackID: "a-1")])
     }
@@ -617,31 +659,70 @@ struct RemotePlaybackTests {
     }
 }
 
-/// Un chargeur de ressources qui accepte chaque demande et n'y répond
-/// jamais : l'item reste en chargement, sans réseau ni échec. Le schéma est à
-/// lui — AVFoundation ne consulte le délégué que pour un schéma qu'il ne sait
-/// pas servir.
-nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, Sendable {
+/// Un chargeur de ressources qui garde chaque demande sans y répondre tant
+/// que le test court : l'item reste en chargement, sans réseau ni échec. Le
+/// schéma est à lui — AVFoundation ne consulte le délégué que pour un schéma
+/// qu'il ne sait pas servir.
+///
+/// Une demande sans réponse tient un fil d'AVFoundation, bloqué dans
+/// l'ouverture du flux de l'asset, et le garde après la fin du test, l'item
+/// libéré compris. Ces fils viennent d'un réservoir borné du processus
+/// (mesuré : 20 demandes retenues laissent un fichier absent échouer, 60 non
+/// — 32 fils bloqués relevés pendant un blocage) : plein, plus aucun asset ne
+/// se charge, et un test qui attend l'échec d'un item ne le voit jamais.
+/// D'où un chargeur par test, que la suite lâche à sa fin (`release()`) :
+/// chaque demande gardée échoue, et son fil revient. Les suites tournent en
+/// parallèle en CI ; en série, elles auraient fini par l'atteindre aussi.
+nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
 
-    /// Le délégué d'un `AVAssetResourceLoader` est faible : celui-ci vit
-    /// autant que la suite.
-    static let shared = NeverLoading()
-    static let queue = DispatchQueue(label: "RemotePlaybackTests.NeverLoading")
+    // Le délégué est appelé sur sa file, la suite le lâche depuis son
+    // `deinit` : l'état passe sous un verrou.
+    private let lock = NSLock()
+    private var held: [AVAssetResourceLoadingRequest] = []
+    private var released = false
+    private let queue = DispatchQueue(label: "RemotePlaybackTests.NeverLoading")
 
-    static func item(for url: URL) -> AVPlayerItem {
+    /// Les demandes gardées sans réponse.
+    var heldCount: Int { lock.withLock { held.count } }
+
+    /// Le délégué d'un `AVAssetResourceLoader` est faible : la suite garde
+    /// celui-ci jusqu'à la fin du test.
+    func item(for url: URL) -> AVPlayerItem {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         parts.scheme = "waveflow-test-hold"
         let asset = AVURLAsset(url: parts.url!)
-        asset.resourceLoader.setDelegate(shared, queue: queue)
+        asset.resourceLoader.setDelegate(self, queue: queue)
         return AVPlayerItem(asset: asset)
+    }
+
+    /// Fait échouer chaque demande gardée, et celles qui arriveraient encore :
+    /// leurs fils reviennent au réservoir.
+    func release() {
+        let pending = lock.withLock {
+            released = true
+            defer { held = [] }
+            return held
+        }
+        queue.async { pending.forEach { $0.finishLoading(with: Self.error) } }
     }
 
     func resourceLoader(
         _ resourceLoader: AVAssetResourceLoader,
         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest,
     ) -> Bool {
-        true
+        let late = lock.withLock {
+            if !released { held.append(loadingRequest) }
+            return released
+        }
+        if late { loadingRequest.finishLoading(with: Self.error) }
+        return true
     }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest) {
+        lock.withLock { held.removeAll { $0 === loadingRequest } }
+    }
+
+    private static let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
 }
 
 /// Un chargeur de ressources qui garde chaque demande, comme [NeverLoading],

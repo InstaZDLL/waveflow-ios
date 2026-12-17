@@ -12,8 +12,8 @@ import Foundation
 /// [songID] est l'identifiant de [Song] : le chemin relatif à `Documents`.
 /// Contrairement à Android, qui préfixe `local:` ou `remote:` pour noter les
 /// deux sources dans la même table, l'historique ne connaît que l'appareil :
-/// le serveur est une source séparée (RFC-003), et ses écoutes iront dans un
-/// historique à lui.
+/// le serveur est une source séparée (RFC-003), et ses écoutes ne partent
+/// qu'à lui (`ScrobbleStore`), qui les garde dans son propre historique.
 nonisolated struct PlayHistoryEntry: Hashable, Sendable {
 
     let songID: String
@@ -44,7 +44,7 @@ nonisolated struct PlayHistoryEntry: Hashable, Sendable {
 /// Usage, depuis `PlaybackController` :
 /// - à chaque morceau chargé, et au même morceau relancé par « répéter le
 ///   morceau » — la transition `REPEAT` de Media3, une autre écoute sur
-///   Android —, appeler [start(songID:at:)] ;
+///   Android —, appeler [start(_:at:)] ;
 /// - à chaque saut demandé au lecteur (`seek`, depuis la barre, « précédent »
 ///   qui rembobine, la fin de file, ou la commande de l'écran verrouillé),
 ///   appeler [seekRequested(to:)], puis [seekFinished(_:at:)] dans
@@ -52,9 +52,16 @@ nonisolated struct PlayHistoryEntry: Hashable, Sendable {
 ///   sur Android aussi, revenir au début du même morceau est un saut, pas un
 ///   changement de piste ;
 /// - à chaque position livrée par l'observateur périodique, appeler
-///   [observe(position:)] ; quand il rend un identifiant, l'écoute est acquise
-///   et c'est le moment de l'enregistrer (`PlayHistoryStore.record(songID:)`).
-///   Il ne le rend qu'une fois par morceau chargé.
+///   [observe(position:)] ; quand il rend un morceau, l'écoute est acquise
+///   et c'est le moment de l'enregistrer : l'historique de l'appareil
+///   (`PlayHistoryStore.record(songID:)`) pour un fichier, le serveur
+///   (`ScrobbleStore.record(trackID:as:)`) pour un morceau du serveur — et lui
+///   seul, qui n'entre pas dans l'historique de l'appareil. Il ne le rend
+///   qu'une fois par morceau chargé.
+///
+/// Le morceau est l'identifiant de la file ([QueueTrack.ID]) : le même seuil
+/// vaut pour les deux sources, et un morceau du serveur porte le compte sous
+/// lequel il a été lancé, celui de son écoute (N3 des écoutes).
 nonisolated struct ListeningTally: Sendable {
 
     /// Le temps du morceau à parcourir pour qu'il compte comme écouté.
@@ -93,7 +100,7 @@ nonisolated struct ListeningTally: Sendable {
     }
 
     /// Le morceau en cours, `nil` avant le premier.
-    private(set) var songID: String?
+    private(set) var track: QueueTrack.ID?
 
     private var counted = false
 
@@ -123,8 +130,8 @@ nonisolated struct ListeningTally: Sendable {
     /// relevé au simulateur sur « suivant » et sur la fin naturelle d'un
     /// morceau, la première position livrée après `replaceCurrentItem` est
     /// déjà celle du nouvel item, à 0.
-    mutating func start(songID: String?, at position: TimeInterval = 0) {
-        self.songID = songID
+    mutating func start(_ track: QueueTrack.ID?, at position: TimeInterval = 0) {
+        self.track = track
         counted = false
         covered = 0
         lastPosition = position
@@ -199,18 +206,18 @@ nonisolated struct ListeningTally: Sendable {
     ///   Android aussi, revenir au début du même morceau ne change pas de
     ///   piste.
     /// - `.play` : rien ici, l'item chargé fait le [start].
-    mutating func follow(_ step: PlaybackStep, songID: String?) {
+    mutating func follow(_ step: PlaybackStep, track: QueueTrack.ID?) {
         switch step {
-        case .restart: start(songID: songID)
+        case .restart: start(track)
         case .play, .rewind, .stop: break
         }
     }
 
     /// Note la position du lecteur.
     ///
-    /// - Returns: l'identifiant du morceau quand cette position fait franchir
-    ///   le seuil, `nil` sinon — et ensuite, jusqu'au prochain [start].
-    mutating func observe(position: TimeInterval) -> String? {
+    /// - Returns: le morceau quand cette position fait franchir le seuil,
+    ///   `nil` sinon — et ensuite, jusqu'au prochain [start].
+    mutating func observe(position: TimeInterval) -> QueueTrack.ID? {
         let advance = position - lastPosition
         lastPosition = position
 
@@ -223,9 +230,9 @@ nonisolated struct ListeningTally: Sendable {
         guard advance > 0, advance <= Self.maximumAdvance else { return nil }
         covered += advance
 
-        guard let songID, !counted, covered >= Self.threshold else { return nil }
+        guard let track, !counted, covered >= Self.threshold else { return nil }
         counted = true
-        return songID
+        return track
     }
 }
 
