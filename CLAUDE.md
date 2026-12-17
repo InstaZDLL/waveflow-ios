@@ -577,7 +577,8 @@ position atteinte, rien pour un fichier ni une piste courte, piste finie non ré
 file orpheline, « Depuis le début » limité à la lecture reprise). Celles des écoutes envoyées
 au serveur : `ScrobbleQueueTests` (file bornée, essais comptés, compte de l'écoute, identifiant
 d'opération stable, signal au début du son et à la reprise), `ScrobbleFileTests` (le vrai
-fichier : relu, mis de côté s'il est illisible, jamais pris pour vide derrière un dossier fermé) et `ScrobbleStoreTests` (écrite avant l'envoi,
+fichier : relu, mis de côté s'il est illisible, chaque copie sous son nom, aucune jamais supprimée,
+jamais pris pour vide derrière un dossier fermé) et `ScrobbleStoreTests` (écrite avant l'envoi,
 jamais sous un autre compte, gardée après une déconnexion, tableau des réponses, réseau absent
 qui ne compte rien, attente doublée, réveils dont le premier plan et le retour du réseau, un
 seul signal en vol, piste vérifiée sur un `404` : disparue, route absente et son échéance,
