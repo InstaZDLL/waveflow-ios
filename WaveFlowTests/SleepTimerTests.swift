@@ -137,6 +137,20 @@ struct SleepTimerTests {
         #expect(timer.endsAt == nil)
     }
 
+    /// Une minuterie disparue n'en laisse pas l'attente suspendue.
+    @Test func cancelsItsWaitWhenReleased() async throws {
+        var timer: SleepTimer? = time.sleepTimer()
+        timer?.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = try #require(timer?.waiting)
+
+        timer = nil
+
+        // Exigé : sans l'annulation, l'attente qui suit ne finirait pas.
+        try #require(waiting.isCancelled)
+        await waiting.value
+    }
+
     /// Relancée cinq secondes après une échéance que la suspension a
     /// retenue, la lecture n'est pas coupée par le réveil qui suit : le
     /// lancement a consommé l'échéance.

@@ -66,6 +66,10 @@ final class SleepTimer {
         self.sleep = sleep
     }
 
+    /// L'attente ne tient pas la minuterie, mais lui survivrait : une heure
+    /// suspendue pour rien derrière un lecteur disparu.
+    deinit { waiting?.cancel() }
+
     /// Arme la minuterie pour `minutes`, en remplaçant celle qui courait.
     func start(minutes: Int) {
         start(.seconds(minutes * 60))
