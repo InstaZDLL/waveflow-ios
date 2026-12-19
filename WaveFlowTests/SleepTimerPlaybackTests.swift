@@ -5,8 +5,8 @@ import Testing
 
 /// Ce que `PlaybackController` fait de la minuterie de veille : la pause à
 /// l'échéance, une échéance que rien ne dérègle, une reprise qui consomme
-/// l'échéance passée, un morceau enchaîné qu'elle arrête même en retard, et
-/// aucune reprise après une interruption.
+/// l'échéance passée, un morceau enchaîné qu'elle arrête même en retard et
+/// qui ne se lance pas après elle, et aucune reprise après une interruption.
 ///
 /// Mac seulement (AVFoundation) : exclue du harnais Linux, où l'échéance
 /// s'éprouve sans lecteur (`SleepTimerTests`). Comme `RemotePlaybackTests`,
@@ -46,18 +46,49 @@ final class SleepTimerPlaybackTests {
     /// Un lecteur qui joue le premier morceau de l'album.
     private func playing() async -> PlaybackController { await playing(from: makeSource()) }
 
-    private func playing(from source: InMemoryCatalogSource) async -> PlaybackController {
-        let player = PlaybackController(
-            history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
-            streams: StreamResolver(source: source, now: clock.read),
-            sleepTimer: time.sleepTimer(),
-            makeItem: { [loading] in loading.item(for: $0) },
-            systemPauses: systemPauses,
-        )
+    private func playing(
+        from source: InMemoryCatalogSource,
+        on engine: AVPlayer = AVPlayer(),
+    ) async -> PlaybackController {
+        let player = makePlayer(from: source, on: engine)
         player.serverAccountChanged(to: Self.account)
         player.play(album.songs, startIndex: 0, account: Self.account)
         await player.resolving?.value
         return player
+    }
+
+    private func makePlayer(from source: InMemoryCatalogSource, on engine: AVPlayer) -> PlaybackController {
+        PlaybackController(
+            history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
+            streams: StreamResolver(source: source, now: clock.read),
+            player: engine,
+            sleepTimer: time.sleepTimer(),
+            makeItem: { [loading] in loading.item(for: $0) },
+            systemPauses: systemPauses,
+        )
+    }
+
+    /// Signale la fin du morceau en cours, et attend que le lecteur l'ait
+    /// traitée : son observateur passe par la file principale, dans l'ordre,
+    /// et l'opération qui suit fait barrière.
+    private func finishTrack(_ player: PlaybackController) async {
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        await withCheckedContinuation { done in
+            OperationQueue.main.addOperation { done.resume() }
+        }
+    }
+
+    /// Un `AVPlayer` qui compte les lectures qu'on lui demande : une lecture
+    /// lancée puis coupée aussitôt ne se voit pas dans l'état qui reste.
+    private nonisolated final class CountingPlayer: AVPlayer {
+        /// Sans verrou : le lecteur et les tests ne s'en servent que du main
+        /// actor, ce que la classe d'AVFoundation ne peut pas dire.
+        private(set) nonisolated(unsafe) var plays = 0
+
+        override func play() {
+            plays += 1
+            super.play()
+        }
     }
 
     /// À l'échéance, une pause — pas un arrêt : le morceau reste.
@@ -136,9 +167,10 @@ final class SleepTimerPlaybackTests {
     }
 
     /// Le morceau finit, le suivant attend son ticket sans aucun son, et iOS
-    /// suspend l'application jusque bien après l'échéance. Au retour, le
-    /// ticket arrive avant ou après elle : dans les deux cas, rien ne joue
-    /// sans un geste.
+    /// suspend l'application jusque bien après l'échéance. Au retour, elle
+    /// met en pause : le ticket encore en route ne lancera rien, et un
+    /// morceau lancé avant elle (`ticketArrivesFirst`), qui se chargeait
+    /// encore, s'arrête.
     @Test(arguments: [false, true])
     func lateDeadlineStopsTheChainedTrack(ticketArrivesFirst: Bool) async throws {
         let source = makeSource()
@@ -148,11 +180,7 @@ final class SleepTimerPlaybackTests {
         let waiting = player.sleepTimer.waiting
 
         source.hold()
-        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
-        while player.currentTrack?.remoteTrack?.song.id != "a-2" {
-            try Task.checkCancellation()
-            await Task.yield()
-        }
+        await finishTrack(player)
         let ticket = player.resolving
         #expect(player.isPlaying)
 
@@ -177,6 +205,100 @@ final class SleepTimerPlaybackTests {
             try Task.checkCancellation()
             await Task.yield()
         }
+    }
+
+    /// Au retour d'une suspension, le ticket du morceau enchaîné peut être
+    /// traité avant la minuterie : l'échéance est passée, son attente pas
+    /// encore réveillée. Aucune lecture n'est demandée, pas même pour être
+    /// coupée aussitôt.
+    @Test func ticketDeliveredAfterTheDeadlineNeverPlays() async throws {
+        let source = makeSource()
+        let engine = CountingPlayer()
+        let player = await playing(from: source, on: engine)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+        source.hold()
+        await finishTrack(player)
+        let ticket = player.resolving
+
+        time.now = .seconds(905)
+        source.releaseHeld()
+        await ticket?.value
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.currentItem != nil)
+        #expect(player.sleepTimer.endsAt != nil)
+        #expect(!player.isPlaying)
+        #expect(engine.plays == 1)
+
+        time.advance(to: .seconds(905))
+        await waiting?.value
+        #expect(!player.isPlaying)
+        #expect(engine.plays == 1)
+    }
+
+    enum Gesture: CaseIterable { case pauseThenResume, skip }
+
+    /// Au même instant, un geste consomme l'échéance : le morceau joue à
+    /// l'arrivée de son ticket, et la minuterie ne le coupe pas.
+    @Test(arguments: Gesture.allCases)
+    func gestureAfterTheDeadlinePlaysTheTicketInFlight(gesture: Gesture) async throws {
+        let source = makeSource()
+        let engine = CountingPlayer()
+        let player = await playing(from: source, on: engine)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+        source.hold()
+        await finishTrack(player)
+
+        time.now = .seconds(905)
+        switch gesture {
+        case .pauseThenResume:
+            player.togglePlayPause()
+            player.togglePlayPause()
+        case .skip:
+            player.skipNext()
+        }
+        let ticket = player.resolving
+        #expect(ticket != nil)
+        source.releaseHeld()
+        await ticket?.value
+        #expect(engine.plays == 2)
+
+        time.advance(to: .seconds(905))
+        await waiting?.value
+        #expect(player.isPlaying)
+        #expect(player.currentTrack?.remoteTrack?.song.id == (gesture == .skip ? "a-3" : "a-2"))
+    }
+
+    /// Même règle sans ticket : un fichier de l'appareil que le lecteur
+    /// enchaîne, ou le même qu'il répète, dans la tolérance de l'attente.
+    @Test(arguments: [false, true])
+    func nothingChainsWithoutATicketAfterTheDeadline(repeats: Bool) async throws {
+        let engine = CountingPlayer()
+        let player = makePlayer(from: makeSource(), on: engine)
+        player.play([SongFixture.song("a.m4a"), SongFixture.song("b.m4a")], startIndex: 0)
+        if repeats {
+            while player.repeatMode != .one { player.cycleRepeatMode() }
+        }
+        #expect(engine.plays == 1)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+
+        time.now = .seconds(900) + .milliseconds(500)
+        await finishTrack(player)
+
+        #expect(player.currentSong?.id == (repeats ? "a.m4a" : "b.m4a"))
+        #expect(engine.plays == 1)
+        #expect(engine.rate == 0)
+
+        time.advance(to: .seconds(901))
+        await waiting?.value
+        #expect(!player.isPlaying)
+        #expect(engine.plays == 1)
     }
 
     /// L'échéance tombe pendant une interruption audio — un appel, une

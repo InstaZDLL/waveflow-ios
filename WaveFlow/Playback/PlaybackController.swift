@@ -589,10 +589,7 @@ final class PlaybackController {
         case .local(let song):
             streams.forget()
             player.replaceCurrentItem(with: makeItem(song.url))
-            if autoplay {
-                activateSession()
-                player.play()
-            }
+            if autoplay { launchUnlessDue() }
         case .remote(let remote):
             resolve(remote, at: 0, autoplay: autoplay)
         }
@@ -707,10 +704,7 @@ final class PlaybackController {
             // Par `seek(to:)`, le seul chemin des sauts ; le ticket est neuf,
             // il ne fait que poser la position.
             if resolvedStart > 0 { seek(to: resolvedStart) }
-            if playsWhenResolved {
-                activateSession()
-                player.play()
-            }
+            if playsWhenResolved { launchUnlessDue() }
             playsWhenResolved = false
             refreshPlayingState()
         }
@@ -767,6 +761,25 @@ final class PlaybackController {
             // garde non éprouvée, les items des tests achèvent tout saut
             // sur-le-champ.
             resolve(remote, at: intendedPosition, autoplay: true)
+            return
+        }
+        launchUnlessDue()
+    }
+
+    /// Le seul endroit qui met `AVPlayer` en lecture. Rien ne s'y lance une
+    /// fois l'échéance de la minuterie atteinte, même si son attente ne s'est
+    /// pas encore réveillée : le morceau que le lecteur enchaîne — ticket
+    /// arrivé au retour d'une suspension, fichier local, répétition — ferait
+    /// sinon entendre son début avant la pause de [sleepTimerExpired()].
+    ///
+    /// Un geste de l'utilisateur a consommé l'échéance avant d'arriver ici
+    /// (`settleBeforeExplicitStart`) : il joue toujours.
+    private func launchUnlessDue() {
+        guard !sleepTimer.isDue else {
+            // Un fichier enchaîné prend la place d'un item qui jouait : le
+            // lecteur garderait son taux. À la fin réelle d'un morceau, il
+            // s'est déjà arrêté.
+            player.pause()
             return
         }
         activateSession()
@@ -1001,11 +1014,12 @@ final class PlaybackController {
     /// arrêté le lecteur, elle n'y change rien, et la fin de l'interruption
     /// ne relance rien ([observeSystemPauses()]) : la lecture reste en pause.
     ///
-    /// En retard aussi, après une suspension : le ticket du morceau enchaîné
-    /// arrive alors avant ou après elle, et dans les deux cas rien ne doit
-    /// jouer — [pausePlayback()] retire l'intention du ticket en route comme
-    /// il arrête l'item déjà lancé. Un geste d'après l'échéance l'a éteinte
-    /// (`settleBeforeExplicitStart`) : elle n'arrive pas ici.
+    /// En retard aussi, après une suspension : [pausePlayback()] retire
+    /// l'intention d'un ticket en route comme il arrête un item lancé avant
+    /// l'échéance, qui se chargeait encore. Ce qui arriverait après elle et
+    /// avant ce réveil ne s'est pas lancé ([launchUnlessDue()]). Un geste
+    /// d'après l'échéance l'a éteinte (`settleBeforeExplicitStart`) : elle
+    /// n'arrive pas ici.
     private func sleepTimerExpired() {
         pausePlayback()
         updateNowPlayingPlaybackState()

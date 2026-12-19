@@ -183,6 +183,21 @@ struct SleepTimerTests {
         #expect(expirations.value == 1)
     }
 
+    /// L'échéance se lit dès qu'elle est atteinte, avant que l'attente ne se
+    /// réveille ; consommée, ou sans minuterie, il n'y en a plus.
+    @Test func isDueFromTheDeadlineUntilItIsConsumed() {
+        #expect(!timer.isDue)
+        timer.start(minutes: 15)
+        time.now = .seconds(900) - .milliseconds(1)
+        #expect(!timer.isDue)
+
+        time.now = .seconds(900)
+        #expect(timer.isDue)
+
+        timer.settleBeforeExplicitStart()
+        #expect(!timer.isDue)
+    }
+
     // MARK: - L'horloge des tests
 
     /// L'attente d'une demande écoute l'annulation, celle que pose la limite

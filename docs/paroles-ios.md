@@ -157,9 +157,16 @@ ceux d'Android. Ce qui change :
   (`settleBeforeExplicitStart`) : le réveil, qui peut le suivre, ne coupe pas
   ce qu'il a relancé. Tout le reste s'arrête, quel que soit le retard : le
   morceau suivant ou la répétition que le lecteur enchaîne de lui-même, dont
-  le ticket, attendu sans aucun son, a pu laisser iOS suspendre l'app. Ce
-  ticket arrive avant ou après l'échéance ; rien ne joue dans les deux cas.
+  le ticket, attendu sans aucun son, a pu laisser iOS suspendre l'app.
   Android n'a pas ce cas : son processus n'est pas suspendu.
+- **Rien ne se lance après l'échéance sans un geste.** Au réveil, le ticket
+  peut être traité avant la minuterie ; et l'attente a une seconde de
+  tolérance, où un morceau peut finir. Le lecteur lit donc l'échéance
+  elle-même (`SleepTimer.isDue`) au seul endroit qui met `AVPlayer` en
+  lecture (`launchUnlessDue`) : ticket, fichier local ou répétition, rien ne
+  commence pour être coupé aussitôt. Ce qui a été lancé **avant** l'échéance
+  — un item qui se chargeait encore quand l'app a été suspendue — n'est
+  arrêté qu'au réveil de la minuterie : un bref son reste possible.
 - **Interruption audio.** Une échéance tombée pendant un appel met le
   lecteur en pause — sur un appareil, `AVPlayer` s'est déjà arrêté de
   lui-même — et la fin de l'interruption, même avec « reprendre », ne relance

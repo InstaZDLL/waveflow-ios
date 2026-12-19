@@ -27,8 +27,10 @@ import Observation
 /// pause, ou entre deux morceaux du serveur, le ticket du suivant en route
 /// et plus aucun son — se réveille après l'échéance. Ce que le lecteur
 /// s'apprête alors à jouer a été voulu avant elle, ou enchaîné de lui-même :
-/// il doit s'arrêter. Un lancement demandé après l'échéance, lui, l'a déjà
-/// consommée ([settleBeforeExplicitStart()]).
+/// il doit s'arrêter. Le lecteur n'attend pas ce réveil pour le savoir : une
+/// échéance atteinte se lit ([isDue]), et rien ne se lance plus après elle.
+/// Un lancement demandé après l'échéance, lui, l'a déjà consommée
+/// ([settleBeforeExplicitStart()]).
 @Observable
 final class SleepTimer {
 
@@ -115,9 +117,14 @@ final class SleepTimer {
     /// Jamais ce que le lecteur enchaîne de lui-même (morceau suivant,
     /// répétition) : à l'échéance, celui-là doit s'arrêter.
     func settleBeforeExplicitStart() {
-        guard let endsAt, now() >= endsAt else { return }
-        extinguish()
+        if isDue { extinguish() }
     }
+
+    /// L'échéance est atteinte et l'attente pas encore réveillée : au retour
+    /// d'une suspension, ou dans la tolérance de [systemSleep(_:)]. Ce que le
+    /// lecteur enchaînerait dans cet intervalle ne doit pas commencer, fût-ce
+    /// pour être coupé aussitôt. Faux sans minuterie.
+    var isDue: Bool { endsAt.map { now() >= $0 } ?? false }
 
     /// Ce qu'il reste à attendre, ou `nil` si aucune minuterie ne court.
     /// Jamais négatif : entre l'échéance et le réveil de l'attente, un
