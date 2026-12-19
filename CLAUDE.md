@@ -515,7 +515,9 @@ consomme une échéance passée (`settleBeforeExplicitStart`), jamais ce que le 
 lui-même : un nouveau chemin de lancement qui n'y passerait pas serait coupé. Et rien d'autre ne
 se lance une fois l'échéance atteinte, avant même le réveil de l'attente : `launchUnlessDue`, le
 seul endroit qui appelle `player.play()`, lit `SleepTimer.isDue` — un nouvel appel direct
-rouvrirait le bref son d'un ticket traité avant la minuterie. Une échéance pendant une
+rouvrirait le bref son d'un ticket traité avant la minuterie. Limite connue : une fin de morceau
+déjà en attente sur le fil principal quand la pause tombe, celle de la minuterie ou du bouton,
+enchaîne encore. Une échéance pendant une
 interruption laisse la lecture en pause : la fin d'une interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
 regarder la minuterie.
 

@@ -166,7 +166,11 @@ ceux d'Android. Ce qui change :
   lecture (`launchUnlessDue`) : ticket, fichier local ou répétition, rien ne
   commence pour être coupé aussitôt. Ce qui a été lancé **avant** l'échéance
   — un item qui se chargeait encore quand l'app a été suspendue — n'est
-  arrêté qu'au réveil de la minuterie : un bref son reste possible.
+  arrêté qu'au réveil de la minuterie : un bref son reste possible. Et la
+  règle ne vaut que tant que l'échéance est posée : le réveil l'efface en
+  mettant en pause, et une fin de morceau déjà en attente sur le fil
+  principal à cet instant enchaînerait encore le suivant. Le bouton pause a
+  la même fenêtre ; la fermer se fera pour toutes les pauses à la fois.
 - **Interruption audio.** Une échéance tombée pendant un appel met le
   lecteur en pause — sur un appareil, `AVPlayer` s'est déjà arrêté de
   lui-même — et la fin de l'interruption, même avec « reprendre », ne relance
