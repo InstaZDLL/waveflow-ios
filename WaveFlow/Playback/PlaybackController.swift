@@ -1000,6 +1000,12 @@ final class PlaybackController {
     /// compris. Déjà en pause, parce qu'une interruption audio (un appel) a
     /// arrêté le lecteur, elle n'y change rien, et la fin de l'interruption
     /// ne relance rien ([observeSystemPauses()]) : la lecture reste en pause.
+    ///
+    /// En retard aussi, après une suspension : le ticket du morceau enchaîné
+    /// arrive alors avant ou après elle, et dans les deux cas rien ne doit
+    /// jouer — [pausePlayback()] retire l'intention du ticket en route comme
+    /// il arrête l'item déjà lancé. Un geste d'après l'échéance l'a éteinte
+    /// (`settleBeforeExplicitStart`) : elle n'arrive pas ici.
     private func sleepTimerExpired() {
         pausePlayback()
         updateNowPlayingPlaybackState()

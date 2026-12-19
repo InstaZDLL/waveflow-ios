@@ -122,30 +122,19 @@ struct SleepTimerTests {
         #expect(timer.remaining() == .zero)
     }
 
-    /// Un réveil très en retard vient d'une application suspendue : rien ne
-    /// jouait, l'échéance s'éteint sans mettre en pause ce qui a pu être
-    /// relancé depuis.
-    @Test func extinguishesWithoutPausingWhenWokenLate() async throws {
+    /// Un réveil très en retard vient d'une application suspendue : ce que
+    /// le lecteur s'apprête à jouer a été voulu avant l'échéance, et elle
+    /// l'arrête — un lancement d'après l'aurait consommée.
+    @Test func stillPausesWhenWokenLongAfterTheDeadline() async throws {
         timer.start(minutes: 15)
         try await time.sleepRequested(1)
         let waiting = timer.waiting
 
-        time.advance(to: .seconds(900) + SleepTimer.lateness + .seconds(1))
-        await waiting?.value
-
-        #expect(expirations.value == 0)
-        #expect(timer.endsAt == nil)
-    }
-
-    @Test func stillPausesWithinTheToleratedDelay() async throws {
-        timer.start(minutes: 15)
-        try await time.sleepRequested(1)
-        let waiting = timer.waiting
-
-        time.advance(to: .seconds(900) + SleepTimer.lateness)
+        time.advance(to: .seconds(900 + 3_600))
         await waiting?.value
 
         #expect(expirations.value == 1)
+        #expect(timer.endsAt == nil)
     }
 
     /// Relancée cinq secondes après une échéance que la suspension a

@@ -150,14 +150,16 @@ ceux d'Android. Ce qui change :
   que la musique joue, le mode d'arrière-plan `audio` laisse tourner l'app et
   l'échéance tombe à l'heure, écran verrouillé compris. Quand rien ne joue,
   iOS suspend l'app, et l'attente avec elle.
-- **Un réveil en retard n'arrête rien.** Plus de 30 s après l'échéance
-  (`SleepTimer.lateness`), le réveil vient d'une app suspendue : rien ne
-  jouait. La minuterie s'éteint sans mettre en pause ce qu'un appui a pu
-  relancer au retour — à l'écran ou à l'écran verrouillé. Et comme ce réveil
-  peut suivre l'appui de quelques secondes, l'appui lui-même — reprise,
-  nouvelle file, suivant ou précédent, lecture à l'écran verrouillé — consomme une échéance déjà
-  passée ; le morceau suivant ou la répétition, que le lecteur enchaîne de
-  lui-même, non. Android n'a pas ce cas : son processus n'est pas suspendu.
+- **Un réveil en retard arrête quand même, sauf ce qu'on vient de lancer.**
+  Une app suspendue se réveille après l'échéance. Un lancement de
+  l'utilisateur — reprise, nouvelle file, suivant ou précédent, lecture à
+  l'écran verrouillé — consomme une échéance déjà passée
+  (`settleBeforeExplicitStart`) : le réveil, qui peut le suivre, ne coupe pas
+  ce qu'il a relancé. Tout le reste s'arrête, quel que soit le retard : le
+  morceau suivant ou la répétition que le lecteur enchaîne de lui-même, dont
+  le ticket, attendu sans aucun son, a pu laisser iOS suspendre l'app. Ce
+  ticket arrive avant ou après l'échéance ; rien ne joue dans les deux cas.
+  Android n'a pas ce cas : son processus n'est pas suspendu.
 - **Interruption audio.** Une échéance tombée pendant un appel met le
   lecteur en pause — sur un appareil, `AVPlayer` s'est déjà arrêté de
   lui-même — et la fin de l'interruption, même avec « reprendre », ne relance
@@ -175,6 +177,8 @@ ceux d'Android. Ce qui change :
 - Le réveil en retard après une suspension réelle (pause, écran verrouillé,
   échéance passée, puis lecture relancée de l'écran verrouillé) : la lecture
   ne doit pas s'arrêter.
+- L'app suspendue entre deux morceaux du serveur, réseau lent, l'échéance
+  passée entre-temps : rien ne doit jouer au retour.
 - Une échéance pendant un vrai appel : la lecture reste en pause à la fin de
   l'appel.
 - La consommation : aucune activité de l'app pendant la pause.

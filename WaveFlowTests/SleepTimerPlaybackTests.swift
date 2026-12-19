@@ -5,7 +5,8 @@ import Testing
 
 /// Ce que `PlaybackController` fait de la minuterie de veille : la pause à
 /// l'échéance, une échéance que rien ne dérègle, une reprise qui consomme
-/// l'échéance passée, et aucune reprise après une interruption.
+/// l'échéance passée, un morceau enchaîné qu'elle arrête même en retard, et
+/// aucune reprise après une interruption.
 ///
 /// Mac seulement (AVFoundation) : exclue du harnais Linux, où l'échéance
 /// s'éprouve sans lecteur (`SleepTimerTests`). Comme `RemotePlaybackTests`,
@@ -38,9 +39,14 @@ final class SleepTimerPlaybackTests {
     /// n'entend.
     private let systemPauses = NotificationCenter()
 
+    private func makeSource() -> InMemoryCatalogSource {
+        InMemoryCatalogSource(albums: [album], holder: Self.account, now: clock.read)
+    }
+
     /// Un lecteur qui joue le premier morceau de l'album.
-    private func playing() async -> PlaybackController {
-        let source = InMemoryCatalogSource(albums: [album], holder: Self.account, now: clock.read)
+    private func playing() async -> PlaybackController { await playing(from: makeSource()) }
+
+    private func playing(from source: InMemoryCatalogSource) async -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
@@ -127,6 +133,50 @@ final class SleepTimerPlaybackTests {
         #expect(player.isPlaying)
         #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
         #expect(player.sleepTimer.endsAt == nil)
+    }
+
+    /// Le morceau finit, le suivant attend son ticket sans aucun son, et iOS
+    /// suspend l'application jusque bien après l'échéance. Au retour, le
+    /// ticket arrive avant ou après elle : dans les deux cas, rien ne joue
+    /// sans un geste.
+    @Test(arguments: [false, true])
+    func lateDeadlineStopsTheChainedTrack(ticketArrivesFirst: Bool) async throws {
+        let source = makeSource()
+        let player = await playing(from: source)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+
+        source.hold()
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        while player.currentTrack?.remoteTrack?.song.id != "a-2" {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        let ticket = player.resolving
+        #expect(player.isPlaying)
+
+        if ticketArrivesFirst {
+            source.releaseHeld()
+            await ticket?.value
+            #expect(player.currentItem != nil)
+        }
+        time.advance(to: .seconds(900 + 3_600))
+        await waiting?.value
+        source.releaseHeld()
+        await ticket?.value
+
+        #expect(!player.isPlaying)
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.sleepTimer.endsAt == nil)
+
+        // Un geste relance, et rien ne le coupe.
+        player.togglePlayPause()
+        #expect(player.currentItem != nil)
+        while !player.isPlaying {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
     }
 
     /// L'échéance tombe pendant une interruption audio — un appel, une

@@ -22,29 +22,24 @@ import Observation
 /// suspendue : pendant que la musique joue, iOS laisse tourner l'application
 /// en arrière-plan (`UIBackgroundModes: audio`) et l'échéance tombe à
 /// l'heure ; quand rien ne joue, iOS la suspend, et l'attente avec elle.
+///
+/// **En retard, elle arrête quand même.** Une application suspendue — en
+/// pause, ou entre deux morceaux du serveur, le ticket du suivant en route
+/// et plus aucun son — se réveille après l'échéance. Ce que le lecteur
+/// s'apprête alors à jouer a été voulu avant elle, ou enchaîné de lui-même :
+/// il doit s'arrêter. Un lancement demandé après l'échéance, lui, l'a déjà
+/// consommée ([settleBeforeExplicitStart()]).
 @Observable
 final class SleepTimer {
 
     /// Les durées proposées, en minutes : celles d'Android.
     nonisolated static let choices = [5, 15, 30, 45, 60]
 
-    /// Le retard au-delà duquel une échéance atteinte n'arrête plus rien.
-    ///
-    /// Tant que la musique joue, iOS ne suspend pas l'application : l'attente
-    /// s'achève à l'heure, à la tolérance du système près. Un réveil en retard
-    /// de plus que ce délai vient donc d'une application suspendue — rien ne
-    /// jouait, l'échéance est passée sans rien avoir à arrêter, comme chez
-    /// Android où la pause tombe sur un lecteur déjà arrêté. Il ne doit pas
-    /// mettre en pause la lecture qu'un appui, à l'écran ou à l'écran
-    /// verrouillé, vient de relancer au retour de l'application. Garde non
-    /// éprouvée sur appareil : le simulateur ne suspend pas comme un iPhone.
-    nonisolated static let lateness: Duration = .seconds(30)
-
     /// L'échéance sur l'horloge [now], ou `nil` si aucune minuterie ne court.
     private(set) var endsAt: Duration?
 
-    /// Appelée à l'échéance atteinte à l'heure, jamais à l'annulation : le
-    /// lecteur y met en pause.
+    /// Appelée à l'échéance atteinte, fût-ce en retard, jamais à
+    /// l'annulation : le lecteur y met en pause.
     @ObservationIgnored var onExpire: () -> Void = {}
 
     @ObservationIgnored private let now: () -> Duration
@@ -95,7 +90,7 @@ final class SleepTimer {
                 do { try await sleep(left) } catch { return }
                 left = deadline - now()
             }
-            self?.expire(mine, lateBy: .zero - left)
+            self?.expire(mine)
         }
     }
 
@@ -105,13 +100,15 @@ final class SleepTimer {
     }
 
     /// Un lancement que l'utilisateur demande — reprise, nouvelle file,
-    /// morceau suivant ou précédent, écran verrouillé — consomme une échéance déjà passée, sans pause : il
-    /// veut de la musique, et l'attente, que la suspension de l'application
-    /// a retenue, se réveillerait sinon juste après lui, dans le délai
-    /// [lateness], pour couper ce qu'il vient de relancer. Une échéance
-    /// encore à venir reste.
+    /// morceau suivant ou précédent, écran verrouillé — consomme une échéance
+    /// déjà passée, sans pause : il veut de la musique, et l'attente, que la
+    /// suspension de l'application a retenue, se réveillerait sinon juste
+    /// après lui pour couper ce qu'il vient de relancer. Une échéance encore
+    /// à venir reste.
     ///
-    /// Jamais pour ce que le lecteur enchaîne de lui-même (morceau suivant,
+    /// **Tout** lancement de l'utilisateur doit passer par ici : c'est ce qui
+    /// permet à l'échéance d'arrêter tout le reste, quel que soit son retard.
+    /// Jamais ce que le lecteur enchaîne de lui-même (morceau suivant,
     /// répétition) : à l'échéance, celui-là doit s'arrêter.
     func settleBeforeExplicitStart() {
         guard let endsAt, now() >= endsAt else { return }
@@ -125,12 +122,12 @@ final class SleepTimer {
         endsAt.map { max($0 - now(), .zero) }
     }
 
-    private func expire(_ mine: Int, lateBy delay: Duration) {
+    private func expire(_ mine: Int) {
         guard generation == mine else { return }
         // Éteinte **avant** de prévenir : qui regarde l'état en réagissant
         // voit une minuterie finie, pas une heure déjà passée.
         extinguish()
-        if delay <= Self.lateness { onExpire() }
+        onExpire()
     }
 
     /// Éteint ce qui court et ouvre un nouveau numéro, celui de la minuterie
