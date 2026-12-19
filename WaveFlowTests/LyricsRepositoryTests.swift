@@ -81,6 +81,26 @@ struct LyricsRepositoryTests {
         #expect(sidecar.reads.count == 1)
     }
 
+    /// Une demande annulée ne rend rien, même gardé, et ne rajeunit pas le
+    /// morceau : c'est toujours le plus ancien qui part (P7, P8).
+    @Test func returnsNothingFromTheCacheWhenCancelled() async {
+        let repository = repository()
+        let oldest = local("0.mp3")
+        for index in 0..<LyricsRepository.capacity {
+            _ = await repository.lyrics(for: local("\(index).mp3"))
+        }
+
+        // Le main actor n'est pas rendu avant l'annulation : la tâche
+        // commence annulée, comme une recherche qu'un autre morceau chasse.
+        let cancelled = Task { await repository.lyrics(for: oldest) }
+        cancelled.cancel()
+        #expect(await cancelled.value == nil)
+
+        _ = await repository.lyrics(for: local("de-plus.mp3"))
+        _ = await repository.lyrics(for: oldest)
+        #expect(embedded.reads.filter { $0 == oldest.localSong!.url }.count == 2)
+    }
+
     // MARK: - Morceaux du serveur
 
     @Test func asksTheServerUnderTheQueueAccount() async {

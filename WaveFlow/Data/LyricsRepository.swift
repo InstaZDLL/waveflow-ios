@@ -43,11 +43,13 @@ final class LyricsRepository {
     /// Les paroles de `track`, ou `nil` si la recherche a été abandonnée —
     /// sa tâche annulée, parce que le morceau a changé (P8) : rien n'est
     /// alors gardé, une lecture interrompue ne disant pas qu'il n'y en a
-    /// pas.
+    /// pas, et l'ordre de ce qui l'était déjà ne bouge pas.
     ///
     /// Deux demandes simultanées du même morceau cherchent chacune de leur
     /// côté, comme sur Android : elles trouvent la même chose.
     func lyrics(for track: QueueTrack) async -> LyricsResult? {
+        // Une tâche annulée avant d'avoir commencé s'exécute quand même.
+        guard !Task.isCancelled else { return nil }
         if let index = kept.firstIndex(where: { $0.id == track.id }) {
             // Le plus récent en queue : c'est le plus ancien qui part.
             let entry = kept.remove(at: index)
