@@ -508,11 +508,11 @@ La **minuterie de veille** (`Playback/SleepTimer.swift`, comme `SleepTimer.kt`) 
 du lecteur (`SleepTimerMenu`), puis une pause sèche à l'échéance. L'échéance est un instant de
 `ContinuousClock`, qui compte la veille de l'appareil ; changer de morceau, mettre en pause ou
 reprendre ne la déplace pas. L'attente est une tâche suspendue, qui ne garde pas l'app éveillée :
-un réveil plus de 30 s après l'échéance (`SleepTimer.lateness`) vient d'une app que le système
-avait suspendue, rien ne jouait, et la minuterie s'éteint sans mettre en pause ce qu'on a pu
-relancer depuis ; un lancement de l'utilisateur (reprise, nouvelle file, suivant, précédent,
-écran verrouillé) consomme de même une échéance passée (`settleBeforeExplicitStart`), jamais ce
-que le lecteur enchaîne de lui-même. Une échéance pendant une interruption laisse la lecture en pause : la fin d'une
+une app suspendue se réveille après l'échéance, qui met en pause quel que soit son retard — un
+morceau enchaîné, dont le ticket attendu sans son a pu laisser suspendre l'app, compris. Seul un
+lancement de l'utilisateur (reprise, nouvelle file, suivant, précédent, écran verrouillé)
+consomme une échéance passée (`settleBeforeExplicitStart`), jamais ce que le lecteur enchaîne de
+lui-même : un nouveau chemin de lancement qui n'y passerait pas serait coupé. Une échéance pendant une interruption laisse la lecture en pause : la fin d'une
 interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
 regarder la minuterie.
 
@@ -632,14 +632,14 @@ vérification en échec ou ambiguë qui garde l'écoute). Celles des paroles :
 `EmbeddedLyricsTests` (synchronisées devant simples, `SYLT` décodé et regroupé, plafonds),
 `SidecarLyricsTests` (le `.lrc` voisin, sa casse, sa taille), `LyricsRepositoryTests` (ordre des
 sources, aucun appel réseau pour un fichier, cache de 32, panne jamais gardée, absence du
-serveur redemandée),
+serveur redemandée, rien pour une demande annulée, même gardé),
 `LyricsPayloadTests` (la réponse du serveur, première feuille), `LyricsFeedTests` (rien
 cherché hors de l'écran, réponse d'un autre morceau ignorée, « Réessayer », absence du serveur
 redemandée à l'affichage suivant, rien pour une file orpheline) et
 `LyricsRulesTests` (ligne chantée, position suivie, opacités, textes) ; et celle de la
 minuterie : `SleepTimerTests` (échéance sur horloge réglable — `ManualTime`, partagée avec
 la suite Mac, dont l'attente écoute la limite de la suite —, remplacement, annulation, réveil
-tardif sans pause, textes).
+tardif qui met en pause, attente annulée avec la minuterie, textes).
 
 Vingt-trois exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
@@ -666,7 +666,8 @@ orpheline sans signal même revenue à son compte et dont l'écoute reste au com
 dossier), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USLT`/`SYLT` en ID3
 v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fichiers fabriqués
 par le test), `SleepTimerPlaybackTests` (AVFoundation, la minuterie au lecteur : pause à
-l'échéance, échéance gardée au changement de morceau et à la pause, échéance tombée pendant une
+l'échéance, échéance gardée au changement de morceau et à la pause, échéance en retard qui arrête le
+morceau enchaîné, son ticket arrivé avant ou après elle, échéance tombée pendant une
 interruption postée par le test, qui met en pause, et dont la fin ne relance rien),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
