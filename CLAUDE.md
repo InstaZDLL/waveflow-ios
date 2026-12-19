@@ -512,8 +512,11 @@ une app suspendue se réveille après l'échéance, qui met en pause quel que so
 morceau enchaîné, dont le ticket attendu sans son a pu laisser suspendre l'app, compris. Seul un
 lancement de l'utilisateur (reprise, nouvelle file, suivant, précédent, écran verrouillé)
 consomme une échéance passée (`settleBeforeExplicitStart`), jamais ce que le lecteur enchaîne de
-lui-même : un nouveau chemin de lancement qui n'y passerait pas serait coupé. Une échéance pendant une interruption laisse la lecture en pause : la fin d'une
-interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
+lui-même : un nouveau chemin de lancement qui n'y passerait pas serait coupé. Et rien d'autre ne
+se lance une fois l'échéance atteinte, avant même le réveil de l'attente : `launchUnlessDue`, le
+seul endroit qui appelle `player.play()`, lit `SleepTimer.isDue` — un nouvel appel direct
+rouvrirait le bref son d'un ticket traité avant la minuterie. Une échéance pendant une
+interruption laisse la lecture en pause : la fin d'une interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
 regarder la minuterie.
 
 ## Design : Sonic Editorial
@@ -639,7 +642,8 @@ redemandée à l'affichage suivant, rien pour une file orpheline) et
 `LyricsRulesTests` (ligne chantée, position suivie, opacités, textes) ; et celle de la
 minuterie : `SleepTimerTests` (échéance sur horloge réglable — `ManualTime`, partagée avec
 la suite Mac, dont l'attente écoute la limite de la suite —, remplacement, annulation, réveil
-tardif qui met en pause, attente annulée avec la minuterie, textes).
+tardif qui met en pause, échéance lue dès qu'elle est atteinte, attente annulée avec la
+minuterie, textes).
 
 Vingt-trois exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
@@ -667,8 +671,8 @@ dossier), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USL
 v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fichiers fabriqués
 par le test), `SleepTimerPlaybackTests` (AVFoundation, la minuterie au lecteur : pause à
 l'échéance, échéance gardée au changement de morceau et à la pause, échéance en retard qui arrête le
-morceau enchaîné, son ticket arrivé avant ou après elle, échéance tombée pendant une
-interruption postée par le test, qui met en pause, et dont la fin ne relance rien),
+morceau enchaîné, rien de lancé après elle (ticket, fichier local, répétition) sauf par un
+geste, échéance tombée pendant une interruption postée par le test, qui met en pause, et dont la fin ne relance rien),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
