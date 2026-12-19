@@ -57,10 +57,9 @@ struct LyricsPane: View {
                 }
             }
         }
-        // Le lecteur ne défile que s'il déborde, et `scrollDisabled` vaut
-        // pour toute la hiérarchie : sans ceci, les paroles, posées dans un
-        // lecteur qui tient sur l'écran, ne se parcourraient pas.
-        .scrollDisabled(false)
+        // Rien à rétablir ici pour le défilement : celui que le lecteur
+        // désactive quand il tient sur l'écran est le sien, pas celui des
+        // listes de son contenu (`isScrollEnabled`, mesuré sous iOS 27.2).
         // Ce que les lignes ne prennent pas ramène la pochette.
         .contentShape(.rect)
         .onTapGesture { feed.hide() }
