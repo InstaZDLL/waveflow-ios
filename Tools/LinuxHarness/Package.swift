@@ -81,6 +81,7 @@ let package = Package(
                 "RemoteScrobbleTests.swift",
                 "EmbeddedLyricsReaderTests.swift",
                 "SleepTimerPlaybackTests.swift",
+                "SillageStatusTests.swift",
             ],
             swiftSettings: settings,
         ),

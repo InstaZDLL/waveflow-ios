@@ -160,8 +160,9 @@ ceux d'Android. Ce qui change :
 
 - **Un menu plutôt qu'une feuille.** « Minuterie de veille », dans « Plus »
   du lecteur, est un sous-menu natif : les durées, le temps restant en tête,
-  « Annuler la minuterie ». Une minuterie qui court se dit au dock
-  (« Veille · 12 min »), et la pastille ouvre le même menu.
+  « Annuler la minuterie ». Une minuterie qui court se dit entre les durées
+  du sillage (« Veille »), comme sur Android, et la pastille ouvre le même
+  menu, qui dit le temps restant.
 - **Le contrôleur la porte.** `PlaybackController.sleepTimer` (`SleepTimer`)
   vit aussi longtemps que l'app, jamais dans une vue ; l'échéance est un
   instant de l'horloge continue (`ContinuousClock`, qui compte la veille de
@@ -199,9 +200,9 @@ ceux d'Android. Ce qui change :
   rien (aucune reprise automatique dans l'app aujourd'hui, et une future
   reprise devra regarder la minuterie). `SleepTimerPlaybackTests` poste le
   début et la fin de l'interruption ; le vrai appel reste à éprouver.
-- **Le temps restant suit l'horloge** dans le menu comme dans la pastille
-  (`SleepTimerClock`) : SwiftUI bâtit un menu quand sa vue se redessine, pas
-  à son ouverture.
+- **Le temps restant suit l'horloge** dans le menu comme dans la valeur de la
+  pastille pour VoiceOver (`SleepTimerClock`) : SwiftUI bâtit un menu quand
+  sa vue se redessine, pas à son ouverture.
 
 ### À vérifier sur un vrai iPhone
 

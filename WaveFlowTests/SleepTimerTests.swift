@@ -237,12 +237,6 @@ struct SleepTimerTests {
         #expect(SleepTimerText.remaining(remaining) == text)
     }
 
-    @Test func labelsThePillWithTheRoundedRemainder() {
-        #expect(SleepTimerText.pill(.seconds(661)) == "Veille · 12 min")
-        #expect(SleepTimerText.pill(.zero) == "Veille · 1 min")
-        #expect(SleepTimerText.pill(nil) == "Veille")
-    }
-
     @Test func describesTheTimerState() {
         #expect(SleepTimerText.status(nil) == "Aucune minuterie : la lecture continuera.")
         #expect(SleepTimerText.status(.seconds(600)) == "Arrêt dans 10 minutes")

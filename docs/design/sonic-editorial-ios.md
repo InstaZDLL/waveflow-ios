@@ -214,9 +214,15 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
   vague de `EmptyState`.
 - **La minuterie de veille** : « Minuterie de veille » est un sous-menu du
   « Plus » du lecteur, toujours présent — les durées, l'état en tête,
-  « Annuler la minuterie » en destructif. Tant qu'elle court, une pastille à
-  l'accent au dock (« Veille · 12 min ») dit le temps restant et rouvre le
-  même menu ; aux tailles d'accessibilité, le dock passe en colonne.
+  « Annuler la minuterie » en destructif. Tant qu'elle court, une pastille
+  compacte à l'accent (« Veille », sans les minutes) se pose entre les deux
+  durées du sillage, comme sur Android, et rouvre le même menu, qui dit le
+  temps restant. Quand les durées du morceau, à la taille de texte choisie,
+  ne lui laissent pas sa place, elle passe sur sa propre ligne, dessous
+  (#144 d'Android) ; cette place est réservée sans minuterie aussi, et rien ne
+  bouge quand on l'allume. Sa cible de 44 pt commence 4 pt sous le trait : la
+  zone du sillage remonte d'autant (18 pt) au-dessus du trait, et garde son
+  bas de part et d'autre de la pastille.
 - **Menus de ligne** : le menu « ⋯ » de `TrackRow` est le chemin visible ;
   l'appui long (`contextMenu`) et le balayage (`swipeActions`) restent les
   gestes d'iOS pour les mêmes actions.
@@ -300,7 +306,7 @@ page met la lecture en pause, pour voir la pochette en retrait. Sur `player`,
 toutes les 4 s, à suivre sans rien déposer d'autre), `lyricsplain` des
 paroles simples, `lyricsnone` un morceau qui n'en a pas, `lyricsfail` la
 panne du serveur sur un album du catalogue d'essai ; `sleep` arme une
-minuterie de 15 minutes, pour voir sa pastille au dock. Ces paroles sont
+minuterie de 15 minutes, pour voir sa pastille sous le sillage. Ces paroles sont
 fixées dans le code, sans fichier ni serveur :
 
 ```bash

@@ -693,9 +693,12 @@ private struct Deck: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Au-dessus des commandes : la cible de la pastille « Veille »
+            // descend jusqu'au disque de lecture, sur la marge de son anneau.
             PlayerSillage()
+                .zIndex(1)
             Transport()
-                .padding(.top, 4)
+                .padding(.top, -PlayButton.ringGap)
             UpNext(lyricsAvailable: lyricsAvailable, onOpenQueue: onOpenQueue)
                 .padding(.top, 8)
         }
@@ -705,7 +708,8 @@ private struct Deck: View {
 }
 
 /// Le sillage, isolé dans sa vue : c'est la seule partie de l'écran qui lit
-/// la position, et elle seule se redessine à chaque tic du lecteur.
+/// la position, et elle seule se redessine à chaque tic du lecteur. La
+/// pastille « Veille » se pose entre ses durées.
 private struct PlayerSillage: View {
 
     @Environment(PlaybackController.self) private var player
@@ -716,7 +720,9 @@ private struct PlayerSillage: View {
             duration: player.duration,
             isPlaying: player.isPlaying,
             onSeek: player.seek(to:),
-        )
+        ) {
+            SleepTimerPill()
+        }
     }
 }
 
@@ -780,14 +786,11 @@ private struct Transport: View {
 /// « Ensuite · titre » — plutôt que de compter la file, dans l'ordre réel de
 /// lecture, aléatoire et répétition compris. En fin de file, ou quand un
 /// titre se répète, elle s'appelle « File », et ouvre la file en feuille
-/// native. Une minuterie qui court s'y ajoute (« Veille »).
+/// native.
 ///
-/// Sur une ligne, la suite cède la place : son titre finit par « … », les
-/// deux autres restent entières. Aux tailles d'accessibilité, le dock passe
-/// en colonne plutôt que de couper chaque pastille, et une pastille plus
-/// large que la colonne passe à la ligne : « Veille · 60 min » demande
-/// 366 pt à la plus grande, dans une colonne de 335 sur un iPhone de 375, et
-/// décalait toute la colonne.
+/// Sur une ligne, la suite cède la place : son titre finit par « … »,
+/// « Paroles » reste entière. Aux tailles d'accessibilité, le dock passe en
+/// colonne plutôt que de couper chaque pastille.
 private struct UpNext: View {
 
     @Environment(PlaybackController.self) private var player
@@ -798,7 +801,7 @@ private struct UpNext: View {
     let onOpenQueue: () -> Void
 
     var body: some View {
-        if isStacked {
+        if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
                 pills
                 // La place de « Paroles », gardée quand la pastille s'efface :
@@ -821,15 +824,11 @@ private struct UpNext: View {
         }
     }
 
-    /// En colonne, une pastille a toute la largeur et sait passer à la
-    /// ligne ; en ligne, seule la suite cède la place.
-    private var isStacked: Bool { dynamicTypeSize.isAccessibilitySize }
-
     private var lyricsPill: some View {
         SonicPill(title: LyricsRules.show, systemImage: "quote.bubble", isSelected: lyrics.isShown) {
             lyrics.toggle()
         }
-        .fixedSize(horizontal: !isStacked, vertical: true)
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -848,9 +847,5 @@ private struct UpNext: View {
             repeatMode: player.repeatMode,
         ))
         .layoutPriority(-1)
-        if player.sleepTimer.endsAt != nil {
-            SleepTimerPill()
-                .fixedSize(horizontal: !isStacked, vertical: true)
-        }
     }
 }

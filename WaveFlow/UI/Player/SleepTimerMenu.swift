@@ -8,7 +8,7 @@ import SwiftUI
 /// Le temps restant vient de la vue qui porte le menu, sous
 /// [SleepTimerClock] : SwiftUI bâtit le menu quand cette vue se redessine,
 /// pas à son ouverture, et un texte lu ici seul restait celui du dernier
-/// dessin — « 14 minutes » quand la pastille disait déjà 13.
+/// dessin — « 14 minutes » quand il en restait 13.
 struct SleepTimerMenuContent: View {
 
     @Environment(PlaybackController.self) private var player
@@ -49,25 +49,57 @@ struct SleepTimerClock<Content: View>: View {
     }
 }
 
-/// La pastille « Veille · 12 min » du pont, quand une minuterie court : elle
-/// ouvre le même menu que « Plus ».
+/// La pastille « Veille », entre les deux durées du sillage quand une
+/// minuterie court, comme sur Android : elle ouvre le même menu que
+/// « Plus », qui dit le temps restant, comme sa valeur pour VoiceOver.
+///
+/// Sans minuterie, elle garde sa place, vide : le sillage la mesure toujours
+/// ([Sillage]), et rien ne bouge quand on l'allume ou l'éteint. Sa largeur ne
+/// dépend pas du temps restant.
 struct SleepTimerPill: View {
 
+    @Environment(PlaybackController.self) private var player
+
     var body: some View {
-        SleepTimerClock { remaining in
-            Menu {
-                SleepTimerMenuContent(remaining: remaining)
-            } label: {
-                PillLabel(title: SleepTimerText.pill(remaining), systemImage: "moon.zzz")
-                    .foregroundStyle(Color.sonicAccent)
-                    .background(Color.sonicSurface, in: .capsule)
-                    .frame(minHeight: SonicSpacing.minTarget)
-                    .contentShape(.capsule)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(SleepTimerText.title)
-                    .accessibilityValue(SleepTimerText.status(remaining))
+        if player.sleepTimer.endsAt == nil {
+            label
+                .hidden()
+                .accessibilityHidden(true)
+        } else {
+            SleepTimerClock { remaining in
+                Menu {
+                    SleepTimerMenuContent(remaining: remaining)
+                } label: {
+                    label
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(SleepTimerText.title)
+                        .accessibilityValue(SleepTimerText.status(remaining))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
+    }
+
+    /// Compacte — le rôle des durées qui l'entourent —, dans une cible de
+    /// 44 pt. Jamais coupée : quand elle ne tient pas entre les durées, elle
+    /// a toute la largeur en dessous.
+    private var label: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "moon.zzz")
+                .font(.footnote)
+                .imageScale(.small)
+            Text(SleepTimerText.pillTitle)
+                .sonicFont(.smallMeta)
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .foregroundStyle(Color.sonicAccent)
+        .background(Color.sonicSurface, in: .capsule)
+        // Aux tailles d'accessibilité, la capsule dépasse la cible et
+        // toucherait le disque de lecture.
+        .padding(.vertical, 4)
+        .frame(minWidth: SonicSpacing.minTarget, minHeight: SonicSpacing.minTarget)
+        .contentShape(.rect)
     }
 }

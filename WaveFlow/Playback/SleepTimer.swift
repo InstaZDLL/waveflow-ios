@@ -179,7 +179,8 @@ nonisolated enum SleepTimerText {
     static let title = "Minuterie de veille"
     static let cancel = "Annuler la minuterie"
     static let idle = "Aucune minuterie : la lecture continuera."
-    /// La pastille du lecteur quand une minuterie court.
+    /// La pastille du lecteur quand une minuterie court, sans les minutes :
+    /// entre les durées du morceau, la place est comptée, et son menu les dit.
     static let pillTitle = "Veille"
 
     /// « 15 minutes », une durée proposée.
@@ -191,20 +192,8 @@ nonisolated enum SleepTimerText {
     /// pendant les dernières secondes ferait croire que la minuterie est
     /// passée sans rien faire.
     static func remaining(_ duration: Duration) -> String {
-        choice(minutes: minutes(duration))
-    }
-
-    /// Les minutes restantes, arrondies vers le haut, une au moins.
-    private static func minutes(_ duration: Duration) -> Int {
         let seconds = duration.components.seconds + (duration.components.attoseconds > 0 ? 1 : 0)
-        return max(Int((seconds + 59) / 60), 1)
-    }
-
-    /// La pastille du lecteur : « Veille · 12 min », le temps restant
-    /// arrondi comme [remaining(_:)].
-    static func pill(_ remaining: Duration?) -> String {
-        guard let remaining else { return pillTitle }
-        return "\(pillTitle) · \(minutes(remaining)) min"
+        return choice(minutes: max(Int((seconds + 59) / 60), 1))
     }
 
     /// « Arrêt dans 12 minutes », ou [idle] sans minuterie.

@@ -54,9 +54,7 @@ struct PrimaryPill: View {
 }
 
 /// L'icône et l'étiquette d'une pilule, à sa hauteur et dans ses marges.
-/// Interne plutôt que privée : la pastille « Veille » du lecteur, qui est un
-/// menu et non un bouton, la reprend.
-struct PillLabel: View {
+private struct PillLabel: View {
 
     let title: String
     let systemImage: String?
