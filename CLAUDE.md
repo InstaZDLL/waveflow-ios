@@ -275,10 +275,18 @@ et `AVPlayer` suivent la même règle. ATS laisse passer les IP privées (RFC 19
 vu : le simulateur n'a pas pu les résoudre. Il refuse une IP publique, un nom à points hors
 `.local` (`nas.lan`, même s'il mène à une IP privée) et les `100.64.0.0/10` d'un VPN comme
 Tailscale, avant toute résolution (`NSURLErrorAppTransportSecurityRequiresSecureConnection` ;
-`AVPlayer` l'enveloppe dans `AVFoundationErrorDomain` -11800). Rien ne filtre l'adresse à la
-saisie : la connexion s'ouvre dans le navigateur système, hors de ces réglages, et c'est l'échange
-du code, au retour, qu'iOS refuse. La demande d'accès au réseau local
-(`NSLocalNetworkUsageDescription`) ne paraît que sur un appareil ; ses essais sont dans
+`AVPlayer` l'enveloppe dans `AVFoundationErrorDomain` -11800).
+
+**Le serveur se vérifie avant que le navigateur s'ouvre** (`ServerConnection.signIn`,
+`AuthClient.reach`) : le navigateur système est hors de ces réglages, et laisserait taper un mot de
+passe en clair avant que l'échange du code échoue. La requête est `GET /health`, publique, sans
+jeton ni cookie, dix secondes au plus sans réponse. Toute réponse HTTP suffit, quel que soit son
+statut ; une redirection aussi, jamais suivie, que l'échange refusera. Un refus d'ATS se dit avec
+quoi faire, toute autre panne par « Serveur injoignable », et le navigateur reste fermé. L'écran
+fermé abandonne la vérification (`abandonCheck`), jamais un navigateur déjà ouvert. C'est aussi
+cette requête, et non l'échange dont le code ne sert qu'une fois, qui fait naître la demande
+d'accès au réseau local (`NSLocalNetworkUsageDescription`) : elle ne paraît que sur un appareil, et
+iOS peut refuser la requête avant la réponse (TN3179) ; ses essais sont dans
 `docs/appareil-reel.md`.
 
 Quatre règles du contrat qui ne se devinent pas en lisant le code :
