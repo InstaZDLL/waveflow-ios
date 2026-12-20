@@ -176,6 +176,30 @@ final class RemoteScrobbleTests {
         #expect(destination.announced.map(\.trackID) == Self.trackIDs)
     }
 
+    /// Mis en pause juste avant que sa fin n'arrive, le morceau laisse la
+    /// place au suivant sans le lancer : aucun signal avant le son de la
+    /// reprise.
+    @Test func announcesNothingForATrackLoadedInPause() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        sound.reachesTheEndWithItsSignalQueued()
+        player.togglePlayPause()
+        await withCheckedContinuation { done in OperationQueue.main.addOperation { done.resume() } }
+        await player.resolving?.value
+        await settle(scrobbles)
+        #expect(player.currentTrack?.remoteTrack?.song.id == Self.trackIDs[1])
+        #expect(sound.timeControlStatus == .paused)
+        #expect(destination.announced.count == 1)
+
+        player.togglePlayPause()
+        sound.soundStarts()
+        await settle(scrobbles)
+        #expect(destination.announced.map(\.trackID) == Self.trackIDs)
+    }
+
     // MARK: - Retour en arrière
 
     /// Un saut en arrière renvoie le signal : l'état posé au début expire à
@@ -386,15 +410,21 @@ final class RemoteScrobbleTests {
 /// périodique que le lecteur a posé.
 ///
 /// L'item reste celui du lecteur réel (un [NeverLoading]) : seul l'état du
-/// son est tenu à la main.
-private nonisolated final class ScriptedPlayer: AVPlayer {
+/// son est tenu à la main. `PlaybackEndTests` s'en sert aussi.
+nonisolated final class ScriptedPlayer: AVPlayer {
 
     private var sound = AVPlayer.TimeControlStatus.paused
+    /// Les lectures demandées : une lecture lancée puis coupée aussitôt ne se
+    /// voit pas dans l'état qui reste.
+    private(set) var launches = 0
     private var tick: ((CMTime) -> Void)?
 
     override var timeControlStatus: AVPlayer.TimeControlStatus { sound }
 
-    override func play() { set(.waitingToPlayAtSpecifiedRate) }
+    override func play() {
+        launches += 1
+        set(.waitingToPlayAtSpecifiedRate)
+    }
 
     override func pause() { set(.paused) }
 
@@ -418,6 +448,17 @@ private nonisolated final class ScriptedPlayer: AVPlayer {
     func reachesTheEnd() {
         set(.paused)
         NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: currentItem)
+    }
+
+    /// Comme [reachesTheEnd()], mais la fin attend son tour sur la file
+    /// principale : ce que le test fait ensuite, sans rendre la main, passe
+    /// avant elle.
+    func reachesTheEndWithItsSignalQueued() {
+        set(.paused)
+        let item = currentItem
+        OperationQueue.main.addOperation {
+            NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+        }
     }
 
     /// Les positions de `start` à `end`, toutes les demi-secondes, comme

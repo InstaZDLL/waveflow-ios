@@ -16,8 +16,17 @@ import Testing
 /// son, seulement la notification. Pas `SongFixture.song`, dont les fichiers
 /// sont dans `/tmp`, que le simulateur partage avec le Mac : un vrai `a.m4a`
 /// posé là jouerait, et la file avancerait toute seule.
-@Suite(.serialized)
-struct PlaybackEndTests {
+///
+/// Les tests d'une pause qui devance la fin prennent un [ScriptedPlayer] : ils
+/// comptent les lectures demandées et arrêtent le son comme `AVPlayer` à la
+/// fin d'un morceau. Leurs items ne chargent jamais ([NeverLoading]).
+@Suite(.serialized, .timeLimit(.minutes(1)))
+final class PlaybackEndTests {
+
+    /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
+    private let loading = NeverLoading()
+
+    deinit { loading.release() }
 
     /// Un dossier par instance, donc par test, jamais créé.
     private let nowhere = FileManager.default.temporaryDirectory
@@ -54,13 +63,22 @@ struct PlaybackEndTests {
     private func finishTheQueue(_ player: PlaybackController) async throws {
         finish(player.currentItem)
         try await waitUntil { player.reachedEnd }
-        try #require(player.reachedEnd)
     }
 
-    /// Attend que [condition] devienne vraie, deux secondes au plus.
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<40 where !condition() {
-            try await Task.sleep(for: .milliseconds(50))
+    /// Attend que [condition] devienne vraie, sans horloge à elle, comme dans
+    /// les autres suites du lecteur : la limite de temps de la suite annule le
+    /// test, et l'attente, qui l'écoute, en fait un échec nommé.
+    private func waitUntil(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: () -> Bool,
+    ) async throws {
+        while !condition() {
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                Issue.record("Condition jamais atteinte.", sourceLocation: sourceLocation)
+                throw error
+            }
         }
     }
 
@@ -178,5 +196,242 @@ struct PlaybackEndTests {
         player.seek(to: 1)
 
         #expect(!player.reachedEnd)
+    }
+
+    // MARK: - Une pause juste avant la fin
+
+    private static let account = CatalogAccount(server: URL(string: "https://192.0.2.1")!, username: "ana")
+
+    private let album = RemoteCatalogFixture.detail(RemoteCatalogFixture.album("a"), songs: 3)
+    private lazy var source = InMemoryCatalogSource(albums: [album], holder: Self.account)
+    private let sound = ScriptedPlayer()
+    private let time = ManualTime()
+    /// Les événements du système que le test poste, qu'aucun lecteur d'une
+    /// autre suite n'entend.
+    private let systemEvents = NotificationCenter()
+
+    /// Les pauses, par leurs trois chemins. Celle de l'écran verrouillé est
+    /// celle du bouton (`pausePlayback`), mais sa commande est commune à tous
+    /// les lecteurs du processus : elle n'est pas postée ici.
+    enum Pause: CaseIterable { case button, sleepTimer, interruption, lostOutput }
+
+    private func makeScriptedPlayer() -> PlaybackController {
+        let player = PlaybackController(
+            history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
+            streams: StreamResolver(source: source),
+            player: sound,
+            sleepTimer: time.sleepTimer(),
+            makeItem: { [loading] in loading.item(for: $0) },
+            systemEvents: systemEvents,
+        )
+        player.serverAccountChanged(to: Self.account)
+        return player
+    }
+
+    /// Un lecteur dont on entend « a », premier de trois fichiers.
+    private func hearingTheFirstSong() async throws -> PlaybackController {
+        let player = makeScriptedPlayer()
+        player.play(songs + [missing("c.m4a")], startIndex: 0)
+        try await soundStarts(player)
+        return player
+    }
+
+    /// Un lecteur dont on entend le premier morceau de l'album du serveur.
+    private func hearingTheFirstTrack() async throws -> PlaybackController {
+        let player = makeScriptedPlayer()
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await player.resolving?.value
+        try await soundStarts(player)
+        return player
+    }
+
+    /// Le son commence, et l'écran du lecteur montre la lecture — ce que vise
+    /// l'appui sur le bouton.
+    private func soundStarts(_ player: PlaybackController) async throws {
+        sound.soundStarts()
+        try await waitUntil { player.isPlaying }
+    }
+
+    /// Laisse passer ce qui attendait sur la file principale, dans l'ordre.
+    private func mainQueueTurn() async {
+        await withCheckedContinuation { done in
+            OperationQueue.main.addOperation { done.resume() }
+        }
+    }
+
+    /// Le morceau finit, et la pause passe avant que sa fin ne soit traitée.
+    ///
+    /// Bouton et système : la fin attend sur la file principale, la pause la
+    /// devance dans le même tour. La minuterie se réveille dans une tâche, qui
+    /// rend la main : la fin n'est postée qu'ensuite, et le lecteur voit la
+    /// même suite, la pause puis la fin.
+    private func pauseBeforeTheEndIsHandled(_ player: PlaybackController, by pause: Pause) async throws {
+        switch pause {
+        case .button:
+            sound.reachesTheEndWithItsSignalQueued()
+            player.togglePlayPause()
+        case .sleepTimer:
+            player.sleepTimer.start(minutes: 15)
+            try await time.sleepRequested(1)
+            let waiting = player.sleepTimer.waiting
+            time.advance(to: .seconds(900))
+            await waiting?.value
+            sound.reachesTheEnd()
+        case .interruption:
+            sound.reachesTheEndWithItsSignalQueued()
+            postInterruption()
+        case .lostOutput:
+            sound.reachesTheEndWithItsSignalQueued()
+            systemEvents.post(
+                name: AVAudioSession.routeChangeNotification,
+                object: nil,
+                userInfo: [
+                    AVAudioSessionRouteChangeReasonKey:
+                        AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+                ],
+            )
+        }
+        await mainQueueTurn()
+    }
+
+    private func postInterruption() {
+        systemEvents.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue],
+        )
+    }
+
+    /// La file avance, mais rien ne se lance ; la reprise joue le suivant, et
+    /// l'enchaînement repart.
+    @Test(arguments: Pause.allCases)
+    func pauseBeforeTheEndLoadsTheNextSongInPause(pause: Pause) async throws {
+        let player = try await hearingTheFirstSong()
+
+        try await pauseBeforeTheEndIsHandled(player, by: pause)
+
+        #expect(player.currentSong?.id == "b.m4a")
+        #expect(player.currentItem != nil)
+        #expect(player.position == 0)
+        #expect(!player.isPlaying)
+        #expect(!player.reachedEnd)
+        #expect(sound.timeControlStatus == .paused)
+        #expect(sound.launches == 1)
+
+        player.togglePlayPause()
+        try await soundStarts(player)
+        #expect(player.isPlaying)
+        #expect(sound.launches == 2)
+        sound.reachesTheEnd()
+        #expect(player.currentSong?.id == "c.m4a")
+        #expect(sound.launches == 3)
+    }
+
+    /// « Répéter le morceau » : il revient à 0:00 et y attend la reprise.
+    @Test func pauseBeforeTheEndOfARepeatedSongWaitsAtItsStart() async throws {
+        let player = try await hearingTheFirstSong()
+        while player.repeatMode != .one { player.cycleRepeatMode() }
+        sound.plays(through: 1)
+        #expect(player.position == 1)
+
+        try await pauseBeforeTheEndIsHandled(player, by: .button)
+        try await waitUntil { player.position == 0 }
+
+        #expect(player.currentSong?.id == "a.m4a")
+        #expect(!player.isPlaying)
+        #expect(sound.launches == 1)
+
+        player.togglePlayPause()
+        #expect(sound.launches == 2)
+    }
+
+    /// Au dernier morceau, la file est allée au bout : « Écoute terminée ».
+    @Test func pauseBeforeTheEndOfTheLastSongEndsTheQueue() async throws {
+        let player = makeScriptedPlayer()
+        player.play(songs, startIndex: 1)
+        try await soundStarts(player)
+
+        try await pauseBeforeTheEndIsHandled(player, by: .button)
+
+        #expect(player.reachedEnd)
+        #expect(player.currentSong?.id == "b.m4a")
+        #expect(!player.isPlaying)
+        #expect(sound.launches == 1)
+    }
+
+    /// Le morceau suivant du serveur demande son ticket à son chargement,
+    /// comme toujours, et attend en pause ; la reprise joue l'item qu'il a
+    /// déjà, sans autre ticket.
+    @Test(arguments: Pause.allCases)
+    func pauseBeforeTheEndLoadsTheNextTrackInPause(pause: Pause) async throws {
+        let player = try await hearingTheFirstTrack()
+
+        try await pauseBeforeTheEndIsHandled(player, by: pause)
+        await player.resolving?.value
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.currentItem != nil)
+        #expect(!player.isPlaying)
+        #expect(sound.launches == 1)
+
+        player.togglePlayPause()
+        #expect(sound.launches == 2)
+        #expect(source.calls == [.streamTicket(trackID: "a-1"), .streamTicket(trackID: "a-2")])
+    }
+
+    /// Le morceau a fini, le suivant attend son ticket : un appel tombe à ce
+    /// moment-là, et l'arrivée du ticket ne lance rien.
+    @Test func interruptionDuringTheNextTicketLoadsInPause() async throws {
+        let player = try await hearingTheFirstTrack()
+        source.hold()
+        sound.reachesTheEnd()
+        let ticket = player.resolving
+        #expect(player.isPlaying)
+
+        postInterruption()
+        source.releaseHeld()
+        await ticket?.value
+
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.currentItem != nil)
+        #expect(!player.isPlaying)
+        #expect(sound.launches == 1)
+    }
+
+    /// Une file orpheline se vide à la fin de son morceau, en pause ou non.
+    @Test func pauseBeforeTheEndOfAnOrphanedTrackClearsTheQueue() async throws {
+        let player = try await hearingTheFirstTrack()
+        player.serverAccountChanged(to: nil)
+
+        try await pauseBeforeTheEndIsHandled(player, by: .button)
+
+        #expect(player.currentTrack == nil)
+        #expect(!player.isPlaying)
+        #expect(sound.launches == 1)
+        #expect(source.calls == [.streamTicket(trackID: "a-1")])
+    }
+
+    enum Launch: CaseIterable { case resume, next, jump, newQueue }
+
+    /// Une pause ne vaut que jusqu'au lancement suivant, quel qu'il soit : le
+    /// morceau relancé enchaîne à sa fin.
+    @Test(arguments: Launch.allCases)
+    func launchAfterAPauseChainsAgain(launch: Launch) async throws {
+        let player = try await hearingTheFirstSong()
+        postInterruption()
+        #expect(!player.isPlaying)
+
+        switch launch {
+        case .resume: player.togglePlayPause()
+        case .next: player.skipNext()
+        case .jump: player.jump(toPosition: 2)
+        case .newQueue: player.play(songs, startIndex: 0)
+        }
+        try await soundStarts(player)
+        #expect(sound.launches == 2)
+        sound.reachesTheEnd()
+
+        #expect(player.currentSong?.id == (launch == .next || launch == .jump ? "c.m4a" : "b.m4a"))
+        #expect(sound.launches == 3)
     }
 }
