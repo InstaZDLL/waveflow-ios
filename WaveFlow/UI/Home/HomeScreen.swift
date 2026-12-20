@@ -140,7 +140,7 @@ struct HomePage: View {
         .sourcePicker()
     }
 
-    /// La largeur de la colonne : celle de l'écran, bornée sur un iPad.
+    /// La largeur de la colonne : celle de l'écran, bornée.
     private var columnWidth: Double { min(width, HomeLayout.maxWidth) }
 
     private var gutter: CGFloat { SonicSpacing.gutter(forWidth: columnWidth) }

@@ -417,9 +417,9 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
   (artistes, titres, playlists) sur deux colonnes dès 680 dp, et met la
   pochette de l'en-tête à côté du nom dès 600 dp (`COLLECTION_SIDE_BY_SIDE`).
   iOS ne reprend ni l'un ni l'autre : les lignes restent sur une colonne et
-  l'en-tête empilé, sur iPhone en paysage comme sur iPad (la cible couvre
-  les deux). Seule la grille d'albums gagne des colonnes avec la largeur —
-  celle du contenu, marges de sécurité retirées.
+  l'en-tête empilé, en paysage compris (l'app ne vise que l'iPhone). Seule la
+  grille d'albums gagne des colonnes avec la largeur — celle du contenu,
+  marges de sécurité retirées.
 - **Menus de ligne** : *Ajouter à une playlist*, *Voir l'album*, *Voir
   l'artiste* ; la page d'un album n'a pas « Voir l'album », celle d'un artiste
   pas « Voir l'artiste ». Sur la page d'une playlist, *Retirer de la
@@ -430,8 +430,7 @@ Les sections « Bibliothèque » et « Album » de la spec, sur iOS :
 Les sections « Accueil » et « Réglages » de la spec, sur iOS :
 
 - **L'accueil est le premier onglet**, ouvert au lancement. Sa colonne reste
-  centrée et bornée (840 pt), comme sur Android ; rien n'est encore décidé
-  pour l'iPad.
+  centrée et bornée (840 pt), comme sur Android.
 - **Chaque bloc n'apparaît qu'avec des données réelles.** Une bibliothèque
   vide ne montre que la salutation et l'invitation à importer ; une
   bibliothèque illisible, son erreur et « Réessayer ». Dans ces deux cas,
@@ -497,8 +496,8 @@ Les sections « Accueil » et « Réglages » de la spec, sur iOS :
 galerie), au simulateur iPhone 17 Pro, iOS 27.2. **Aucune capture d'Android
 n'existe sur ce Mac** : chaque écran a été confronté à la spec d'Android et,
 quand elle ne suffisait pas, à son code (`app/src/main/java/app/waveflow/ui/`),
-jamais à une image. L'iPad est hors de cette passe, et rien n'y a été
-mesuré des performances.
+jamais à une image. Rien n'y a été mesuré des performances. L'iPad en était
+exclu ; il est depuis hors de la cible (iPhone seul).
 
 ### Méthode
 
@@ -611,7 +610,7 @@ Les questions que la passe a soulevées, tranchées le 11 décembre 2026 :
 ### Hors de portée du simulateur
 
 VoiceOver écouté, un appareil physique (rendu des polices, verre, haptique),
-l'iPad, les performances, l'état connecté au serveur.
+les performances, l'état connecté au serveur.
 
 ## 13. Catalogue distant
 

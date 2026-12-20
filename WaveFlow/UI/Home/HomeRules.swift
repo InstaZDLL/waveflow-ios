@@ -342,8 +342,8 @@ nonisolated struct HomeContent: Hashable, Sendable {
 
 nonisolated enum HomeLayout {
 
-    /// La colonne de l'accueil, au plus : sur un iPad ou un iPhone en
-    /// paysage, la reprise étirée sur toute la largeur laisserait un grand
+    /// La colonne de l'accueil, au plus : sur un écran plus large, la
+    /// reprise étirée sur toute la largeur laisserait un grand
     /// vide entre la pochette et le disque.
     static let maxWidth = 840.0
 
