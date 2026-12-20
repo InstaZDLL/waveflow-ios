@@ -70,7 +70,8 @@ nonisolated struct LyricsListPayload: Decodable, Sendable {
     /// première qui porte du texte, sans la rejuger. Une feuille dite
     /// synchronisée dont une ligne n'a pas de début se montre en paroles
     /// simples : suivre la position supposerait d'inventer l'instant qui
-    /// manque.
+    /// manque. Un début est ramené à ce qu'un `.lrc` peut porter
+    /// ([Lrc.maxTimestamp]) : un appui sur la ligne y envoie le lecteur.
     var lyrics: Lyrics? {
         guard let sheet = sheets.first(where: { $0.lines.contains { !$0.value.trimmingWhitespace().isEmpty } })
         else { return nil }
@@ -79,7 +80,7 @@ nonisolated struct LyricsListPayload: Decodable, Sendable {
             return .synced(
                 zip(sheet.lines, starts).enumerated()
                     .map { (rank: $0.offset, line: SyncedLine(
-                        start: Int(clamping: max($0.element.1, 0)),
+                        start: Int(min(max($0.element.1, 0), Int64(Lrc.maxTimestamp))),
                         text: $0.element.0.value.trimmingWhitespace(),
                     )) }
                     .sorted { ($0.line.start, $0.rank) < ($1.line.start, $1.rank) }

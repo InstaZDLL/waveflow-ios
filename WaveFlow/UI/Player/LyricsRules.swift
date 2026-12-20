@@ -42,8 +42,15 @@ nonisolated enum LyricsRules {
     /// publiée par le lecteur, prolongée du temps écoulé depuis — **au plus
     /// un tic**. Au-delà, un lecteur qui cale sans le dire ferait défiler
     /// des paroles qu'il ne chante pas (P13). En pause, celle du lecteur.
+    ///
+    /// Bornée à ce qu'on écrit d'une durée ([longestWrittenDuration], plus que
+    /// l'instant de n'importe quelle ligne) **avant** la conversion :
+    /// `Int(_:)` plante sur un `.nan`, un infini ou une valeur qu'un `Int` ne
+    /// tient pas, et un saut dans un morceau sans durée connue n'a pas de
+    /// borne haute.
     static func followedPosition(last: TimeInterval, elapsed: Duration, playing: Bool) -> Int {
-        let base = Int((max(last, 0) * 1000).rounded(.down))
+        let seconds = last.isFinite ? min(max(last, 0), TimeInterval(longestWrittenDuration)) : 0
+        let base = Int((seconds * 1000).rounded(.down))
         guard playing else { return base }
         let ahead = min(max(elapsed, .zero), positionTick)
         return base + Int(ahead / .milliseconds(1))

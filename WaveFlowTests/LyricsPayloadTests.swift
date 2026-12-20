@@ -59,14 +59,14 @@ struct LyricsPayloadTests {
         #expect(try lyrics(json) == .plain(["Un", "Deux"]))
     }
 
-    /// Un début négatif tombe à zéro ; un début hors d'un `Int` ne fait pas
-    /// planter la lecture.
+    /// Un début négatif tombe à zéro ; un début démesuré, au plus grand qu'un
+    /// `.lrc` puisse porter.
     @Test func clampsOutOfRangeStarts() throws {
         let json = """
         {"trackId":"t1","structuredLyrics":[{"synced":true,"line":[{"start":-5,"value":"Un"},{"start":9223372036854775807,"value":"Fin"}]}]}
         """
 
-        #expect(try lyrics(json) == .synced([SyncedLine(start: 0, text: "Un"), SyncedLine(start: Int.max, text: "Fin")]))
+        #expect(try lyrics(json) == .synced([SyncedLine(start: 0, text: "Un"), SyncedLine(start: Lrc.maxTimestamp, text: "Fin")]))
     }
 
     @Test(arguments: [

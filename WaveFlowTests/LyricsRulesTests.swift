@@ -47,6 +47,19 @@ struct LyricsRulesTests {
         #expect(LyricsRules.followedPosition(last: -1, elapsed: .zero, playing: false) == 0)
     }
 
+    /// Une position qu'un `Int` ne tiendrait pas — un saut dans un morceau
+    /// sans durée connue — ne fait pas planter l'app, prolongée ou non ; et
+    /// la borne passe le plus grand instant d'une ligne, celui d'un `SYLT`.
+    @Test func followsAPositionNoIntCanHold() {
+        let longest = longestWrittenDuration * 1000
+
+        #expect(LyricsRules.followedPosition(last: TimeInterval(Int.max) / 1000, elapsed: .zero, playing: false) == longest)
+        #expect(LyricsRules.followedPosition(last: .greatestFiniteMagnitude, elapsed: .seconds(1), playing: true) == longest + 500)
+        #expect(LyricsRules.followedPosition(last: .infinity, elapsed: .zero, playing: false) == 0)
+        #expect(LyricsRules.followedPosition(last: .nan, elapsed: .zero, playing: false) == 0)
+        #expect(longest > max(Int(UInt32.max), Lrc.maxTimestamp))
+    }
+
     /// La chantée pleine ; à venir, de moins en moins ; déjà chantées, plus
     /// effacées encore ; pendant un parcours, toutes à égalité.
     @Test func fadesLinesWithDistance() {
