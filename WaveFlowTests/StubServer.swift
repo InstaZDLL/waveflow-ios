@@ -28,6 +28,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     private var waiters: [(id: UUID, path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
     private var redirects: [String: URL] = [:]
+    private var openHeaders: [String: String]?
     private var heldDeliveries: [@Sendable () -> Void] = []
     private var stops = 0
     private var stopWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Never>)] = []
@@ -54,13 +55,32 @@ nonisolated final class StubServer: @unchecked Sendable {
     /// Installe la réponse à rendre. Sans elle, une requête échoue franchement
     /// plutôt que de tomber sur celle d'un autre test.
     func respond(_ handler: @escaping @Sendable (URLRequest) -> (Int, Data)) {
-        lock.withLock { self.handler = handler }
+        lock.withLock {
+            self.handler = handler
+            openHeaders = nil
+        }
     }
 
     /// Rend `status` et `body` à chaque requête.
     func respond(status: Int, body: Data = Data()) {
         respond { _ in (status, body) }
     }
+
+    /// Rend `status`, `headers` et `body` à chaque requête, **sans jamais
+    /// terminer la réponse** : d'autres octets restent attendus.
+    ///
+    /// Ce qu'il faut pour prouver qu'un client agit pendant la réception :
+    /// celui qui attendrait la fin du corps ne répondrait jamais. Le test
+    /// s'arrête alors à la limite de temps de sa suite, qui annule la requête.
+    func respondWithoutEnding(status: Int, headers: [String: String] = [:], body: Data = Data()) {
+        lock.withLock {
+            handler = { _ in (status, body) }
+            openHeaders = headers
+        }
+    }
+
+    /// Les en-têtes d'une réponse à laisser ouverte, `nil` si elle se termine.
+    fileprivate var headersOfOpenResponse: [String: String]? { lock.withLock { openHeaders } }
 
     /// Redirige (307) les requêtes de `path` vers `target`, comme un relais
     /// qui renvoie vers sa page de connexion. Si `URLSession` suit, la requête
@@ -328,6 +348,7 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
 
         do {
             let url = request.url!
+            let openHeaders = stub?.headersOfOpenResponse
             let deliver: @Sendable (Int, Data) -> Void = { [weak self] status, body in
                 guard let self, !self.isStopped else { return }
 
@@ -335,11 +356,11 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
                     url: url,
                     statusCode: status,
                     httpVersion: "HTTP/1.1",
-                    headerFields: ["Content-Type": "application/json"],
+                    headerFields: ["Content-Type": "application/json"].merging(openHeaders ?? [:]) { $1 },
                 )!
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 self.client?.urlProtocol(self, didLoad: body)
-                self.client?.urlProtocolDidFinishLoading(self)
+                if openHeaders == nil { self.client?.urlProtocolDidFinishLoading(self) }
             }
 
             guard let stub, try stub.serve(request, deliver: deliver) else {

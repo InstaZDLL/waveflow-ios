@@ -335,16 +335,21 @@ final class CatalogClient: CatalogSource {
         guard outgoing.beforeSending() else { throw OutgoingRequest.Withdrawn() }
         let refusesRedirects = method != "GET" || outgoing.refusesRedirects
 
-        let (data, response): (Data, URLResponse)
+        let delegate = refusesRedirects ? RedirectRefusal.shared : nil
+
+        // `nil` : le corps passe la limite de la requête, et n'a pas été gardé.
+        let received: Data?
+        let response: URLResponse
         do {
             // Une écriture ne suit jamais une redirection : un 307 renverrait
             // son corps et son identifiant d'opération à l'adresse désignée,
             // un autre hôte peut-être. Le 3xx revient tel quel. Une lecture
             // qui le demande non plus (`refusesRedirects`).
-            (data, response) = try await session.data(
-                for: request,
-                delegate: refusesRedirects ? RedirectRefusal.shared : nil,
-            )
+            if let limit = outgoing.maxResponseBytes {
+                (received, response) = try await Self.receive(request, upTo: limit, by: session, delegate: delegate)
+            } else {
+                (received, response) = try await session.data(for: request, delegate: delegate)
+            }
         } catch let error as URLError where error.code == .cancelled {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
             // réseau, et ne doit pas s'afficher comme telle.
@@ -352,6 +357,10 @@ final class CatalogClient: CatalogSource {
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // Un refus au corps trop gros reste ce refus : son statut suffit à le
+        // dire — le 401 se rejoue, le 429 n'est pas une absence —, et seul son
+        // code est perdu.
+        let data = received ?? Data()
 
         // Une écriture redirigée — par un relais vers sa page de connexion —
         // n'est pas remise, et une lecture qui refuse les redirections n'en
@@ -371,6 +380,7 @@ final class CatalogClient: CatalogSource {
             }
             throw error
         }
+        guard received != nil else { throw OutgoingRequest.ResponseTooLarge() }
 
         if Payload.self == NoContent.self, let none = NoContent() as? Payload {
             // Le serveur rend 204 à chaque écriture et à l'accusé, rejeu
@@ -380,6 +390,45 @@ final class CatalogClient: CatalogSource {
             return none
         }
         return try JSONDecoder().decode(Payload.self, from: data)
+    }
+
+    /// La réponse à `request`, son corps limité à `limit` octets : `nil` à sa
+    /// place s'il les passe, le transfert arrêté aussitôt.
+    ///
+    /// `data(for:)` ne rend la main qu'une fois tout reçu : borner ensuite ne
+    /// protégerait de rien. La longueur annoncée évite de lire ce qui sera
+    /// refusé, mais ne fait pas foi — absente d'une réponse compressée,
+    /// mensongère chez un serveur hostile — : ce sont les octets reçus, déjà
+    /// décompressés, qui comptent.
+    ///
+    /// Hors du fil de l'appelant (`@concurrent`) : `AsyncBytes` se lit octet
+    /// par octet, et deux millions de tours n'ont rien à faire sur le main
+    /// actor. Les `cancel()` disent l'arrêt plutôt que de s'en remettre à la
+    /// disparition d'`AsyncBytes`, qui arrête aussi le transfert (mesuré) sans
+    /// que rien ne le documente ; garde non éprouvée, donc.
+    @concurrent
+    private nonisolated static func receive(
+        _ request: URLRequest,
+        upTo limit: Int,
+        by session: URLSession,
+        delegate: (any URLSessionTaskDelegate)?,
+    ) async throws -> (Data?, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
+        guard response.expectedContentLength <= Int64(limit) else {
+            bytes.task.cancel()
+            return (nil, response)
+        }
+        // Un tableau plutôt qu'un `Data`, dont l'ajout octet par octet coûte
+        // plus cher.
+        var body: [UInt8] = []
+        for try await byte in bytes {
+            guard body.count < limit else {
+                bytes.task.cancel()
+                return (nil, response)
+            }
+            body.append(byte)
+        }
+        return (Data(body), response)
     }
 
     /// La réponse vient-elle de l'adresse demandée ? À l'écriture près

@@ -14,6 +14,15 @@ import Foundation
 /// dans le harnais Linux.
 nonisolated struct LyricsListPayload: Decodable, Sendable {
 
+    /// La plus grosse réponse lue, en octets de JSON.
+    ///
+    /// Le serveur borne un fichier de paroles à 1 Mio, ce qui donne, en lignes
+    /// ordinaires, 1,3 à 1,6 Mio de JSON : une telle feuille passe. Il rend
+    /// pourtant toutes celles du morceau, et des horodatages répétés en
+    /// étendent une jusqu'à 8 Mio : en théorie, une réponse honnête peut être
+    /// refusée. Une chanson, elle, tient en 5 à 25 Kio.
+    static let maxBytes = 2 << 20
+
     let sheets: [Sheet]
 
     struct Sheet: Decodable, Sendable {

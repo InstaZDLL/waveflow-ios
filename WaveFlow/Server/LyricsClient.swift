@@ -26,6 +26,7 @@ extension CatalogClient {
             // il ferait garder le morceau pour « sans paroles » (P7).
             separatesSessionFailures: true,
             refusesRedirects: true,
+            maxResponseBytes: LyricsListPayload.maxBytes,
         )
         do {
             let (list, _): (LyricsListPayload, ServerAddress) = try await call(
@@ -38,6 +39,10 @@ extension CatalogClient {
         } catch ServerError.notFound {
             // Un morceau inconnu ou devenu inaccessible n'a pas de paroles à
             // montrer : une absence, comme sur Android.
+            return nil
+        } catch is OutgoingRequest.ResponseTooLarge {
+            // Au-delà de la limite, ce ne sont pas des paroles : une absence,
+            // comme un `.lrc` voisin trop gros (`SidecarLyrics`).
             return nil
         }
     }

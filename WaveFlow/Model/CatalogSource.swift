@@ -91,9 +91,10 @@ protocol CatalogSource: AnyObject {
 
     /// `GET /api/v2/tracks/{id}/lyrics` : les paroles du morceau `trackID`,
     /// la première feuille du serveur (P4), ou `nil` s'il n'en a pas — liste
-    /// vide, ou morceau inconnu ou inaccessible (404). Tout autre refus lève
-    /// son erreur, un `429` compris : ce n'est pas une absence, et il ne doit
-    /// pas se garder comme telle.
+    /// vide, morceau inconnu ou inaccessible (404), ou réponse trop grosse
+    /// pour être des paroles (`LyricsListPayload.maxBytes`). Tout autre refus
+    /// lève son erreur, un `429` compris : ce n'est pas une absence, et il ne
+    /// doit pas se garder comme telle.
     ///
     /// `account` est le compte de la file : comme pour
     /// [streamTicket(trackID:for:)], **aucune demande ne part sous un

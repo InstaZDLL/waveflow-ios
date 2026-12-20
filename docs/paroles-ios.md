@@ -58,6 +58,23 @@ pas : un `.lrc` déposé à côté d'un morceau déjà regardé sans paroles ne
 paraît qu'une fois ce morceau sorti des 32 gardés, ou au lancement suivant.
 Le lot de l'import des `.lrc` s'en chargera.
 
+### P4 — la réponse du serveur est bornée
+
+Au-delà de **2 Mio de JSON** (`LyricsListPayload.maxBytes`), la réponse n'est
+pas lue : le morceau est dit sans paroles, comme un fichier de l'appareil
+dont le `.lrc` voisin passe 1 Mio. La limite agit pendant la réception
+(`OutgoingRequest.maxResponseBytes`) : le transfert s'arrête à la longueur
+annoncée ou, si elle manque ou ment, au premier octet de trop, compté après
+décompression. Un refus au corps trop gros garde son statut : un `429` reste
+« pas maintenant ». Seules les paroles ont cette limite.
+
+Le serveur borne un fichier de paroles à 1 Mio, soit 1,3 à 1,6 Mio de JSON en
+lignes ordinaires ; une chanson tient en 5 à 25 Kio (calculé sur la forme de
+la réponse). Il peut dépasser 2 Mio sans être fautif, puisqu'il rend toutes
+les feuilles du morceau et étend les horodatages répétés jusqu'à 8 Mio : il
+faudrait par exemple trois transcriptions de dix heures de parole. Ce
+morceau-là se montrerait sans paroles.
+
 ### P4 bis — la file orpheline
 
 Une file qui a quitté son compte — déconnexion, autre compte, même si le

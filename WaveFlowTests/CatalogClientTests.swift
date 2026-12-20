@@ -849,6 +849,98 @@ struct CatalogClientTests {
         #expect(stub.served.isEmpty)
     }
 
+    /// Les paroles, suivies d'espaces que le JSON ignore jusqu'à `count`
+    /// octets.
+    private static func paddedLyrics(to count: Int) -> Data {
+        let json = Data(lyricsJSON.utf8)
+        return json + Data(repeating: 0x20, count: count - json.count)
+    }
+
+    /// La limite est comprise : au dernier octet près, la réponse se lit.
+    @Test func readsLyricsThatJustFitTheLimit() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.paddedLyrics(to: LyricsListPayload.maxBytes))
+
+        let lyrics = try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener)
+
+        #expect(lyrics == .synced([SyncedLine(start: 1_000, text: "Un")]))
+    }
+
+    /// Une longueur annoncée au-delà de la limite se refuse avant le premier
+    /// octet du corps, qui n'arrive ici jamais. Une absence, comme un `.lrc`
+    /// voisin trop gros.
+    @Test func refusesLyricsAnnouncedTooLargeBeforeTheirBody() async throws {
+        let stub = StubServer()
+        stub.respondWithoutEnding(
+            status: 200,
+            headers: ["Content-Length": String(LyricsListPayload.maxBytes + 1)],
+        )
+
+        #expect(try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener) == nil)
+        try await stub.requestStopped()
+    }
+
+    /// Sans longueur annoncée, ou avec une fausse, le premier octet de trop
+    /// arrête le transfert : la réponse n'a pas de fin, et un client qui
+    /// l'attendrait pour juger ne rendrait jamais la main.
+    @Test(arguments: [[:], ["Content-Length": "10"]])
+    func stopsReceivingLyricsPastTheLimit(headers: [String: String]) async throws {
+        let stub = StubServer()
+        stub.respondWithoutEnding(
+            status: 200,
+            headers: headers,
+            body: Self.paddedLyrics(to: LyricsListPayload.maxBytes + 1),
+        )
+
+        #expect(try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener) == nil)
+        try await stub.requestStopped()
+    }
+
+    /// Un refus au corps démesuré reste un refus : en faire une absence
+    /// dirait qu'il n'y a pas de paroles, quand le serveur a dit « plus
+    /// tard ».
+    @Test func keepsTheStatusOfAnOversizedRefusal() async throws {
+        let stub = StubServer()
+        stub.respondWithoutEnding(status: 429, body: Self.paddedLyrics(to: LyricsListPayload.maxBytes + 1))
+
+        await #expect(throws: ServerError.rateLimited) {
+            try await make(stub).lyrics(trackID: CatalogJSON.songID, for: listener)
+        }
+        try await stub.requestStopped()
+    }
+
+    /// Annulée alors qu'un début de corps est déjà remis à `URLSession`, la
+    /// demande arrête le transfert et se dit annulée, pas en panne.
+    @Test func cancelsLyricsWhoseBodyIsStillArriving() async throws {
+        let stub = StubServer()
+        stub.respondWithoutEnding(status: 200, body: Data(Self.lyricsJSON.utf8))
+        stub.hold(path: "/api/v2/tracks/\(CatalogJSON.songID)/lyrics")
+        let client = make(stub)
+
+        let lyrics = Task { try await client.lyrics(trackID: CatalogJSON.songID, for: listener) }
+        try await stub.requestReceived()
+        stub.releaseHeld()
+        lyrics.cancel()
+
+        // Avant d'attendre la tâche : une annulation qui n'atteindrait pas le
+        // réseau la laisserait pendre, et cette attente-ci écoute la limite de
+        // la suite.
+        try await stub.requestStopped()
+        await #expect(throws: CancellationError.self) { try await lyrics.value }
+    }
+
+    /// La limite est celle des paroles seules : une page du catalogue plus
+    /// grosse se lit comme avant.
+    @Test func readsACatalogPageOfAnySize() async throws {
+        let stub = StubServer()
+        let page = Data("[\(CatalogJSON.album)]".utf8)
+        stub.respond(status: 200, body: page + Data(repeating: 0x20, count: LyricsListPayload.maxBytes))
+
+        let albums = try await make(stub).albums(offset: 0, limit: 50)
+
+        #expect(albums.map(\.title) == ["Homogenic"])
+    }
+
     // MARK: - Fixtures
 
     /// Un autre compte du même serveur. `expiresIn` sous la marge de
