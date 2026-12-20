@@ -220,9 +220,11 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
   temps restant. Quand les durées du morceau, à la taille de texte choisie,
   ne lui laissent pas sa place, elle passe sur sa propre ligne, dessous
   (#144 d'Android) ; cette place est réservée sans minuterie aussi, et rien ne
-  bouge quand on l'allume. Sa cible de 44 pt commence 4 pt sous le trait : la
-  zone du sillage remonte d'autant (18 pt) au-dessus du trait, et garde son
-  bas de part et d'autre de la pastille.
+  bouge quand on l'allume. Entre les durées, sa cible de 44 pt commence 4 pt
+  sous le trait et prend 18 pt au bas de la zone du sillage, qui garde ce bas
+  de part et d'autre de la pastille ; sur sa propre ligne, elle commence au
+  moins 22 pt sous le trait, hors de cette zone. Dans les deux cas, la zone
+  remonte de 18 pt au-dessus du trait.
 - **Menus de ligne** : le menu « ⋯ » de `TrackRow` est le chemin visible ;
   l'appui long (`contextMenu`) et le balayage (`swipeActions`) restent les
   gestes d'iOS pour les mêmes actions.
