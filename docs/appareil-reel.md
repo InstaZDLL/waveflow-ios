@@ -29,22 +29,46 @@ pas comme d'habitude.
 
 ## Quelle adresse pour le serveur
 
+Le plus simple est l'adresse `https://` que tu ouvres d'habitude dans un
+navigateur : elle marche partout, à la maison comme dehors.
+
+Une adresse locale se tape en entier, `http://` et **port** compris :
+`http://192.168.1.10:4533`, avec l'IP de ton serveur à la place.
+
+- `http://` : si tu ne l'écris pas, l'app essaie en `https://`, et un serveur
+  local n'y répond en général pas.
+- `:4533` : c'est le port de WaveFlow, sauf si tu l'as changé. Sans lui, l'app
+  dit « Serveur injoignable » à chaque essai, ou ouvre la page d'un autre
+  service de la même machine. On ne l'omet que si un relais
+  (Caddy, nginx…) répond à cette adresse sur les ports habituels, 80 pour
+  `http://` et 443 pour `https://`.
+
 | Adresse | Avec `http://` | Avec `https://` |
 |---|---|---|
-| IP du réseau local (`192.168.…`, `10.…`, `172.16.…` à `172.31.…`) | oui | oui |
-| nom en `.local` (`mon-mac.local`) | oui | oui |
-| nom sans point (`nas`) | oui | oui |
-| adresse Internet, nom ou IP | **refusée par iOS** | oui |
-| IP d'un VPN de type Tailscale (`100.64.…` à `100.127.…`) | **refusée par iOS** | oui |
-| nom à points du réseau local (`nas.lan`, `serveur.home.arpa`) | **refusée par iOS** | oui |
+| IP du réseau local (`192.168.…`, `10.…`, `172.16.…` à `172.31.…`) | oui | si certificat |
+| nom en `.local` (`mon-mac.local`) | oui | si certificat |
+| nom sans point (`nas`) | oui | si certificat |
+| adresse Internet, nom ou IP | **refusée par iOS** | si certificat |
+| IP d'un VPN de type Tailscale (`100.64.…` à `100.127.…`) | **refusée par iOS** | si certificat |
+| nom à points du réseau local (`nas.lan`, `serveur.home.arpa`) | **refusée par iOS** | si certificat |
 
-Sans `http://` devant, l'app essaie en `https://`.
+« Si certificat » : le serveur, ou le relais devant lui, doit présenter un
+certificat reconnu par l'iPhone **pour cette adresse-là**. C'est le cas d'une
+adresse publique qui s'ouvre sans avertissement dans Safari ; rarement celui
+d'une IP ou d'un nom local. Sinon l'app dit aussi « Serveur injoignable ».
+
+**Si ton serveur a une adresse publique**, il peut refuser les autres. Quand
+son réglage `WAVEFLOW_PUBLIC_URL` est rempli, on ne se connecte que depuis
+cette adresse : par l'IP locale, la page de connexion s'ouvre, mais refuse la
+connexion en disant que le serveur n'accepte pas cette adresse (avant sa
+version 2.4, en parlant à tort d'un mauvais mot de passe). Ce n'est pas un
+défaut de l'app.
 
 Mesuré au simulateur, sous iOS 26.5 et 27.2, avec un faux serveur : les
 requêtes de l'app comme la lecture du son suivent la même règle. Pour les noms
 en `.local` et sans point, seule la règle d'iOS a été vue — il les laisse
 passer ; aucun échange n'a pu être mené au bout, le Mac ne laissant pas le
-simulateur chercher ces noms. C'est le premier essai à faire.
+simulateur chercher ces noms. Un iPhone, lui, peut le montrer.
 
 ## Les essais
 
@@ -52,14 +76,20 @@ Pour chacun : le geste, puis ce qu'on doit voir. « Le serveur » est le tien.
 
 ### 1. Se connecter au serveur
 
+Ces essais se font **déconnecté** : c'est là que l'app demande une adresse. Si
+le catalogue paraît, va d'abord dans *Compte → Se déconnecter*. Supprimer puis
+réinstaller l'app n'y change rien : elle se souvient en général de la
+connexion, alors que la musique importée et les playlists sont perdues.
+
 | Geste | Ce qu'on doit voir |
 |---|---|
-| Wi-Fi de la maison, écran Serveur, adresse `http://` suivie de l'IP du serveur, *Se connecter* | **Avant** le navigateur, iOS demande une fois l'accès au réseau local, avec la phrase « WaveFlow se connecte à ton serveur de musique quand il est sur ton réseau local. » : accepte. **Il est possible que l'app dise alors « Serveur injoignable. »**, iOS refusant parfois avant ta réponse : touche *Se connecter* une seconde fois, l'adresse est restée. Le navigateur s'ouvre, tu te connectes, l'app revient seule et le catalogue paraît. Note ce qui s'est passé |
-| La même chose avec le nom en `.local` du serveur, s'il en a un | Pareil |
-| Connecte-toi en **refusant** l'accès au réseau local (pour revoir la demande : supprime l'app et réinstalle-la) | L'app dit « Serveur injoignable. Vérifie l'adresse et le réseau, puis réessaie. », et le navigateur ne s'ouvre pas. Dans *Réglages → Confidentialité et sécurité → Réseau local*, réactive WaveFlow : la connexion suivante marche |
+| Écran Serveur, ton adresse `https://` habituelle, *Se connecter* | Le navigateur s'ouvre, tu te connectes, l'app revient seule et le catalogue paraît |
+| La même adresse `https://`, en 5G | La connexion et la lecture marchent hors de la maison |
+| Wi-Fi de la maison, adresse locale avec son port, par exemple `http://192.168.1.10:4533`, *Se connecter* | **Avant** le navigateur, iOS demande une fois l'accès au réseau local, avec la phrase « WaveFlow se connecte à ton serveur de musique quand il est sur ton réseau local. » : accepte. **Il est possible que l'app dise alors « Serveur injoignable. »**, iOS refusant parfois avant ta réponse : touche *Se connecter* une seconde fois, l'adresse est restée. Si le message revient encore, vérifie l'adresse et son port. Puis le navigateur s'ouvre, tu te connectes et le catalogue paraît — **sauf si le serveur n'accepte que son adresse publique** (voir plus haut) : la page refuse alors la connexion, c'est normal, ferme-la. Note ce qui s'est passé |
+| La même chose avec le nom en `.local` du serveur, s'il en a un, port compris (`http://mon-mac.local:4533`) | Pareil |
+| Après l'essai de l'adresse locale : dans *Réglages → Confidentialité et sécurité → Réseau local*, **éteins** WaveFlow, reviens dans l'app et retente la même adresse | L'app dit « Serveur injoignable. Vérifie l'adresse et le réseau, puis réessaie. », et le navigateur ne s'ouvre pas. Rallume WaveFlow au même endroit : le navigateur s'ouvre à l'essai suivant |
 | Adresse `http://example.com` | L'app dit qu'iOS refuse « http:// » vers cette adresse, et le navigateur ne s'ouvre pas |
-| Adresse d'un serveur éteint | « Serveur injoignable… » en une dizaine de secondes au plus, adresse gardée |
-| Adresse `https://` du serveur, si tu en as une, en 5G | La connexion et la lecture marchent hors de la maison |
+| Une adresse locale où rien ne répond, par exemple la tienne avec un port faux (`:4599`) | « Serveur injoignable… » en une dizaine de secondes au plus, adresse gardée |
 
 ### 2. Écouter, écran verrouillé
 
@@ -85,7 +115,7 @@ Pour chacun : le geste, puis ce qu'on doit voir. « Le serveur » est le tien.
 | Geste | Ce qu'on doit voir |
 |---|---|
 | Écoute-le deux minutes, mets en pause, lance autre chose, puis relance-le | Il reprend où tu étais, avec l'avis « Repris à … » et *Depuis le début* |
-| Écoute-le deux minutes et quitte l'app sans mettre en pause (écran d'accueil), puis ferme-la de force et relance-la | Le morceau reprend près de l'endroit où tu as **quitté l'app** ; ce qui a joué ensuite en arrière-plan est perdu, c'est connu |
+| Écoute-le deux minutes et quitte l'app sans mettre en pause (écran d'accueil), puis ferme-la de force, rouvre-la et relance ce morceau : *Serveur → Favoris*, sous « Reprendre » | À la réouverture, rien ne joue et la file est vide, c'est normal. Relancé, le morceau reprend près de l'endroit où tu as **quitté l'app** ; ce qui a joué ensuite en arrière-plan est perdu, c'est connu |
 | Pendant ce morceau, reçois un appel, puis relance le morceau plus tard | Il reprend où l'appel l'a coupé |
 | Saute loin dans la barre | Le son repart au bon endroit, en quelques secondes au plus |
 
@@ -122,7 +152,8 @@ Elle est dans le lecteur, menu *Plus → Minuterie de veille*.
 
 | Geste | Ce qu'on doit voir |
 |---|---|
-| Dépose des fichiers par l'app Fichiers, *Sur mon iPhone → WaveFlow*, puis par **+** dans l'app | Ils paraissent dans la bibliothèque en quelques secondes |
+| Importe des fichiers par **+** dans l'app | Ils paraissent dans la bibliothèque en quelques secondes |
+| Ensuite, dépose-en d'autres par l'app Fichiers, *Sur mon iPhone → WaveFlow* | Pareil. Fais-le après l'import : iOS peut ne pas montrer le dossier WaveFlow tant qu'il est vide. Si tu regardes avant, note s'il y est |
 | Parcours toute l'app, en clair puis en sombre, dans les deux sens de l'iPhone | Textes nets, rien de coupé, défilement fluide |
 | Active VoiceOver (*Réglages → Accessibilité*) et parcours l'accueil, un album, le lecteur | Chaque élément se dit en français et se laisse actionner |
 | Cherche un titre sur l'iPhone, passe la source à *Serveur*, puis reviens à *Sur l'iPhone* | La recherche et le défilement repartent à zéro : défaut connu, ne le note pas |
