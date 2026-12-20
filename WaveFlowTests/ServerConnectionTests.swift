@@ -139,7 +139,7 @@ struct ServerConnectionTests {
     }
 
     /// Un échange redirigé n'ouvre aucune session, même si l'autre origine
-    /// rend des jetons, et l'échec se dit.
+    /// rend des jetons, et l'écran dit quoi corriger : l'adresse saisie.
     @Test func redirectedExchangeOpensNoSession() async throws {
         let stub = StubServer()
         stub.redirect(path: "/api/v2/oauth/token", to: elsewhere, status: 308)
@@ -151,7 +151,7 @@ struct ServerConnectionTests {
         await connection.completeSignIn(callback: callback(code: "un-code", state: state))
 
         #expect(connection.isConnected == false)
-        #expect(connection.failure != nil)
+        #expect(connection.failure == "Le serveur renvoie vers une autre adresse. Vérifie l'adresse saisie.")
         #expect(try storage.load() == .empty)
         #expect(stub.served.isEmpty)
     }
