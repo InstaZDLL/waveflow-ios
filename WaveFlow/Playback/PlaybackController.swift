@@ -193,6 +193,14 @@ final class PlaybackController {
     /// renouvelé — l'item qu'il remplace n'a pas toujours fini de sauter.
     private var intendedPosition: TimeInterval { pendingSeekTarget ?? position }
 
+    // MARK: Minuterie de veille
+
+    /// La minuterie de veille, portée ici et non par une vue : elle court
+    /// écran fermé, et la pause qu'elle déclenche est celle du lecteur. Son
+    /// échéance ne bouge pas quand on change de morceau, qu'on met en pause
+    /// ou qu'on reprend ([SleepTimer]).
+    let sleepTimer: SleepTimer
+
     /// Fabrique l'item d'une URL — fichier de l'appareil ou ticket du serveur.
     /// Les tests y mettent un item dont le chargement ne finit jamais, ou qui
     /// échoue : sans quoi l'état de l'item dépendrait du réseau de la machine.
@@ -211,14 +219,26 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var applicationExitObservers: [NSObjectProtocol] = []
     @ObservationIgnored private nonisolated(unsafe) var systemPauseObservers: [NSObjectProtocol] = []
+    /// Où écouter les pauses du système ([observeSystemPauses()]).
+    @ObservationIgnored private nonisolated let systemPauseCenter: NotificationCenter
 
-    /// - Parameter personalData: où lire et écrire les signets ; `nil` pour
-    ///   un lecteur sans signets, celui des tests qui n'en parlent pas.
-    /// - Parameter scrobbles: où envoyer les écoutes des morceaux du serveur.
-    /// - Parameter player: le lecteur. Les tests des écoutes y mettent un
-    ///   `AVPlayer` dont ils tiennent l'état du son et les positions : dans la
-    ///   suite entière, un vrai fichier y restait sans se charger plus d'une
-    ///   minute (mesuré), quand il joue aussitôt seul.
+    /// - Parameters:
+    ///   - personalData: où lire et écrire les signets ; `nil` pour un
+    ///     lecteur sans signets, celui des tests qui n'en parlent pas.
+    ///   - scrobbles: où envoyer les écoutes des morceaux du serveur.
+    ///   - player: le lecteur. Les tests des écoutes y mettent un `AVPlayer`
+    ///     dont ils tiennent l'état du son et les positions : dans la suite
+    ///     entière, un vrai fichier y restait sans se charger plus d'une
+    ///     minute (mesuré), quand il joue aussitôt seul.
+    ///   - sleepTimer: la minuterie de veille ; celle des tests a une
+    ///     horloge qu'ils avancent eux-mêmes. `nil` pour celle de l'horloge
+    ///     du système, construite ici : une valeur par défaut s'évaluerait
+    ///     hors du main actor.
+    ///   - systemPauses: où arrivent les interruptions audio et les sorties
+    ///     perdues ; celui du système par défaut. Un test qui en poste les
+    ///     siennes passe son propre centre : postées sur celui du système,
+    ///     elles atteindraient les lecteurs des suites qui tournent en
+    ///     parallèle, et leurs signets.
     init(
         history: PlayHistoryStore,
         streams: StreamResolver,
@@ -226,15 +246,20 @@ final class PlaybackController {
         personalData: PersonalDataStore? = nil,
         scrobbles: ScrobbleStore? = nil,
         player: AVPlayer = AVPlayer(),
+        sleepTimer: SleepTimer? = nil,
         makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
+        systemPauses: NotificationCenter = .default,
     ) {
         self.player = player
+        self.systemPauseCenter = systemPauses
         self.history = history
         self.scrobbles = scrobbles
         self.streams = streams
         self.artwork = artwork
         self.bookmarks = PlayerBookmarks(store: personalData)
+        self.sleepTimer = sleepTimer ?? SleepTimer()
         self.makeItem = makeItem
+        self.sleepTimer.onExpire = { [weak self] in self?.sleepTimerExpired() }
         configureAudioSession()
         observePlayer()
         observeApplicationExit()
@@ -252,7 +277,7 @@ final class PlaybackController {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         applicationExitObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        systemPauseObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        systemPauseObservers.forEach { systemPauseCenter.removeObserver($0) }
     }
 
     // MARK: - Commandes
@@ -314,6 +339,7 @@ final class PlaybackController {
     /// n'hérite pas du compte quitté par la file d'avant.
     private func startQueue() {
         queueLeftItsAccount = false
+        sleepTimer.settleBeforeExplicitStart()
         loadCurrent(autoplay: true)
     }
 
@@ -324,6 +350,7 @@ final class PlaybackController {
         if showsPlayingNow {
             pausePlayback()
         } else {
+            sleepTimer.settleBeforeExplicitStart()
             startPlayback()
         }
         updateNowPlayingPlaybackState()
@@ -502,6 +529,14 @@ final class PlaybackController {
             listening.follow(step, track: currentTrack?.id)
             end.follow(step, from: origin)
         }
+        // « Suivant », « précédent », un appui dans la file qui lancent un
+        // morceau consomment une échéance passée, comme une reprise. Pas
+        // « précédent » qui rembobine : il ne lance rien, et éteindre la
+        // minuterie laisserait jouer sans fin le morceau qu'elle allait
+        // arrêter. Une fin naturelle, jamais.
+        if origin == .gesture, step == .play || step == .restart {
+            sleepTimer.settleBeforeExplicitStart()
+        }
 
         switch step {
         case .play:
@@ -558,10 +593,7 @@ final class PlaybackController {
         case .local(let song):
             streams.forget()
             player.replaceCurrentItem(with: makeItem(song.url))
-            if autoplay {
-                activateSession()
-                player.play()
-            }
+            if autoplay { launchUnlessDue() }
         case .remote(let remote):
             resolve(remote, at: 0, autoplay: autoplay)
         }
@@ -676,10 +708,7 @@ final class PlaybackController {
             // Par `seek(to:)`, le seul chemin des sauts ; le ticket est neuf,
             // il ne fait que poser la position.
             if resolvedStart > 0 { seek(to: resolvedStart) }
-            if playsWhenResolved {
-                activateSession()
-                player.play()
-            }
+            if playsWhenResolved { launchUnlessDue() }
             playsWhenResolved = false
             refreshPlayingState()
         }
@@ -736,6 +765,25 @@ final class PlaybackController {
             // garde non éprouvée, les items des tests achèvent tout saut
             // sur-le-champ.
             resolve(remote, at: intendedPosition, autoplay: true)
+            return
+        }
+        launchUnlessDue()
+    }
+
+    /// Le seul endroit qui met `AVPlayer` en lecture. Rien ne s'y lance une
+    /// fois l'échéance de la minuterie atteinte, même si son attente ne s'est
+    /// pas encore réveillée : le morceau que le lecteur enchaîne — ticket
+    /// arrivé au retour d'une suspension, fichier local, répétition — ferait
+    /// sinon entendre son début avant la pause de [sleepTimerExpired()].
+    ///
+    /// Un lancement de l'utilisateur a consommé l'échéance avant d'arriver ici
+    /// (`settleBeforeExplicitStart`) : il joue toujours.
+    private func launchUnlessDue() {
+        guard !sleepTimer.isDue else {
+            // Un fichier enchaîné prend la place d'un item qui jouait : le
+            // lecteur garderait son taux. À la fin réelle d'un morceau, il
+            // s'est déjà arrêté.
+            player.pause()
             return
         }
         activateSession()
@@ -964,15 +1012,36 @@ final class PlaybackController {
         if bookmarks.trackLeft(at: intendedPosition) { bookmarkRemovalFailure = nil }
     }
 
+    /// L'échéance de la minuterie de veille : une pause sèche, sans fondu
+    /// ni « fin du morceau », comme Android — la pause du bouton, signet
+    /// compris. Déjà en pause, parce qu'une interruption audio (un appel) a
+    /// arrêté le lecteur, elle n'y change rien, et la fin de l'interruption
+    /// ne relance rien ([observeSystemPauses()]) : la lecture reste en pause.
+    ///
+    /// En retard aussi, après une suspension : [pausePlayback()] retire
+    /// l'intention d'un ticket en route comme il arrête un item lancé avant
+    /// l'échéance, qui se chargeait encore. Ce qui arriverait après elle et
+    /// avant ce réveil ne s'est pas lancé ([launchUnlessDue()]). Un
+    /// lancement de l'utilisateur après l'échéance l'a éteinte
+    /// (`settleBeforeExplicitStart`) : elle n'arrive pas ici.
+    private func sleepTimerExpired() {
+        pausePlayback()
+        updateNowPlayingPlaybackState()
+    }
+
     /// Les pauses que le système impose sans passer par [pausePlayback()] :
     /// une interruption (un appel, une alarme) et la sortie audio qui
     /// disparaît (un casque débranché). `AVPlayer` s'arrête de lui-même ;
     /// le signet suit, comme le `playWhenReady` qui tombe chez Android.
     ///
     /// La fin d'une interruption ne relance rien : l'application ne reprend
-    /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas.
+    /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas. La
+    /// minuterie de veille compte dessus : une échéance tombée pendant
+    /// l'interruption doit laisser la lecture en pause. Une reprise à la fin
+    /// de l'interruption devra vérifier qu'aucune échéance n'est passée
+    /// entre-temps.
     private func observeSystemPauses() {
-        let center = NotificationCenter.default
+        let center = systemPauseCenter
         let interruption = center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
@@ -1037,7 +1106,12 @@ final class PlaybackController {
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.addTarget { [weak self] _ in
-            MainActor.assumeIsolated { self?.remote { $0.startPlayback() } ?? .commandFailed }
+            MainActor.assumeIsolated {
+                self?.remote { player -> Void in
+                    player.sleepTimer.settleBeforeExplicitStart()
+                    player.startPlayback()
+                } ?? .commandFailed
+            }
         }
 
         center.pauseCommand.addTarget { [weak self] _ in

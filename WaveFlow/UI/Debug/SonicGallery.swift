@@ -30,6 +30,11 @@ struct SonicGallery: View {
         /// `paused` après la page met la lecture en pause ; `resume` lance à la
         /// place les mixes du serveur d'essai (`album-6`), dont le premier
         /// reprend à son signet : l'avis « Repris à 1:23:45 » paraît.
+        /// `lyrics` montre les paroles synchronisées du premier morceau
+        /// ([GalleryLyrics]), `lyricsplain` les paroles simples du deuxième,
+        /// `lyricsnone` l'absence, sur le cinquième, `lyricsfail` la panne
+        /// du serveur, sur un album du catalogue d'essai ; `sleep` arme une
+        /// minuterie de quinze minutes.
         case player, bare, queue, mini
         /// L'accueil, seul et en plein écran, sur une bibliothèque fixe :
         /// `home` avec une reprise, la suggestion du jour et les deux
@@ -460,6 +465,7 @@ private struct PlayerPage: View {
 
     @Environment(PlaybackController.self) private var player
     @Environment(PersonalDataStore.self) private var personalData
+    @Environment(LyricsFeed.self) private var lyrics
     @State private var showsQueue = false
     @State private var showsPlayer = false
 
@@ -492,17 +498,26 @@ private struct PlayerPage: View {
             }
         }
         .announcesBookmarkNotices()
+        // Comme `RootView` : les morceaux du serveur d'essai (`resume`,
+        // `lyricsfail`) sont ceux du compte ouvert.
+        .environment(\.catalogAccount, ServerGalleryPage.account)
         .task {
             // `resume` ne change que la file : `queue` et `paused` valent
             // aussi pour elle.
-            if ProcessInfo.processInfo.arguments.contains("resume") {
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("resume") {
                 await ServerGalleryPage.playResumableMix(on: player, with: personalData)
+            } else if arguments.contains("lyricsfail") {
+                await ServerGalleryPage.playServerAlbum(on: player)
             } else {
-                player.play(GallerySamples.songs(), startIndex: page == .bare ? 3 : 0)
+                player.play(GallerySamples.songs(), startIndex: GalleryLyrics.startIndex(page: page, arguments: arguments))
             }
+            if GalleryLyrics.isRequested(in: arguments), !lyrics.isShown { lyrics.toggle() }
+            if arguments.contains("sleep") { player.sleepTimer.start(minutes: 15) }
             if page == .queue {
-                // La file a quelque chose avant et après le morceau en cours.
-                player.skipNext()
+                // La file a quelque chose avant et après le morceau en cours ;
+                // avec des paroles, le morceau choisi pour elles reste en cours.
+                if !GalleryLyrics.isRequested(in: arguments) { player.skipNext() }
                 showsQueue = true
             }
             if paused {
@@ -515,6 +530,61 @@ private struct PlayerPage: View {
             }
         }
     }
+}
+
+/// Les paroles de la file d'essai, lues par leur nom de fichier plutôt que
+/// dans le fichier : `01.m4a` en a de synchronisées, une ligne toutes les
+/// quatre secondes, `02.m4a` de simples, les autres aucune. Un fichier
+/// déposé dans `Documents` sous l'un de ces noms joue, et ses paroles
+/// suivent la lecture ; ses propres tags ne sont pas lus.
+enum GalleryLyrics {
+
+    static func read(_ url: URL) async -> Lyrics? {
+        switch url.lastPathComponent {
+        case "01.m4a": .synced(synced)
+        case "02.m4a": .plain(plain)
+        default: nil
+        }
+    }
+
+    /// Les mots de lancement qui montrent les paroles.
+    static func isRequested(in arguments: [String]) -> Bool {
+        arguments.contains { ["lyrics", "lyricsplain", "lyricsnone", "lyricsfail"].contains($0) }
+    }
+
+    /// Le morceau de départ : celui dont les paroles sont demandées, sinon
+    /// celui de la page.
+    static func startIndex(page: SonicGallery.Page, arguments: [String]) -> Int {
+        if arguments.contains("lyricsplain") { return 1 }
+        if arguments.contains("lyricsnone") { return 4 }
+        if arguments.contains("lyrics") { return 0 }
+        return page == .bare ? 3 : 0
+    }
+
+    private static let synced: [SyncedLine] = [
+        "Sous la lampe qui vacille encore",
+        "On a compté les heures à l'envers",
+        "",
+        "Le quai s'allonge au bout de la nuit",
+        "Et la ville respire à mi-voix",
+        "Une ligne assez longue pour passer à la ligne sur un téléphone, et voir comment elle s'agrandit",
+        "On garde le silence entre nos mains",
+        "Comme une lettre qu'on n'enverra pas",
+        "",
+        "Blissful dreams, blissful dreams",
+        "Jusqu'à ce que le jour se lève",
+        "Blissful dreams, blissful dreams",
+        "Et nous trouve encore éveillés",
+    ].enumerated().map { SyncedLine(start: $0.offset * 4_000, text: $0.element) }
+
+    private static let plain = [
+        "Rent a van, roule jusqu'à la mer",
+        "Les fenêtres ouvertes sur l'hiver",
+        "",
+        "Pas de carte, pas d'heure d'arrivée",
+        "Juste la radio qui grésille",
+        "Et le sel sur nos mains gercées",
+    ]
 }
 
 /// La file d'essai du lecteur, partagée par ses pages et par celles de l'écran

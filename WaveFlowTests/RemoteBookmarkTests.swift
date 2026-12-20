@@ -17,12 +17,20 @@ import UIKit
 /// sont un store en mémoire, ouvert sur le compte de la file.
 ///
 /// En série : la notification de fin de morceau est commune à tous les
-/// lecteurs.
+/// lecteurs. Les interruptions et les sorties perdues passent par un centre
+/// propre à chaque test ([systemPauses]) : postées sur celui du système,
+/// elles atteindraient les lecteurs des suites qui tournent en parallèle —
+/// une interruption y met en pause et réarme le signal « en cours d'écoute »
+/// que `RemoteScrobbleTests` compte.
 @Suite(.serialized, .timeLimit(.minutes(1)))
 final class RemoteBookmarkTests {
 
     /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
     private let loading = NeverLoading()
+
+    /// Les interruptions du test, qu'aucun lecteur d'une autre suite
+    /// n'entend.
+    private let systemPauses = NotificationCenter()
 
     deinit { loading.release() }
 
@@ -68,6 +76,7 @@ final class RemoteBookmarkTests {
             streams: StreamResolver(source: source, now: clock.read),
             personalData: store,
             makeItem: { [loading] in loading.item(for: $0) },
+            systemPauses: systemPauses,
         )
         player.serverAccountChanged(to: Self.ana)
         return player
@@ -175,6 +184,7 @@ final class RemoteBookmarkTests {
             streams: StreamResolver(source: source, now: clock.read),
             personalData: store,
             makeItem: { _ in AVPlayerItem(url: file) },
+            systemPauses: systemPauses,
         )
         player.serverAccountChanged(to: Self.ana)
 
@@ -261,13 +271,13 @@ final class RemoteBookmarkTests {
     @Test func systemPausesWriteThePosition() async {
         let (player, store, _) = await startedAndHeld(at: 1_200)
 
-        NotificationCenter.default.post(
+        systemPauses.post(
             name: AVAudioSession.interruptionNotification,
             object: nil,
             userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue],
         )
         #expect(bookmarkMs(store) == nil)
-        NotificationCenter.default.post(
+        systemPauses.post(
             name: AVAudioSession.interruptionNotification,
             object: nil,
             userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue],
@@ -275,13 +285,13 @@ final class RemoteBookmarkTests {
         #expect(bookmarkMs(store) == 1_200_000)
 
         player.seek(to: 1_500)
-        NotificationCenter.default.post(
+        systemPauses.post(
             name: AVAudioSession.routeChangeNotification,
             object: nil,
             userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue],
         )
         #expect(bookmarkMs(store) == 1_200_000)
-        NotificationCenter.default.post(
+        systemPauses.post(
             name: AVAudioSession.routeChangeNotification,
             object: nil,
             userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue],

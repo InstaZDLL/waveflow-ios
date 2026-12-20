@@ -16,18 +16,25 @@ import SwiftUI
 /// Pour un morceau du serveur du compte ouvert, le cœur à droite du titre, et
 /// « Noter… » dans « Plus », à droite de la barre — les options de Now
 /// Playing d'Android (D24, D25). Ailleurs — un fichier de l'appareil, un
-/// morceau d'un autre compte, une file orpheline —, ni l'un ni l'autre, et
-/// la place de « Plus » reste vide, pour que le contexte de lecture reste au
-/// centre.
+/// morceau d'un autre compte, une file orpheline —, ni l'un ni l'autre.
+/// « Plus » porte toujours la minuterie de veille ([SleepTimer]) : ses
+/// durées, le temps restant et « Annuler la minuterie ». Une minuterie qui
+/// court se dit aussi au pont, par la pastille « Veille », qui ouvre le même
+/// menu.
+///
+/// Un appui sur la pochette la remplace par les paroles ([LyricsPane]), un
+/// autre la ramène (P11) ; la pastille « Paroles » du pont fait de même. Les
+/// paroles prennent toute la place de la pochette, sur la largeur de la
+/// colonne ; en disposition compacte, où il n'y a pas de place pour elles,
+/// la vignette reste, et rien ne se cherche ([LyricsFeed]).
 ///
 /// Une piste longue du serveur reprise à son signet le dit sous la barre
 /// (« Repris à 1:23:45 », avec « Depuis le début ») : l'avis se pose sur le
 /// lecteur plutôt que sur l'écran qu'il recouvre, comme sur Android (D29,
 /// `BookmarkNoticeBar`).
 ///
-/// **Ce qui n'est pas affiché, faute d'exister sur iOS** : ni paroles, ni
-/// vitesse, ni minuterie, ni boucle A-B. Pas de bouton « Paroles », ni de
-/// pastilles d'état.
+/// **Ce qui n'est pas affiché, faute d'exister sur iOS** : ni vitesse, ni
+/// boucle A-B, ni les pastilles d'état qui les disent.
 struct NowPlayingScreen: View {
 
     @Environment(PlaybackController.self) private var player
@@ -213,9 +220,8 @@ private struct AtmosphereLayer: View {
 // MARK: - La barre
 
 /// Trois éléments : réduire, le contexte de lecture au centre — le symbole,
-/// « EN LECTURE » et où l'on en est —, et « Plus » à droite, quand il a
-/// quelque chose à offrir : « Noter… », pour un morceau du serveur du compte
-/// ouvert. Sinon, sa place reste vide, et centre toujours le contexte.
+/// « EN LECTURE » et où l'on en est —, et « Plus » à droite : « Noter… »,
+/// pour un morceau du serveur du compte ouvert, et la minuterie de veille.
 private struct NowPlayingTopBar: View {
 
     @Environment(PlaybackController.self) private var player
@@ -266,14 +272,22 @@ private struct NowPlayingTopBar: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            if let marks = PersonalRules.marks(
-                ofPlaying: song,
-                queueLeftItsAccount: player.queueLeftItsAccount,
-                in: personalData.state,
-            ) {
+            // Le temps restant de la minuterie, dans « Plus », suit l'horloge.
+            SleepTimerClock { remaining in
                 Menu {
-                    Button("Noter…", systemImage: "star") {
-                        openRating(RatingTarget(entity: marks.entity, title: song.title, account: marks.account))
+                    if let marks = PersonalRules.marks(
+                        ofPlaying: song,
+                        queueLeftItsAccount: player.queueLeftItsAccount,
+                        in: personalData.state,
+                    ) {
+                        Button("Noter…", systemImage: "star") {
+                            openRating(RatingTarget(entity: marks.entity, title: song.title, account: marks.account))
+                        }
+                    }
+                    Menu {
+                        SleepTimerMenuContent(remaining: remaining)
+                    } label: {
+                        Label(SleepTimerText.title, systemImage: "moon.zzz")
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -284,10 +298,6 @@ private struct NowPlayingTopBar: View {
                         .contentShape(.rect)
                 }
                 .accessibilityLabel("Plus d'options de lecture")
-            } else {
-                Color.clear
-                    .frame(width: SonicSpacing.minTarget, height: SonicSpacing.minTarget)
-                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 4)
@@ -323,14 +333,20 @@ private struct NowPlayingBody: View {
     let onCollapse: () -> Void
     let onOpenQueue: () -> Void
 
+    @Environment(LyricsFeed.self) private var lyrics
+
     @State private var overflows = false
+
+    /// La pochette a sa grande place : hors de la disposition compacte, les
+    /// paroles peuvent la prendre.
+    @State private var roomy = true
 
     var body: some View {
         ScrollView {
-            NowPlayingLayout(height: height, gutter: gutter) {
-                CoverStage(song: song, pool: pool, onCollapse: onCollapse)
+            NowPlayingLayout(height: height, gutter: gutter, expandsCover: lyrics.isShown) {
+                CoverSlot(song: song, pool: pool, roomy: $roomy, onCollapse: onCollapse)
                 TitleBlock(song: song)
-                Deck(onOpenQueue: onOpenQueue)
+                Deck(lyricsAvailable: roomy, onOpenQueue: onOpenQueue)
             }
         }
         .scrollDisabled(!overflows)
@@ -363,6 +379,10 @@ private struct NowPlayingLayout: Layout {
     /// La hauteur visible, celle que le contenu remplit quand il tient.
     let height: CGFloat
     let gutter: CGFloat
+    /// Les paroles remplacent la pochette : la place qu'elle aurait se
+    /// donne en entier, sur la largeur de la colonne et toute la hauteur
+    /// qui reste. La disposition compacte, elle, ne change pas.
+    var expandsCover = false
 
     private struct Arrangement {
         var cover: CGRect
@@ -404,6 +424,14 @@ private struct NowPlayingLayout: Layout {
         let details = titleHeight + Self.deckGap + deckHeight
 
         let side = min(column, height - Self.coverTop - Self.coverGap - details, Self.coverCap)
+        if side >= Self.compactBelow, expandsCover {
+            return Arrangement(
+                cover: CGRect(x: x, y: Self.coverTop, width: column, height: height - Self.coverTop - Self.coverGap - details),
+                title: CGRect(x: x, y: height - details, width: column, height: titleHeight),
+                deck: CGRect(x: x, y: height - deckHeight, width: column, height: deckHeight),
+                height: height,
+            )
+        }
         if side >= Self.compactBelow {
             let coverY = max((height - side - Self.coverGap - details) / 2, Self.coverTop)
             return Arrangement(
@@ -459,13 +487,84 @@ private struct NowPlayingLayout: Layout {
 
 // MARK: - La pochette
 
+/// La place de la pochette : la pochette, ou les paroles quand on les a
+/// demandées et que la place le permet.
+///
+/// Elle dit à [LyricsFeed] quel morceau est montré et si la zone des
+/// paroles est à l'écran : rien ne se cherche pour un lecteur replié, pour
+/// une disposition compacte, ni pour une application passée en arrière-plan
+/// (P6).
+private struct CoverSlot: View {
+
+    @Environment(LyricsFeed.self) private var lyrics
+    @Environment(PlaybackController.self) private var player
+    @Environment(\.catalogAccount) private var account
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let song: QueueTrack
+    let pool: SonicRGB
+    @Binding var roomy: Bool
+    let onCollapse: () -> Void
+
+    /// La place a été mesurée une fois. [roomy] part à vrai, et la
+    /// disposition compacte ne se sait qu'après la première mesure : un
+    /// lecteur qui s'ouvre compact, paroles choisies, les aurait demandées
+    /// d'ici là. La recherche, annulée aussitôt, appelait quand même la
+    /// source (relevé au simulateur).
+    @State private var measured = false
+
+    var body: some View {
+        let showsLyrics = lyrics.isShown && roomy
+        // Écran verrouillé ou application quittée, le lecteur reste dans la
+        // hiérarchie : sans la phase, chaque morceau enchaîné demanderait des
+        // paroles que personne ne regarde. `inactive` (centre de contrôle,
+        // sélecteur d'apps) les laisse visibles.
+        let onScreen = showsLyrics && measured && scenePhase != .background
+        // Une fermeture explicite, pas `lyrics.toggle` : la référence à la
+        // méthode, dans un ternaire face à `nil`, fait renoncer le
+        // vérificateur de types (Xcode 26.6) sur tout le corps.
+        let toggleLyrics: (() -> Void)? = roomy ? { lyrics.toggle() } : nil
+        let withheld = !song.asksLyrics(under: account, queueLeftItsAccount: player.queueLeftItsAccount)
+        ZStack {
+            if showsLyrics {
+                LyricsPane(track: song)
+                    .transition(.opacity)
+            } else {
+                CoverStage(song: song, pool: pool, onToggleLyrics: toggleLyrics, onCollapse: onCollapse)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .sonicTone, value: showsLyrics)
+        // En disposition compacte, la pochette est une vignette de 96 pt.
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.size.width >= NowPlayingLayout.compactBelow
+        } action: {
+            roomy = $0
+            measured = true
+        }
+        .onChange(of: onScreen, initial: true) { _, shown in lyrics.setOnScreen(shown) }
+        .onChange(of: LyricsSubject(id: song.id, withheld: withheld), initial: true) {
+            lyrics.update(track: song, withheld: withheld)
+        }
+        .onDisappear { lyrics.setOnScreen(false) }
+    }
+}
+
+/// Ce que [LyricsFeed] suit du lecteur : le morceau, et si ses paroles se
+/// demandent.
+private struct LyricsSubject: Equatable {
+    let id: QueueTrack.ID
+    let withheld: Bool
+}
+
 /// La grande pochette. Elle recule à 92 % en pause et revient à la lecture —
 /// le seul mouvement de taille de l'écran, qui dit l'état d'un regard ; sous
 /// « Réduire les animations », elle ne recule pas.
 ///
 /// Un balayage horizontal change de morceau, un glissement vers le bas
-/// referme le lecteur ; la pochette suit le doigt, amortie. Pour VoiceOver,
-/// ces gestes sont des actions de la pochette.
+/// referme le lecteur ; la pochette suit le doigt, amortie. Un appui montre
+/// les paroles. Pour VoiceOver, ces gestes sont des actions de la pochette.
 ///
 /// Son ombre est teintée de la nappe : la seule ombre de la direction.
 private struct CoverStage: View {
@@ -475,6 +574,9 @@ private struct CoverStage: View {
 
     let song: QueueTrack
     let pool: SonicRGB
+    /// Montre les paroles ; `nil` en disposition compacte, sans place pour
+    /// elles.
+    let onToggleLyrics: (() -> Void)?
     let onCollapse: () -> Void
 
     /// Le déplacement du doigt. Un `@GestureState` : SwiftUI le remet à zéro
@@ -492,9 +594,17 @@ private struct CoverStage: View {
         .animation(.sonicShape(reduceMotion: reduceMotion), value: player.isPlaying)
         .offset(reduceMotion ? .zero : follow)
         .contentShape(.rect)
+        .onTapGesture { onToggleLyrics?() }
         .gesture(swipe)
         .accessibilityElement()
         .accessibilityLabel("Pochette")
+        .accessibilityActions {
+            // En disposition compacte, pas de paroles : pas d'action qui ne
+            // ferait rien.
+            if let onToggleLyrics {
+                Button("Afficher les paroles", action: onToggleLyrics)
+            }
+        }
         .accessibilityAction(named: "Morceau suivant") { player.skipNext() }
         .accessibilityAction(named: "Morceau précédent") { player.skipPrevious() }
         .accessibilityAction(named: "Réduire le lecteur", onCollapse)
@@ -577,14 +687,19 @@ private struct TitleBlock: View {
 /// le lavis.
 private struct Deck: View {
 
+    /// Les paroles ont la place de s'afficher : sinon, pas de pastille.
+    let lyricsAvailable: Bool
     let onOpenQueue: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
+            // Au-dessus des commandes : la cible de la pastille « Veille »
+            // descend jusqu'au disque de lecture, sur la marge de son anneau.
             PlayerSillage()
+                .zIndex(1)
             Transport()
-                .padding(.top, 4)
-            UpNext(onOpenQueue: onOpenQueue)
+                .padding(.top, -PlayButton.ringGap)
+            UpNext(lyricsAvailable: lyricsAvailable, onOpenQueue: onOpenQueue)
                 .padding(.top, 8)
         }
         .padding(.top, 4)
@@ -593,7 +708,8 @@ private struct Deck: View {
 }
 
 /// Le sillage, isolé dans sa vue : c'est la seule partie de l'écran qui lit
-/// la position, et elle seule se redessine à chaque tic du lecteur.
+/// la position, et elle seule se redessine à chaque tic du lecteur. La
+/// pastille « Veille » se pose entre ses durées.
 private struct PlayerSillage: View {
 
     @Environment(PlaybackController.self) private var player
@@ -604,7 +720,9 @@ private struct PlayerSillage: View {
             duration: player.duration,
             isPlaying: player.isPlaying,
             onSeek: player.seek(to:),
-        )
+        ) {
+            SleepTimerPill()
+        }
     }
 }
 
@@ -663,29 +781,71 @@ private struct Transport: View {
     static let maxWidth: CGFloat = 420
 }
 
-/// La suite, au pouce : elle nomme le prochain morceau — « Ensuite · titre » —
-/// plutôt que de compter la file, dans l'ordre réel de lecture, aléatoire et
-/// répétition compris. En fin de file, ou quand un titre se répète, elle
-/// s'appelle « File ». Elle ouvre la file, en feuille native.
+/// Le dock, au pouce, comme celui d'Android : « Paroles », qui bascule
+/// pochette et paroles, puis la suite, qui nomme le prochain morceau —
+/// « Ensuite · titre » — plutôt que de compter la file, dans l'ordre réel de
+/// lecture, aléatoire et répétition compris. En fin de file, ou quand un
+/// titre se répète, elle s'appelle « File », et ouvre la file en feuille
+/// native.
+///
+/// Sur une ligne, la suite cède la place : son titre finit par « … »,
+/// « Paroles » reste entière. Aux tailles d'accessibilité, le dock passe en
+/// colonne plutôt que de couper chaque pastille.
 private struct UpNext: View {
 
     @Environment(PlaybackController.self) private var player
+    @Environment(LyricsFeed.self) private var lyrics
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    let lyricsAvailable: Bool
     let onOpenQueue: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            SonicPill(
-                title: player.nextUp.map { "Ensuite · \($0.title)" } ?? "File",
-                systemImage: "list.bullet",
-                action: onOpenQueue,
-            )
-            .accessibilityLabel(QueueText.buttonDescription(
-                upcoming: player.upcomingCount,
-                next: player.nextUp?.title,
-                repeatMode: player.repeatMode,
-            ))
-            Spacer(minLength: 0)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                pills
+                // La place de « Paroles », gardée quand la pastille s'efface :
+                // la hauteur du dock décide de la disposition compacte, qui
+                // décide de la pastille — sans cette place, les deux se
+                // relanceraient l'une l'autre près du seuil. En ligne, la
+                // hauteur du dock ne dépend pas d'elle.
+                if !lyricsAvailable {
+                    lyricsPill
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 8) {
+                pills
+                Spacer(minLength: 0)
+            }
         }
+    }
+
+    private var lyricsPill: some View {
+        SonicPill(title: LyricsRules.show, systemImage: "quote.bubble", isSelected: lyrics.isShown) {
+            lyrics.toggle()
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var pills: some View {
+        if lyricsAvailable {
+            lyricsPill
+        }
+        SonicPill(
+            title: player.nextUp.map { "Ensuite · \($0.title)" } ?? "File",
+            systemImage: "list.bullet",
+            action: onOpenQueue,
+        )
+        .accessibilityLabel(QueueText.buttonDescription(
+            upcoming: player.upcomingCount,
+            next: player.nextUp?.title,
+            repeatMode: player.repeatMode,
+        ))
+        .layoutPriority(-1)
     }
 }

@@ -120,6 +120,20 @@ extension ServerGalleryPage {
     /// du compte d'essai, que l'écran serveur ouvre, et que le lecteur lit.
     static func personalData() -> PersonalDataStore { GalleryPersonalData.store() }
 
+    /// Le compte d'essai, que le lecteur de la galerie pose dans
+    /// l'environnement comme `RootView` : sans lui, un morceau du serveur
+    /// serait celui d'un compte quitté.
+    static var account: CatalogAccount { GalleryCatalog.account }
+
+    /// `lyricsfail` sur une page du lecteur : le premier album du catalogue
+    /// d'essai, lancé sous son compte — des morceaux du serveur, dont les
+    /// paroles se demandent.
+    static func playServerAlbum(on player: PlaybackController) async {
+        player.serverAccountChanged(to: GalleryCatalog.account)
+        guard let detail = try? await GalleryCatalog.source(.full).album(id: GalleryID.album(0)) else { return }
+        player.play(detail.songs, startIndex: 0, account: GalleryCatalog.account)
+    }
+
     /// `resume` sur une page du lecteur : les mixes d'`album-6` lancés sous le
     /// compte d'essai, une fois ses données relevées — le premier reprend à
     /// son signet.
@@ -575,6 +589,14 @@ private final class SlowSource: CatalogSource {
         // `cardsfail` : toute fiche échoue — « Fiche indisponible ».
         if ProcessInfo.processInfo.arguments.contains("cardsfail") { throw ServerError.unavailable }
         return try await base.card(of: entity, for: account)
+    }
+
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? {
+        try await wait()
+        // `lyricsfail` : le serveur refuse les paroles — « Paroles
+        // indisponibles. » et « Réessayer » (P17).
+        if ProcessInfo.processInfo.arguments.contains("lyricsfail") { throw ServerError.rateLimited }
+        return try await base.lyrics(trackID: trackID, for: account)
     }
 
     private func wait() async throws {

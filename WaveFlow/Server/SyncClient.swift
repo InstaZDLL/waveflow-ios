@@ -129,8 +129,19 @@ nonisolated struct OutgoingRequest {
     /// Vrai : une redirection n'est pas suivie, même pour un `GET` — le `3xx`
     /// ou une réponse venue d'une autre adresse lèvent
     /// `ServerError.redirected`. Pour la vérification d'une piste, dont la
-    /// réponse décide si une écoute est abandonnée.
+    /// réponse décide si une écoute est abandonnée, et pour les paroles, dont
+    /// le relais apprendrait sinon quel morceau joue. Une écriture n'en suit
+    /// jamais, quoi qu'on pose ici.
     var refusesRedirects: Bool
+
+    /// Le plus d'octets de corps que la réponse peut porter, une fois
+    /// décompressée ; `nil`, sans limite. Elle agit **pendant** la réception :
+    /// le transfert s'arrête là, il n'est pas lu en entier puis refusé. Un
+    /// succès plus gros lève [ResponseTooLarge] ; une erreur garde son statut
+    /// et ne perd que son corps. Pour les paroles, dont un serveur compromis,
+    /// ou un intermédiaire sur du `http://`, pourrait sinon remplir la
+    /// mémoire.
+    var maxResponseBytes: Int?
 
     init(
         body: Data? = nil,
@@ -140,6 +151,7 @@ nonisolated struct OutgoingRequest {
         replaysAfterRefusal: Bool = true,
         requiresNamedNotFound: Bool = false,
         refusesRedirects: Bool = false,
+        maxResponseBytes: Int? = nil,
     ) {
         self.body = body
         self.headers = headers
@@ -148,10 +160,15 @@ nonisolated struct OutgoingRequest {
         self.replaysAfterRefusal = replaysAfterRefusal
         self.requiresNamedNotFound = requiresNamedNotFound
         self.refusesRedirects = refusesRedirects
+        self.maxResponseBytes = maxResponseBytes
     }
 
     /// L'appelant a retiré la requête avant son envoi.
     struct Withdrawn: Error {}
+
+    /// Le serveur a accepté la requête, mais sa réponse passe
+    /// `maxResponseBytes` : elle n'a pas été lue.
+    struct ResponseTooLarge: Error {}
 }
 
 /// Une réponse sans corps, que rien ne décode : le 204 et lui seul.

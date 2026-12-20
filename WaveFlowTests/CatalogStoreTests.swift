@@ -668,6 +668,8 @@ private final class StubbornSearchSource: CatalogSource {
     func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
         throw ServerError.notFound
     }
+
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? { nil }
 }
 
 /// Une attente de frappe que le test libère lui-même : aucune horloge.
@@ -760,4 +762,6 @@ private final class ScriptedPagesSource: CatalogSource {
     func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
         throw ServerError.notFound
     }
+
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? { nil }
 }

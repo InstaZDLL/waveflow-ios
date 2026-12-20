@@ -22,12 +22,18 @@ import SwiftUI
 /// morceau », sa valeur en toutes lettres (« 1 minute 5 secondes sur
 /// 4 minutes »), et un balayage vertical qui avance ou recule de 5 secondes —
 /// le pas du clavier sur Android.
-struct Sillage: View {
+///
+/// Un écran peut poser une cible entre les deux durées (`status`) : la
+/// pastille « Veille » du lecteur. Elle est **toujours** mise en page, que
+/// l'écran la montre ou non ([SillageLayout]) ; sans elle, le sillage garde
+/// la disposition des durées seules.
+struct Sillage<Status: View>: View {
 
     let position: TimeInterval
     let duration: TimeInterval
     let isPlaying: Bool
     let onSeek: (TimeInterval) -> Void
+    @ViewBuilder let status: () -> Status
 
     /// La part du morceau sous le doigt pendant un glissement : la ligne suit
     /// la main et non le lecteur, sinon elle sauterait en arrière à chaque tic.
@@ -47,43 +53,82 @@ struct Sillage: View {
         scrub.map { $0 * duration } ?? position
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            SillageLine(
-                progress: scrub ?? playbackProgress,
-                amplitude: isPlaying && !reduceMotion ? 1 : 0,
-                head: scrub == nil ? 0 : 1,
-                opaqueTrack: reduceTransparency,
-            )
-            .animation(.sonicTone, value: isPlaying)
-            // La tête et le halo grossissent sous le doigt : une forme, qui
-            // saute à sa taille sous « Réduire les animations ».
-            .animation(.sonicShape(reduceMotion: reduceMotion), value: scrub == nil)
-            .frame(height: SonicSpacing.minTarget)
-            .contentShape(.rect)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lineWidth = $0 }
-            .gesture(scrubGesture, isEnabled: hasDuration)
+    private var hasStatus: Bool { Status.self != EmptyView.self }
 
-            // Des compteurs à chasse fixe : le temps qui défile ne fait pas
-            // trembler sa colonne (voir `SonicCounter`).
-            HStack {
-                SonicCounter(formatDuration(displayed))
-                Spacer()
-                SonicCounter(hasDuration ? formatRemaining(duration: duration, position: displayed) : "--:--")
+    var body: some View {
+        if hasStatus {
+            let widest = SillageRules.widestTimes(duration: duration)
+            SillageLayout {
+                // La pastille est un élément à elle : l'ajustable s'arrête à
+                // la ligne, et les durées, qu'il dit déjà, se taisent.
+                adjustable(line)
+                elapsedCounter.accessibilityHidden(true)
+                remainingCounter.accessibilityHidden(true)
+                SonicCounter(widest.elapsed).hidden()
+                SonicCounter(widest.remaining).hidden()
+                status()
             }
             .foregroundStyle(Color.sonicInk3)
-            // Les durées remontent dans le vide que la cible de 44 pt laisse
-            // sous le trait.
-            .padding(.top, -8)
+        } else {
+            adjustable(
+                VStack(spacing: 0) {
+                    line
+                    HStack {
+                        elapsedCounter
+                        Spacer()
+                        remainingCounter
+                    }
+                    .foregroundStyle(Color.sonicInk3)
+                    // Les durées remontent dans le vide que la cible de 44 pt
+                    // laisse sous le trait.
+                    .padding(.top, -SillageMetrics.timesLift)
+                },
+            )
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Position dans le morceau")
-        .accessibilityValue(spokenProgress(position: displayed, duration: duration))
-        .accessibilityAdjustableAction { direction in
-            guard hasDuration else { return }
-            let step = direction == .increment ? Self.accessibilityStep : -Self.accessibilityStep
-            onSeek(min(max(position + step, 0), duration))
-        }
+    }
+
+    /// La ligne et sa zone de toucher. Avec une pastille, la zone monte de
+    /// ce que la pastille lui prend sous le trait : il lui reste 44 pt
+    /// au-dessus d'elle, et tout son bas de part et d'autre. La mise en page,
+    /// elle, ne grandit pas.
+    private var line: some View {
+        SillageLine(
+            progress: scrub ?? playbackProgress,
+            amplitude: isPlaying && !reduceMotion ? 1 : 0,
+            head: scrub == nil ? 0 : 1,
+            opaqueTrack: reduceTransparency,
+        )
+        .animation(.sonicTone, value: isPlaying)
+        // La tête et le halo grossissent sous le doigt : une forme, qui
+        // saute à sa taille sous « Réduire les animations ».
+        .animation(.sonicShape(reduceMotion: reduceMotion), value: scrub == nil)
+        .frame(height: SonicSpacing.minTarget)
+        .contentShape(UpwardReach(reach: hasStatus ? SillageMetrics.statusReach : 0))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lineWidth = $0 }
+        .gesture(scrubGesture, isEnabled: hasDuration)
+    }
+
+    // Des compteurs à chasse fixe : le temps qui défile ne fait pas trembler
+    // sa colonne (voir `SonicCounter`).
+    private var elapsedCounter: some View {
+        SonicCounter(formatDuration(displayed))
+    }
+
+    private var remainingCounter: some View {
+        SonicCounter(hasDuration ? formatRemaining(duration: duration, position: displayed) : "--:--")
+    }
+
+    /// L'élément ajustable de VoiceOver.
+    private func adjustable(_ content: some View) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Position dans le morceau")
+            .accessibilityValue(spokenProgress(position: displayed, duration: duration))
+            .accessibilityAdjustableAction { direction in
+                guard hasDuration else { return }
+                let step = direction == .increment ? SillageMetrics.accessibilityStep : -SillageMetrics.accessibilityStep
+                onSeek(min(max(position + step, 0), duration))
+            }
     }
 
     /// L'avancement aux tics de position, borné ; zéro tant que la durée est
@@ -116,9 +161,116 @@ struct Sillage: View {
 
     /// La largeur de la ligne, relevée à la mise en page.
     @State private var lineWidth: CGFloat = 0
+}
 
+extension Sillage where Status == EmptyView {
+
+    /// Le sillage et ses durées, sans rien entre elles.
+    init(position: TimeInterval, duration: TimeInterval, isPlaying: Bool, onSeek: @escaping (TimeInterval) -> Void) {
+        self.init(position: position, duration: duration, isPlaying: isPlaying, onSeek: onSeek) { EmptyView() }
+    }
+}
+
+private enum SillageMetrics {
     /// Le pas d'un ajustement VoiceOver, en secondes.
     static let accessibilityStep: TimeInterval = 5
+    /// Ce que les durées remontent dans la zone de toucher de la ligne.
+    static let timesLift: CGFloat = 8
+    /// Où commence la rangée de la pastille : 4 pt sous le trait.
+    static let statusTop: CGFloat = SonicSpacing.minTarget / 2 + 4
+    /// Ce que cette rangée prend au bas de la zone de la ligne, qui le
+    /// regagne au-dessus. Il tient dans l'air entre le titre et le pont
+    /// (24 pt).
+    static let statusReach: CGFloat = SonicSpacing.minTarget - statusTop
+}
+
+/// Le rectangle de la vue, prolongé vers le haut de `reach`.
+private struct UpwardReach: Shape {
+
+    let reach: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - reach, width: rect.width, height: rect.height + reach))
+    }
+}
+
+/// La ligne, les durées, et la pastille entre elles, comme `Sillage.kt`
+/// d'Android.
+///
+/// Six vues, dans cet ordre : la ligne, les deux durées, leurs deux formes
+/// les plus larges (cachées, seulement mesurées), la pastille. Celle-ci se
+/// mesure même quand l'écran la cache : la hauteur ne dépend que du morceau,
+/// de la taille du texte et de la largeur, et rien ne bouge quand une
+/// minuterie démarre ou s'éteint.
+private struct SillageLayout: Layout {
+
+    private struct Arrangement {
+        var timesY: CGFloat
+        var statusY: CGFloat
+        var status: CGSize
+        var height: CGFloat
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 0
+        return CGSize(width: width, height: arrange(width: width, subviews: subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 6 else { return }
+        let arrangement = arrange(width: bounds.width, subviews: subviews)
+        subviews[0].place(
+            at: bounds.origin,
+            proposal: ProposedViewSize(width: bounds.width, height: SonicSpacing.minTarget),
+        )
+        for index in [1, 3] {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + arrangement.timesY),
+                anchor: .leading,
+                proposal: .unspecified,
+            )
+        }
+        for index in [2, 4] {
+            subviews[index].place(
+                at: CGPoint(x: bounds.maxX, y: bounds.minY + arrangement.timesY),
+                anchor: .trailing,
+                proposal: .unspecified,
+            )
+        }
+        subviews[5].place(
+            at: CGPoint(x: bounds.midX, y: bounds.minY + arrangement.statusY),
+            anchor: .center,
+            proposal: ProposedViewSize(arrangement.status),
+        )
+    }
+
+    /// Les milieux des durées et de la pastille, et la hauteur du tout.
+    private func arrange(width: CGFloat, subviews: Subviews) -> Arrangement {
+        guard subviews.count == 6 else {
+            return Arrangement(timesY: 0, statusY: 0, status: .zero, height: SonicSpacing.minTarget)
+        }
+        let widest = subviews[3...4].map { $0.sizeThatFits(.unspecified) }
+        let timesWidth = widest.map(\.width).max() ?? 0
+        let timesHeight = widest.map(\.height).max() ?? 0
+        let status = subviews[5].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let row = max(status.height, SonicSpacing.minTarget)
+
+        if SillageRules.statusFitsBetweenTimes(width: width, times: timesWidth, status: status.width) {
+            let height = max(row, timesHeight)
+            let middle = SillageMetrics.statusTop + height / 2
+            return Arrangement(timesY: middle, statusY: middle, status: status, height: SillageMetrics.statusTop + height)
+        }
+        // Sa propre ligne, sous les durées, qui gardent leur place de
+        // toujours, et sous la zone de la ligne.
+        let timesTop = SonicSpacing.minTarget - SillageMetrics.timesLift
+        let statusTop = max(timesTop + timesHeight, SonicSpacing.minTarget)
+        return Arrangement(
+            timesY: timesTop + timesHeight / 2,
+            statusY: statusTop + row / 2,
+            status: status,
+            height: statusTop + row,
+        )
+    }
 }
 
 /// Le dessin du sillage. Ses trois grandeurs s'animent — l'onde qui se pose,

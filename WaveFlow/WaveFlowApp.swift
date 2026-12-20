@@ -24,6 +24,7 @@ struct WaveFlowApp: App {
     @State private var serverArtwork: ServerArtworkLoader
     @State private var personalData: PersonalDataStore
     @State private var scrobbles: ScrobbleStore
+    @State private var lyrics: LyricsFeed
 
     /// Playlists et historique viennent de la même ouverture de la base locale
     /// ([LocalDatabase]) : un seul conteneur, et un seul avis s'il ne se relit
@@ -78,6 +79,14 @@ struct WaveFlowApp: App {
             personalData: personalData,
             scrobbles: scrobbles,
         ))
+        // Les paroles : celles d'un fichier dans le fichier, celles d'un
+        // morceau du serveur par la source des tickets — même connexion, et
+        // le catalogue d'essai dans la galerie.
+        _lyrics = State(initialValue: LyricsFeed(repository: LyricsRepository(
+            embedded: Self.embeddedLyrics,
+            sidecar: SidecarLyrics.read(nextTo:),
+            server: Self.streamSource(connection),
+        )))
     }
 
     var body: some Scene {
@@ -92,6 +101,7 @@ struct WaveFlowApp: App {
                     // ouvert, il n'en montre aucun. L'écran serveur et le mot
                     // `resume` l'ouvrent sur le compte d'essai.
                     .environment(personalData)
+                    .environment(lyrics)
             } else {
                 root
             }
@@ -114,6 +124,7 @@ struct WaveFlowApp: App {
             .environment(\.serverArtwork, serverArtwork)
             .environment(personalData)
             .environment(scrobbles)
+            .environment(lyrics)
     }
 
     /// Les données personnelles du compte : le serveur connecté et leur base
@@ -162,6 +173,16 @@ struct WaveFlowApp: App {
         if SonicGallery.isRequested { return ServerGalleryPage.streamSource }
         #endif
         return CatalogClient(connection: connection)
+    }
+
+    /// Les paroles embarquées d'un fichier : ses tags, ou celles de la file
+    /// d'essai quand la galerie Debug est ouverte — ses morceaux n'ont pas
+    /// de fichier, ou pas les siens.
+    private static var embeddedLyrics: LyricsRepository.FileReader {
+        #if DEBUG
+        if SonicGallery.isRequested { return GalleryLyrics.read }
+        #endif
+        return EmbeddedLyricsReader.read
     }
 
     /// D'où le lecteur tire les pochettes du serveur pour l'écran verrouillé :
