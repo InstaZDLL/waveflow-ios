@@ -73,9 +73,11 @@ même par une page qui n'est pas du JSON — lève `SessionUnavailable`, jamais
 l'erreur brute : la requête n'est pas partie, et le `404` de `auth/refresh`
 n'est pas celui de la route. La file la classe comme une panne passagère :
 l'écriture reste, sans essai compté (D17, D20).
-Seules les écritures le demandent (`OutgoingRequest.separatesSessionFailures`) :
-les lectures du catalogue, le ticket de flux et la relève reçoivent l'échec
-tel quel, comme le dit `CatalogSource`.
+Les écritures et les écoutes le demandent
+(`OutgoingRequest.separatesSessionFailures`), comme la fiche d'un favori, la
+vérification d'une piste écoutée et les paroles : les autres lectures du
+catalogue, le ticket de flux et la relève reçoivent l'échec tel quel, comme le
+dit `CatalogSource`.
 
 ### Une redirection n'est jamais une écriture remise (D20)
 

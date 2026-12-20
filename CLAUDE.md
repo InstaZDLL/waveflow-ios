@@ -259,7 +259,7 @@ RFC-003 l'interdit explicitement, et rapprocher un fichier local d'une piste dis
 hash BLAKE3 complet exact (RFC-004, encore `Proposed`). Une seconde implémentation de
 `MusicRepository` alimentera donc un second store, pas la même `Library`.
 
-Trois règles du contrat qui ne se devinent pas en lisant le code :
+Quatre règles du contrat qui ne se devinent pas en lisant le code :
 
 - **Ce qu'on enregistre est l'origine**, jamais `…/api/v2` — sinon les requêtes partent vers
   `/api/v2/api/v2/…` et rendent des 404 qui ne désignent pas leur cause. `ServerAddress` corrige à
@@ -269,6 +269,13 @@ Trois règles du contrat qui ne se devinent pas en lisant le code :
   locale et repartir d'un instantané complet. `ServerError` les sépare dès la lecture.
 - **Un code d'autorisation est consommé par sa première requête, même ratée.** Relancer le flux
   d'autorisation, jamais rejouer le code.
+- **L'authentification ne suit aucune redirection.** Sur un 307 ou un 308, `URLSession`
+  renverrait le corps tel quel — jeton de rafraîchissement, code et vérificateur — à l'adresse
+  désignée. `AuthClient` et `CatalogClient` partagent `RedirectRefusal` ; l'échange et le
+  renouvellement lèvent `ServerError.redirected`, qui n'est pas un refus de la session : la
+  connexion reste, et une écriture en file ne compte pas l'essai. Seul l'écran de connexion le
+  dit, en demandant de vérifier l'adresse. Un `logout` redirigé n'est pas suivi non plus, et se
+  tait comme tout échec.
 
 Documentation de référence dans le dépôt frère `../waveflow-server` : `docs/guides/api-v2-guide.md`,
 `docs/rfcs/RFC-003-waveflow-sync-v2.md` et `docs/rfcs/RFC-004-local-server-reconciliation.md`.
