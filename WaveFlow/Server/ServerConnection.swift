@@ -379,7 +379,8 @@ final class ServerConnection {
                 forgetStoredConnection()
                 throw ServerError.unauthorized
             } catch {
-                // Serveur indisponible, réseau coupé : sans changement de
+                // Serveur indisponible, réseau coupé, redirection refusée (un
+                // relais a répondu, pas le serveur) : sans changement de
                 // connexion, l'échec reste tel quel — réessayable, et la
                 // connexion gardée. Après un changement, il porte sur une
                 // connexion quittée, comme le refus ci-dessus, et l'attendre
@@ -502,12 +503,21 @@ final class ServerConnection {
         return connection
     }
 
+    /// Ce que l'écran de connexion dit d'un échange en échec.
+    ///
+    /// Pour [completeSignIn] seulement : une adresse vient d'être saisie, et
+    /// demander de la vérifier a un sens. Un renouvellement, lui, lève son
+    /// erreur à l'appelant sans passer ici.
     private static func message(for error: Error) -> String {
         switch error {
         case ServerError.unauthorized:
             "Le serveur a refusé la connexion."
         case ServerError.notFound:
             "Ce serveur ne propose pas WaveFlow à cette adresse."
+        case ServerError.redirected:
+            // Jamais suivie : c'est à l'utilisateur de corriger l'adresse,
+            // comme sur Android. Celle que le relais désigne ne se montre pas.
+            "Le serveur renvoie vers une autre adresse. Vérifie l'adresse saisie."
         case let error as ServerError where error.isRetriable:
             "Le serveur n'est pas disponible. Réessaie dans un instant."
         case is KeychainError:

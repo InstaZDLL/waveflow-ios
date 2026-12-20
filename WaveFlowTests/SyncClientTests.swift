@@ -276,6 +276,32 @@ struct SyncClientTests {
         }
     }
 
+    /// Un renouvellement redirigé de même : la redirection n'est pas suivie,
+    /// et l'écriture n'est pas partie. Suivi, le 401 de la page d'arrivée
+    /// passerait pour un refus de la session.
+    @Test(arguments: [302, 307, 308])
+    func writeWhoseRenewalIsRedirectedIsNotSent(_ status: Int) async throws {
+        let stub = StubServer()
+        stub.redirect(
+            path: "/api/v2/auth/refresh",
+            to: URL(string: "https://ailleurs.example.com/connexion")!,
+            status: status,
+        )
+        stub.respond(status: 401)
+        let write = try #require(PersonalWrite.favorite(ServerEntity(.track, id: trackID), true))
+        let asked = Counter()
+
+        let failure = await #expect(throws: SessionUnavailable.self) {
+            try await make(stub, expiresAt: .distantPast).deliver(write, operationID: operationID, for: account) {
+                asked.value += 1
+                return true
+            }
+        }
+        #expect(failure?.underlying as? ServerError == .redirected)
+        #expect(asked.value == 0)
+        #expect(stub.served.isEmpty)
+    }
+
     /// Le même renouvellement, après un 401 : l'écriture est partie une fois,
     /// mais le rejeu n'a pas eu lieu, et le 404 de `auth/refresh` n'est pas
     /// celui de la route.
