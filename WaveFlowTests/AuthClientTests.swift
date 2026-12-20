@@ -18,6 +18,19 @@ struct AuthClientTests {
 
     // MARK: - La vérification du serveur
 
+    /// Quelqu'un attend devant l'écran : dix secondes, pas la minute du
+    /// système. Et une réponse tirée d'un cache ne dirait rien du serveur.
+    @Test func checksTheServerQuicklyAndNeverFromACache() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200)
+
+        try await client(stub).reach()
+
+        let check = try #require(stub.served.first)
+        #expect(check.timeout == 10)
+        #expect(check.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
+    }
+
     /// Les en-têtes suffisent à savoir que le serveur se joint : un corps qui
     /// n'en finit pas ne retient ni l'appelant ni la requête.
     @Test func reachesAServerWhoseAnswerNeverEnds() async throws {

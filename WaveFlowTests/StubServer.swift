@@ -240,6 +240,8 @@ nonisolated final class StubServer: @unchecked Sendable {
             method: request.httpMethod,
             headers: request.allHTTPHeaderFields ?? [:],
             body: body,
+            timeout: request.timeoutInterval,
+            cachePolicy: request.cachePolicy,
         )
 
         // Enregistrée et signalée même sans réponse installée : sinon un test
@@ -311,6 +313,8 @@ nonisolated struct ServedRequest: Sendable {
     let method: String?
     let headers: [String: String]
     let body: Data?
+    let timeout: TimeInterval
+    let cachePolicy: URLRequest.CachePolicy
 }
 
 /// Un `Dictionary` ne sait pas tenir ses valeurs faiblement ; cette boîte, si.

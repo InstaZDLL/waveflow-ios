@@ -168,8 +168,8 @@ final class ServerConnection {
         }
     }
 
-    /// Abandonne la vérification en vol : l'écran s'est fermé, et le
-    /// navigateur ne doit pas s'ouvrir par-dessus un autre.
+    /// Abandonne la vérification en vol : l'écran de connexion a laissé la
+    /// place à un autre, et le navigateur ne doit plus s'ouvrir.
     ///
     /// Sans effet une fois la vérification finie : l'écran qui disparaîtrait
     /// derrière le navigateur n'annule pas la connexion.
@@ -188,8 +188,10 @@ final class ServerConnection {
 
         do {
             try await check.value
-            // Une réponse arrivée juste avant l'abandon ne rouvre rien (garde
-            // non éprouvée : le test ne tient pas l'ordre des deux).
+            // Une réponse arrivée juste avant l'abandon n'ouvre rien : annuler
+            // une tâche déjà finie se lit quand même dans `isCancelled`
+            // (mesuré). Garde non éprouvée par un test, qui ne saurait pas
+            // glisser l'abandon entre la réponse et cette ligne.
             return !check.isCancelled
         } catch {
             if !check.isCancelled { failure = Self.unreachableMessage(for: error) }

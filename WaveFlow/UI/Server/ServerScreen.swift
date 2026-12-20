@@ -56,7 +56,10 @@ struct ServerScreen: View {
                     signIn
                         // Seule la vérification s'abandonne : le navigateur,
                         // une fois ouvert, peut cacher l'écran sans rien
-                        // annuler.
+                        // annuler. Le lecteur plein écran, ouvert par-dessus
+                        // pendant la vérification, ne l'abandonne pas non
+                        // plus : `onDisappear` ne part pas (mesuré), et le
+                        // navigateur demandé s'ouvre.
                         .onDisappear { connection.abandonCheck() }
                         .trackCollapse(scroll, over: titleHeight)
                         .sonicFormPage()
