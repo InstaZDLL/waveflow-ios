@@ -4,7 +4,7 @@ import AVFoundation
 /// et laisse [EmbeddedLyrics] choisir.
 ///
 /// Android lit les tags par Media3 ; ici, `AVURLAsset` rend chaque entrée sous
-/// son identifiant d'origine (`id3/USLT`, `itsk/%A9lyr`, `vorb/LYRICS`…), en
+/// son espace et sa clé d'origine (`USLT` d'`org.id3`, `LYRICS` de `vorb`…), en
 /// texte ou en octets bruts selon ce qu'il sait décoder
 /// (`EmbeddedLyricsReaderTests` le mesure sur des fichiers fabriqués).
 nonisolated enum EmbeddedLyricsReader {
@@ -46,34 +46,36 @@ nonisolated enum EmbeddedLyricsReader {
 
     private enum Kind { case synced, text }
 
+    /// Les tags ID3 et Vorbis se reconnaissent à leur espace et à leur clé,
+    /// pas à leur identifiant : iOS 26.5 n'en donne aucun aux cadres
+    /// d'ID3v2.2 (`ULT`, `SLT`), là où iOS 27 rend `id3/ULT` et `id3/SLT`, et
+    /// leurs paroles se perdaient (mesuré). L'espace et la clé, eux, sont les
+    /// mêmes sur les deux.
     private static func kind(of item: AVMetadataItem) -> Kind? {
-        if let identifier = item.identifier {
-            if syncedIdentifiers.contains(identifier) { return .synced }
-            if textIdentifiers.contains(identifier) { return .text }
+        if item.identifier == .iTunesMetadataLyrics { return .text }
+        guard let key = item.key as? String else { return nil }
+        switch item.keySpace {
+        case .id3?:
+            if syncedFrames.contains(key) { return .synced }
+            return textFrames.contains(key) ? .text : nil
+        case vorbis?:
+            // Les clés sont rendues en capitales, quelle que soit leur casse
+            // dans le fichier (mesuré). La casse est ignorée tout de même : la
+            // norme ne la fixe pas.
+            return vorbisKeys.contains(key.uppercased()) ? .text : nil
+        default:
+            return nil
         }
-        // Les commentaires Vorbis d'un FLAC n'ont aucune constante publique :
-        // leur espace s'appelle « vorb » et leurs clés sont rendues en
-        // capitales, quelle que soit leur casse dans le fichier (mesuré).
-        // La casse est ignorée tout de même : la norme ne la fixe pas.
-        guard item.keySpace?.rawValue == "vorb",
-              let key = (item.key as? String)?.uppercased(),
-              vorbisKeys.contains(key)
-        else { return nil }
-        return .text
     }
 
     /// `SYLT` d'ID3v2.3 et v2.4, `SLT` d'ID3v2.2.
-    private static let syncedIdentifiers: Set<AVMetadataIdentifier> = [
-        .id3MetadataSynchronizedLyric,
-        AVMetadataIdentifier(rawValue: "id3/SLT"),
-    ]
+    private static let syncedFrames: Set<String> = ["SYLT", "SLT"]
 
-    /// `USLT` d'ID3 (`ULT` en v2.2) et `©lyr` d'un M4A ou d'un ALAC.
-    private static let textIdentifiers: Set<AVMetadataIdentifier> = [
-        .id3MetadataUnsynchronizedLyric,
-        AVMetadataIdentifier(rawValue: "id3/ULT"),
-        .iTunesMetadataLyrics,
-    ]
+    /// `USLT` d'ID3v2.3 et v2.4, `ULT` d'ID3v2.2.
+    private static let textFrames: Set<String> = ["USLT", "ULT"]
+
+    /// L'espace des commentaires Vorbis d'un FLAC, sans constante publique.
+    private static let vorbis = AVMetadataKeySpace(rawValue: "vorb")
 
     /// Les clés des paroles dans un commentaire Vorbis, celles que Media3 lit
     /// sur Android.

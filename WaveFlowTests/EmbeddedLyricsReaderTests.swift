@@ -70,10 +70,14 @@ struct EmbeddedLyricsReaderTests {
     }
 
     /// ID3v2.2 nomme ses cadres en trois lettres : `ULT` et `SLT`, et ne
-    /// connaît que Latin-1 et UTF-16.
-    @Test func readsTheThreeLetterFramesOfAnId3v22Tag() async throws {
-        let plain = try writeMP3(version: 2, frames: [ID3.frame("ULT", version: 2, ID3.uslt("Vieux tag", utf16: true))])
-        let synced = try writeMP3(version: 2, frames: [ID3.frame("SLT", version: 2, ID3.sylt([("Vieux", 500)], utf16: true))])
+    /// connaît que Latin-1 et UTF-16. iOS 26.5 rend ces cadres sans
+    /// identifiant, dans les deux encodages : seule la clé les désigne.
+    @Test(arguments: [false, true])
+    func readsTheThreeLetterFramesOfAnId3v22Tag(utf16: Bool) async throws {
+        let text = ID3.uslt("Vieux tag", utf16: utf16)
+        let timed = ID3.sylt([("Vieux", 500)], utf16: utf16)
+        let plain = try writeMP3(version: 2, frames: [ID3.frame("ULT", version: 2, utf16 ? text : ID3.latin1(text))])
+        let synced = try writeMP3(version: 2, frames: [ID3.frame("SLT", version: 2, utf16 ? timed : ID3.latin1(timed))])
 
         #expect(await EmbeddedLyricsReader.read(plain) == .plain(["Vieux tag"]))
         #expect(await EmbeddedLyricsReader.read(synced) == .synced([SyncedLine(start: 500, text: "Vieux")]))
@@ -244,6 +248,10 @@ private enum ID3 {
         }
         return body
     }
+
+    /// Le même corps, annoncé en Latin-1 plutôt qu'en UTF-8 : les octets d'un
+    /// texte ASCII ne changent pas.
+    static func latin1(_ body: [UInt8]) -> [UInt8] { [0] + body.dropFirst() }
 
     static func syncsafe(_ value: Int) -> [UInt8] {
         [21, 14, 7, 0].map { UInt8(truncatingIfNeeded: value >> $0) & 0x7F }

@@ -12,15 +12,21 @@ qui font foi ; la minuterie de veille est celle de `SleepTimer.kt` et
 
 Android lit les tags par Media3 ; iOS par `AVURLAsset.load(.metadata)`
 (`EmbeddedLyricsReader`), sans bibliothèque de tags. Mesuré sur des fichiers
-fabriqués par `EmbeddedLyricsReaderTests`, au simulateur et sur macOS :
+fabriqués par `EmbeddedLyricsReaderTests`, au simulateur (iOS 26.5 et 27.2)
+et sur macOS :
 
 | Conteneur | Entrée | Identifiant AVFoundation | Ce qu'il rend |
 |---|---|---|---|
 | ID3v2.3 et v2.4 (MP3) | `USLT` | `id3/USLT` | le texte, déjà décodé (UTF-8, UTF-16) |
 | ID3v2.3 et v2.4 (MP3) | `SYLT` | `id3/SYLT` | le corps brut du cadre, en `dataValue` ; décodé par `EmbeddedLyrics.decodeSylt` |
-| ID3v2.2 | `ULT`, `SLT` | `id3/ULT`, `id3/SLT` | comme `USLT` et `SYLT` |
+| ID3v2.2 | `ULT`, `SLT` | `id3/ULT`, `id3/SLT` ; **aucun** sous iOS 26.5 | comme `USLT` et `SYLT` |
 | MP4 (AAC, ALAC) | `©lyr` | `itsk/%A9lyr` (`.iTunesMetadataLyrics`) | le texte |
 | FLAC | `LYRICS`, `UNSYNCEDLYRICS` | espace `vorb`, clé en capitales | le texte |
+
+**Sous iOS 26.5, les cadres d'ID3v2.2 n'ont pas d'identifiant**
+(`AVMetadataItem.identifier` vaut `nil`), en Latin-1 comme en UTF-16 ; leur
+espace (`org.id3`), leur clé (`ULT`, `SLT`) et leur contenu sont bien là. Les
+cadres ID3 se reconnaissent donc à leur clé, la même sur les deux versions.
 
 L'espace des commentaires Vorbis n'a **aucune constante publique** : il se
 reconnaît à son nom (`vorb`), et la clé, qu'AVFoundation rend en capitales
@@ -33,9 +39,7 @@ Le choix entre plusieurs tags — synchronisées devant simples, budget de
 `EmbeddedLyrics`, qui s'éprouve sous Linux.
 
 Ce qui ne se lit pas : les fichiers Ogg (Vorbis, Opus), qu'AVFoundation
-n'ouvre pas — la bibliothèque ne les compte de toute façon pas. iOS 26.5
-n'est vérifié que par la CI (Xcode 26.6) ; les mesures ci-dessus sont celles
-d'iOS 27.2 au simulateur et de macOS 27.
+n'ouvre pas — la bibliothèque ne les compte de toute façon pas.
 
 ### P3 — le `.lrc` voisin
 
