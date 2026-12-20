@@ -106,11 +106,14 @@ final class SleepTimer {
     }
 
     /// Un lancement que l'utilisateur demande — reprise, nouvelle file,
-    /// morceau suivant ou précédent, écran verrouillé — consomme une échéance
+    /// autre morceau de la file, écran verrouillé — consomme une échéance
     /// déjà passée, sans pause : il veut de la musique, et l'attente, que la
     /// suspension de l'application a retenue, se réveillerait sinon juste
     /// après lui pour couper ce qu'il vient de relancer. Une échéance encore
     /// à venir reste.
+    ///
+    /// Un geste qui ne lance rien — un saut, « précédent » qui rembobine —
+    /// n'y passe pas : la pause attendue tombe.
     ///
     /// **Tout** lancement de l'utilisateur doit passer par ici : c'est ce qui
     /// permet à l'échéance d'arrêter tout le reste, quel que soit son retard.

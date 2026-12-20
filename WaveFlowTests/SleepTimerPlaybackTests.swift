@@ -146,9 +146,10 @@ final class SleepTimerPlaybackTests {
         #expect(player.sleepTimer.endsAt == nil)
     }
 
-    /// « Suivant » après l'échéance relance la lecture : il la consomme
-    /// aussi, comme la reprise.
-    @Test func skippingAfterTheDeadlineKeepsPlaying() async throws {
+    /// « Suivant » ou un appui dans la file après l'échéance relancent la
+    /// lecture : ils la consomment aussi, comme la reprise.
+    @Test(arguments: [false, true])
+    func skippingAfterTheDeadlineKeepsPlaying(fromTheQueue: Bool) async throws {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
         try await time.sleepRequested(1)
@@ -156,13 +157,43 @@ final class SleepTimerPlaybackTests {
         player.togglePlayPause()
         time.now = .seconds(905)
 
-        player.skipNext()
+        if fromTheQueue { player.jump(toPosition: 2) } else { player.skipNext() }
         await player.resolving?.value
         time.advance(to: .seconds(905))
         await waiting?.value
 
         #expect(player.isPlaying)
         #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.sleepTimer.endsAt == nil)
+    }
+
+    /// « Précédent » après 3 s de morceau rembobine sans rien lancer :
+    /// l'échéance passée, dont l'attente n'est pas encore réveillée, reste,
+    /// et la pause tombe. La consommer laisserait la musique jouer sans fin.
+    @Test func rewindingAfterTheDeadlineStillPauses() async throws {
+        let source = makeSource()
+        let player = await playing(from: source)
+        // Un saut pendant que le ticket est en route pose la position
+        // aussitôt : l'item, qui ne se charge jamais, ne la ferait pas avancer.
+        source.hold()
+        player.skipNext()
+        let ticket = player.resolving
+        player.seek(to: 10)
+        source.releaseHeld()
+        await ticket?.value
+        try #require(player.position == 10)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+
+        time.now = .seconds(905)
+        player.skipPrevious()
+        #expect(player.currentTrack?.remoteTrack?.song.id == "a-2")
+        #expect(player.sleepTimer.endsAt != nil)
+
+        time.advance(to: .seconds(905))
+        await waiting?.value
+        #expect(!player.isPlaying)
         #expect(player.sleepTimer.endsAt == nil)
     }
 
@@ -238,7 +269,7 @@ final class SleepTimerPlaybackTests {
         #expect(engine.plays == 1)
     }
 
-    enum Gesture: CaseIterable { case pauseThenResume, skip }
+    enum Gesture: CaseIterable { case pauseThenResume, skip, jump }
 
     /// Au même instant, un geste consomme l'échéance : le morceau joue à
     /// l'arrivée de son ticket, et la minuterie ne le coupe pas.
@@ -260,6 +291,8 @@ final class SleepTimerPlaybackTests {
             player.togglePlayPause()
         case .skip:
             player.skipNext()
+        case .jump:
+            player.jump(toPosition: 3)
         }
         let ticket = player.resolving
         #expect(ticket != nil)
@@ -270,7 +303,7 @@ final class SleepTimerPlaybackTests {
         time.advance(to: .seconds(905))
         await waiting?.value
         #expect(player.isPlaying)
-        #expect(player.currentTrack?.remoteTrack?.song.id == (gesture == .skip ? "a-3" : "a-2"))
+        #expect(player.currentTrack?.remoteTrack?.song.id == (gesture == .pauseThenResume ? "a-2" : "a-3"))
     }
 
     /// Même règle sans ticket : un fichier de l'appareil que le lecteur

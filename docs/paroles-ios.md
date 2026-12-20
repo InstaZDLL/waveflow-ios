@@ -169,10 +169,11 @@ ceux d'Android. Ce qui change :
   iOS suspend l'app, et l'attente avec elle.
 - **Un réveil en retard arrête quand même, sauf ce qu'on vient de lancer.**
   Une app suspendue se réveille après l'échéance. Un lancement de
-  l'utilisateur — reprise, nouvelle file, suivant ou précédent, lecture à
-  l'écran verrouillé — consomme une échéance déjà passée
+  l'utilisateur — reprise, nouvelle file, suivant, précédent, appui dans la
+  file, lecture à l'écran verrouillé — consomme une échéance déjà passée
   (`settleBeforeExplicitStart`) : le réveil, qui peut le suivre, ne coupe pas
-  ce qu'il a relancé. Tout le reste s'arrête, quel que soit le retard : le
+  ce qu'il a relancé. « Précédent » qui rembobine ne lance rien, et n'y
+  touche pas plus qu'un saut. Tout le reste s'arrête, quel que soit le retard : le
   morceau suivant ou la répétition que le lecteur enchaîne de lui-même, dont
   le ticket, attendu sans aucun son, a pu laisser iOS suspendre l'app.
   Android n'a pas ce cas : son processus n'est pas suspendu.

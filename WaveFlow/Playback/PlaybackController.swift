@@ -529,10 +529,14 @@ final class PlaybackController {
             listening.follow(step, track: currentTrack?.id)
             end.follow(step, from: origin)
         }
-        // « Suivant », « précédent », un appui dans la file relancent la
-        // lecture : comme une reprise, ils consomment une échéance passée.
-        // Une fin naturelle, jamais.
-        if origin == .gesture { sleepTimer.settleBeforeExplicitStart() }
+        // « Suivant », « précédent », un appui dans la file qui lancent un
+        // morceau consomment une échéance passée, comme une reprise. Pas
+        // « précédent » qui rembobine : il ne lance rien, et éteindre la
+        // minuterie laisserait jouer sans fin le morceau qu'elle allait
+        // arrêter. Une fin naturelle, jamais.
+        if origin == .gesture, step == .play || step == .restart {
+            sleepTimer.settleBeforeExplicitStart()
+        }
 
         switch step {
         case .play:
@@ -772,7 +776,7 @@ final class PlaybackController {
     /// arrivé au retour d'une suspension, fichier local, répétition — ferait
     /// sinon entendre son début avant la pause de [sleepTimerExpired()].
     ///
-    /// Un geste de l'utilisateur a consommé l'échéance avant d'arriver ici
+    /// Un lancement de l'utilisateur a consommé l'échéance avant d'arriver ici
     /// (`settleBeforeExplicitStart`) : il joue toujours.
     private func launchUnlessDue() {
         guard !sleepTimer.isDue else {
@@ -1017,9 +1021,9 @@ final class PlaybackController {
     /// En retard aussi, après une suspension : [pausePlayback()] retire
     /// l'intention d'un ticket en route comme il arrête un item lancé avant
     /// l'échéance, qui se chargeait encore. Ce qui arriverait après elle et
-    /// avant ce réveil ne s'est pas lancé ([launchUnlessDue()]). Un geste
-    /// d'après l'échéance l'a éteinte (`settleBeforeExplicitStart`) : elle
-    /// n'arrive pas ici.
+    /// avant ce réveil ne s'est pas lancé ([launchUnlessDue()]). Un
+    /// lancement de l'utilisateur après l'échéance l'a éteinte
+    /// (`settleBeforeExplicitStart`) : elle n'arrive pas ici.
     private func sleepTimerExpired() {
         pausePlayback()
         updateNowPlayingPlaybackState()
