@@ -24,6 +24,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     private let id = UUID().uuidString
     private let lock = NSLock()
     private var handler: (@Sendable (URLRequest) -> (Int, Data))?
+    private var failure: URLError.Code?
     private var requests: [ServedRequest] = []
     private var waiters: [(id: UUID, path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
@@ -57,9 +58,19 @@ nonisolated final class StubServer: @unchecked Sendable {
     func respond(_ handler: @escaping @Sendable (URLRequest) -> (Int, Data)) {
         lock.withLock {
             self.handler = handler
+            failure = nil
             openHeaders = nil
         }
     }
+
+    /// Fait échouer chaque requête avec `code`, sans aucune réponse : un
+    /// serveur qui ne se joint pas. Jusqu'au prochain [respond].
+    func fail(_ code: URLError.Code) {
+        lock.withLock { failure = code }
+    }
+
+    /// L'échec à rendre à la place d'une réponse.
+    fileprivate var installedFailure: URLError.Code? { lock.withLock { failure } }
 
     /// Rend `status` et `body` à chaque requête.
     func respond(status: Int, body: Data = Data()) {
@@ -356,6 +367,11 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
             // fin. Suivie, elle est ignorée (mesuré).
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+
+        if let code = stub?.installedFailure {
+            client?.urlProtocol(self, didFailWithError: URLError(code))
             return
         }
 

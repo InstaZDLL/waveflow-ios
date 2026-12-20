@@ -54,9 +54,11 @@ Pour chacun : le geste, puis ce qu'on doit voir. « Le serveur » est le tien.
 
 | Geste | Ce qu'on doit voir |
 |---|---|
-| Wi-Fi de la maison, écran Serveur, adresse `http://` suivie de l'IP du serveur, *Se connecter* | Le navigateur s'ouvre, tu te connectes, l'app revient seule. iOS demande une fois l'accès au réseau local, avec la phrase « WaveFlow se connecte à ton serveur de musique quand il est sur ton réseau local. » : accepte. Le catalogue paraît. **Il est possible que cette première connexion échoue** (« La connexion a échoué. »), iOS refusant parfois avant ta réponse : recommence, elle doit alors marcher. Note ce qui s'est passé |
+| Wi-Fi de la maison, écran Serveur, adresse `http://` suivie de l'IP du serveur, *Se connecter* | **Avant** le navigateur, iOS demande une fois l'accès au réseau local, avec la phrase « WaveFlow se connecte à ton serveur de musique quand il est sur ton réseau local. » : accepte. **Il est possible que l'app dise alors « Serveur injoignable. »**, iOS refusant parfois avant ta réponse : touche *Se connecter* une seconde fois, l'adresse est restée. Le navigateur s'ouvre, tu te connectes, l'app revient seule et le catalogue paraît. Note ce qui s'est passé |
 | La même chose avec le nom en `.local` du serveur, s'il en a un | Pareil |
-| Connecte-toi en **refusant** l'accès au réseau local (pour revoir la demande : supprime l'app et réinstalle-la) | L'app dit que la connexion a échoué, sans planter. Dans *Réglages → Confidentialité et sécurité → Réseau local*, réactive WaveFlow : la connexion suivante marche |
+| Connecte-toi en **refusant** l'accès au réseau local (pour revoir la demande : supprime l'app et réinstalle-la) | L'app dit « Serveur injoignable. Vérifie l'adresse et le réseau, puis réessaie. », et le navigateur ne s'ouvre pas. Dans *Réglages → Confidentialité et sécurité → Réseau local*, réactive WaveFlow : la connexion suivante marche |
+| Adresse `http://example.com` | L'app dit qu'iOS refuse « http:// » vers cette adresse, et le navigateur ne s'ouvre pas |
+| Adresse d'un serveur éteint | « Serveur injoignable… » en une dizaine de secondes au plus, adresse gardée |
 | Adresse `https://` du serveur, si tu en as une, en 5G | La connexion et la lecture marchent hors de la maison |
 
 ### 2. Écouter, écran verrouillé
