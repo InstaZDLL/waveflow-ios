@@ -712,11 +712,13 @@ au processus (64), les mêmes que ceux de Swift Testing, et une fois épuisés, 
 se fige près d'une minute — les tests sans rapport compris (mesuré en CI). Ne jamais laisser un
 tel chargeur partagé ni sans libération.
 
-De même, un test qui poste des interruptions audio ou des sorties perdues les poste sur un
-`NotificationCenter` à lui, passé au lecteur (`PlaybackController(systemPauses:)`), comme
-`RemoteBookmarkTests` et `SleepTimerPlaybackTests` : postées sur le centre du système, elles
-mettraient en pause les lecteurs des suites qui tournent en parallèle et réarmeraient leur
-signal « en cours d'écoute ».
+De même, un test qui poste des interruptions audio, des sorties perdues, l'arrière-plan ou la fin
+de l'application les poste sur un `NotificationCenter` à lui, passé au lecteur
+(`PlaybackController(systemEvents:)`, celui du système par défaut, que garde l'app), comme
+`RemoteBookmarkTests` et `SleepTimerPlaybackTests` : postées sur le centre du
+système, elles mettraient en pause les lecteurs des suites qui tournent en parallèle, écriraient
+leurs signets et réarmeraient leur signal « en cours d'écoute ». La fin d'un item, elle, reste sur
+le centre du système : le lecteur la filtre par l'item.
 
 `LibraryScannerTests` fabrique ses fichiers audio au lieu d'en déposer dans le dépôt : du silence
 encodé en AAC par `AVAudioFile`, puis remuxé avec ses tags par un export en passthrough. Un `.m4a`
