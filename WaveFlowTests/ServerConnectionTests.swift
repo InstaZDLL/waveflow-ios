@@ -79,7 +79,9 @@ struct ServerConnectionTests {
     // MARK: - Ouverture
 
     /// Le serveur se vérifie avant que le navigateur s'ouvre, par une requête
-    /// qui ne dit rien de personne ; la connexion suit ensuite son cours.
+    /// sans jeton ni corps ; la connexion suit ensuite son cours. L'absence de
+    /// cookie n'est pas éprouvée ici : la requête interceptée n'en montre pas,
+    /// même avec un cookie de ce serveur posé dans la session (mesuré).
     @Test func checksTheServerBeforeOpeningTheBrowser() async throws {
         let stub = StubServer()
         stub.respond(status: 200, body: Self.tokens)
@@ -99,7 +101,6 @@ struct ServerConnectionTests {
         #expect(check.method == "GET")
         #expect(check.body == nil)
         #expect(check.headers["Authorization"] == nil)
-        #expect(check.headers["Cookie"] == nil)
     }
 
     /// iOS refuse « http:// » vers Internet : le navigateur, lui, l'ouvrirait,

@@ -16,6 +16,18 @@ struct AuthClientTests {
     private let server = ServerAddress("https://music.example.com")!
     private let pkce = PKCE(verifier: "un-verificateur", state: "un-etat")
 
+    // MARK: - La vérification du serveur
+
+    /// Les en-têtes suffisent à savoir que le serveur se joint : un corps qui
+    /// n'en finit pas ne retient ni l'appelant ni la requête.
+    @Test func reachesAServerWhoseAnswerNeverEnds() async throws {
+        let stub = StubServer()
+        stub.respondWithoutEnding(status: 200, body: Data("{".utf8))
+
+        try await client(stub).reach()
+        try await stub.requestStopped()
+    }
+
     // MARK: - L'adresse d'autorisation
 
     @Test func opensTheEmbeddedAuthorizePageOutsideTheAPI() throws {
