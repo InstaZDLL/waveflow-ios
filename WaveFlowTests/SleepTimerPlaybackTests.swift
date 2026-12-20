@@ -335,12 +335,8 @@ final class SleepTimerPlaybackTests {
     }
 
     /// L'échéance tombe pendant une interruption audio — un appel, une
-    /// alarme — : elle met la lecture en pause, et la fin de l'interruption,
-    /// même avec « reprendre », ne la relance pas.
-    ///
-    /// Le début de l'interruption ne fait que garder le signet : `AVPlayer`
-    /// s'arrête de lui-même sur un appareil, mais l'item de [NeverLoading]
-    /// reste en lecture demandée, et c'est l'échéance qui le met en pause.
+    /// alarme —, qui a déjà mis la lecture en pause : elle l'y laisse, et la
+    /// fin de l'interruption, même avec « reprendre », ne la relance pas.
     @Test func pausesDuringAnInterruptionAndStaysPausedAfterIt() async throws {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
@@ -348,7 +344,7 @@ final class SleepTimerPlaybackTests {
         let waiting = player.sleepTimer.waiting
 
         postInterruption(.began)
-        #expect(player.isPlaying)
+        #expect(!player.isPlaying)
         time.advance(to: .seconds(900))
         await waiting?.value
         #expect(!player.isPlaying)

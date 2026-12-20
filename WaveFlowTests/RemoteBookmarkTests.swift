@@ -318,6 +318,28 @@ final class RemoteBookmarkTests {
         #expect(player.resumeNotice == nil)
     }
 
+    /// Mise en pause alors que sa fin attendait déjà, la piste est tout de
+    /// même allée à son terme : la pause écrit sa position, la fin efface le
+    /// signet, et la suivante attend en pause.
+    @Test func naturalEndAfterAPauseRemovesTheBookmark() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+
+        player.togglePlayPause()
+        #expect(bookmarkMs(store) == 600_000)
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.currentTrack?.remoteTrack?.song.id == Self.secondID }
+        await settle(player)
+
+        #expect(bookmarkMs(store) == nil)
+        #expect(!player.isPlaying)
+        #expect(player.position == 0)
+    }
+
     /// « Répéter le morceau » : la base refuse d'effacer le signet au terme,
     /// et la répétition part pourtant du début, sans avis.
     @Test func repeatAfterARefusedRemovalStartsFromTheBeginning() async throws {

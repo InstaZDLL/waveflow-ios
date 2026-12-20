@@ -130,10 +130,20 @@ final class PlaybackController {
     /// attendrait sa réponse.
     @ObservationIgnored private(set) var resolving: Task<Void, Never>?
 
-    /// Pendant [resolving], ce que l'utilisateur veut : jouer dès que l'item
-    /// arrive, ou non. Le lecteur n'a rien à mettre en pause entre-temps ;
-    /// c'est cette intention que le bouton bascule et que l'écran montre.
-    @ObservationIgnored private var playsWhenResolved = false
+    /// La lecture est-elle voulue ? Le `playWhenReady` d'Android : levée par
+    /// chaque lancement, baissée par chaque pause — bouton, écran verrouillé,
+    /// minuterie, système — et par l'arrêt en fin de file.
+    ///
+    /// `AVPlayer` ne peut pas le dire : il s'arrête de lui-même à la fin d'un
+    /// morceau, son taux déjà à 0 quand elle arrive ici (mesuré), comme à une
+    /// pause. Or cette fin passe par la file principale, où une pause a pu la
+    /// devancer : sans cette intention, le morceau suivant se lancerait malgré
+    /// elle ([observePlayer()]).
+    ///
+    /// Pendant [resolving], le lecteur n'a rien à mettre en pause : c'est elle
+    /// que le bouton bascule, que l'écran montre et que l'item suit à son
+    /// arrivée.
+    @ObservationIgnored private var wantsToPlay = false
 
     /// Où reprendre le morceau quand son ticket arrive : 0 au chargement, la
     /// position du moment après un ticket périmé, la cible d'un saut demandé
@@ -349,8 +359,11 @@ final class PlaybackController {
     func togglePlayPause() {
         guard currentTrack != nil else { return }
         // Même règle que l'affichage : un appui pendant un chargement met en
-        // pause, au lieu de redemander une lecture déjà demandée.
-        if showsPlayingNow {
+        // pause, au lieu de redemander une lecture déjà demandée. [isPlaying]
+        // compte aussi : un morceau qui vient de finir a pu arrêter le lecteur
+        // quand l'écran montre encore la lecture et que sa fin attend sur la
+        // file principale. L'appui vise ce que l'écran montre.
+        if showsPlayingNow || isPlaying {
             pausePlayback()
         } else {
             sleepTimer.settleBeforeExplicitStart()
@@ -540,12 +553,16 @@ final class PlaybackController {
         if origin == .gesture, step == .play || step == .restart {
             sleepTimer.settleBeforeExplicitStart()
         }
+        // Un geste lance toujours ; une fin n'enchaîne que si la lecture est
+        // encore voulue ([wantsToPlay]). Sinon le morceau se charge en pause,
+        // son ticket demandé tout de suite comme à tout chargement.
+        let launches = origin == .gesture || wantsToPlay
 
         switch step {
         case .play:
             // Après une fin naturelle, la même piste qui revient — une file
             // d'une piste qui reboucle — est une répétition.
-            loadCurrent(autoplay: true, afterNaturalEnd: origin == .naturalEnd)
+            loadCurrent(autoplay: launches, afterNaturalEnd: origin == .naturalEnd)
 
         case .restart:
             // Une répétition est une nouvelle lecture, comme la transition
@@ -557,7 +574,8 @@ final class PlaybackController {
             beginReading(at: 0, afterNaturalEnd: true)
             // Une nouvelle occurrence : un nouveau signal au début du son.
             trackStarted(currentTrack)
-            startPlayback()
+            // Mis en pause avant que sa fin n'arrive, il attend à 0:00.
+            if launches { startPlayback() }
 
         case .rewind:
             seek(to: 0)
@@ -582,6 +600,7 @@ final class PlaybackController {
         bookmarks.trackLeft(at: intendedPosition)
         pendingSeekTarget = nil
         cancelResolving()
+        wantsToPlay = autoplay
         retriedFailure = false
         end.loaded()
         position = 0
@@ -672,7 +691,7 @@ final class PlaybackController {
     /// `autoplay`.
     ///
     /// Le lecteur reste sans item pendant l'attente ; l'écran montre
-    /// l'intention ([playsWhenResolved]), comme il montre un chargement local
+    /// l'intention ([wantsToPlay]), comme il montre un chargement local
     /// en lecture. Une réponse arrivée après un autre chargement — la tâche
     /// est alors annulée — est jetée.
     private func resolve(_ track: RemoteTrack, at start: TimeInterval, autoplay: Bool) {
@@ -687,7 +706,7 @@ final class PlaybackController {
         // l'item au ticket périmé ne demande plus rien au serveur.
         player.pause()
         player.replaceCurrentItem(with: nil)
-        playsWhenResolved = autoplay
+        wantsToPlay = autoplay
         resolvedStart = start
         let id = QueueTrack.remote(track).id
 
@@ -711,8 +730,7 @@ final class PlaybackController {
             // Par `seek(to:)`, le seul chemin des sauts ; le ticket est neuf,
             // il ne fait que poser la position.
             if resolvedStart > 0 { seek(to: resolvedStart) }
-            if playsWhenResolved { launchUnlessDue() }
-            playsWhenResolved = false
+            if wantsToPlay { launchUnlessDue() }
             refreshPlayingState()
         }
         refreshPlayingState()
@@ -728,14 +746,13 @@ final class PlaybackController {
     /// reprise pour réessayer.
     private func resolutionFailed(_ error: any Error) {
         if error is CancellationError { return clearQueue() }
-        playsWhenResolved = false
+        wantsToPlay = false
         refreshPlayingState()
     }
 
     private func cancelResolving() {
         resolving?.cancel()
         resolving = nil
-        playsWhenResolved = false
     }
 
     /// Le morceau du serveur doit-il redemander son URL avant de jouer ? Sans
@@ -754,8 +771,8 @@ final class PlaybackController {
     /// l'item échoue et la file se vide ([retryFailedRemoteItem]).
     private func startPlayback() {
         bookmarks.playbackResumed()
+        wantsToPlay = true
         if resolving != nil {
-            playsWhenResolved = true
             refreshPlayingState()
             return
         }
@@ -793,13 +810,16 @@ final class PlaybackController {
         player.play()
     }
 
+    /// Toute pause passe ici : bouton, écran verrouillé, minuterie, système,
+    /// arrêt en fin de file. Une fin de morceau qui attendait son tour
+    /// avancera la file sans rien lancer ([wantsToPlay]).
     private func pausePlayback() {
+        wantsToPlay = false
         // La pause garde la position atteinte d'une piste longue (D29) — pendant
         // un ticket en route, l'endroit où elle reprendra.
         keepBookmarkPosition()
         nowPlaying.paused()
         if resolving != nil {
-            playsWhenResolved = false
             refreshPlayingState()
             return
         }
@@ -823,6 +843,7 @@ final class PlaybackController {
         resumeNotice = nil
         bookmarkRemovalFailure = nil
         cancelResolving()
+        wantsToPlay = false
         streams.forget()
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -906,7 +927,7 @@ final class PlaybackController {
     /// après. Pendant un ticket en route, le lecteur n'a pas d'item :
     /// l'intention fait foi, comme pour un chargement local.
     private var showsPlayingNow: Bool {
-        resolving != nil ? playsWhenResolved : playerShowsPlaying
+        resolving != nil ? wantsToPlay : playerShowsPlaying
     }
 
     /// [showsPlaying(_:waitingReason:itemFailed:)] appliqué à l'état réel du
@@ -982,6 +1003,9 @@ final class PlaybackController {
                 // Le morceau d'une file orpheline est allé au bout : c'était
                 // le dernier qu'elle pouvait jouer.
                 guard !self.isOrphaned else { return self.clearQueue() }
+                // Une pause a pu passer avant cette fin, qui attendait sur la
+                // file principale : le morceau compte comme fini, mais rien ne
+                // se lance ([wantsToPlay]).
                 self.apply(self.playbackQueue.next(userInitiated: false), from: .naturalEnd)
             }
         }
@@ -1032,10 +1056,10 @@ final class PlaybackController {
         updateNowPlayingPlaybackState()
     }
 
-    /// Les pauses que le système impose sans passer par [pausePlayback()] :
-    /// une interruption (un appel, une alarme) et la sortie audio qui
-    /// disparaît (un casque débranché). `AVPlayer` s'arrête de lui-même ;
-    /// le signet suit, comme le `playWhenReady` qui tombe chez Android.
+    /// Les pauses que le système impose : une interruption (un appel, une
+    /// alarme) et la sortie audio qui disparaît (un casque débranché).
+    /// `AVPlayer` s'arrête de lui-même ; le reste suit ([systemPaused()]),
+    /// comme le `playWhenReady` qui tombe chez Android.
     ///
     /// La fin d'une interruption ne relance rien : l'application ne reprend
     /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas. La
@@ -1068,11 +1092,13 @@ final class PlaybackController {
         systemPauseObservers = [interruption, route]
     }
 
-    /// Le système a mis la lecture en pause : la position atteinte devient le
-    /// signet d'une piste longue.
+    /// Le système a mis la lecture en pause : la pause du bouton, signet
+    /// compris. `AVPlayer` s'est déjà arrêté, mais il ne sait rien d'une fin
+    /// de morceau en attente ni d'un ticket en route, qui lanceraient la suite
+    /// pendant l'appel ou sur le haut-parleur.
     private func systemPaused() {
-        keepBookmarkPosition()
-        nowPlaying.paused()
+        pausePlayback()
+        updateNowPlayingPlaybackState()
     }
 
     private func tick(at time: CMTime) {
