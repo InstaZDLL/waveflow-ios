@@ -92,6 +92,10 @@ synchronisation comprises : qui peut rediriger une lecture peut aussi y répondr
 à la même adresse, et refuser de suivre n'établirait pas d'où vient
 l'instantané — c'est TLS qui l'établit.
 
+`AuthClient` refuse de la même façon (`RedirectRefusal`) : un renouvellement de
+session redirigé lève `ServerError.redirected`, que l'écriture reçoit en
+`SessionUnavailable`. La session reste, l'écriture aussi, sans essai compté.
+
 Pour la même raison, **seul le `204` vaut remise** : le serveur le rend à
 chaque écriture et à l'accusé, rejeu compris. Un autre `2xx` — la page de
 connexion qu'un relais sert à l'adresse même de l'écriture, sans la

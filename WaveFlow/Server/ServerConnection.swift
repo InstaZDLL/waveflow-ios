@@ -379,7 +379,8 @@ final class ServerConnection {
                 forgetStoredConnection()
                 throw ServerError.unauthorized
             } catch {
-                // Serveur indisponible, réseau coupé : sans changement de
+                // Serveur indisponible, réseau coupé, redirection refusée (un
+                // relais a répondu, pas le serveur) : sans changement de
                 // connexion, l'échec reste tel quel — réessayable, et la
                 // connexion gardée. Après un changement, il porte sur une
                 // connexion quittée, comme le refus ci-dessus, et l'attendre

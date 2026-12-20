@@ -138,6 +138,24 @@ struct ServerConnectionTests {
         #expect(stub.served.count == 1)
     }
 
+    /// Un échange redirigé n'ouvre aucune session, même si l'autre origine
+    /// rend des jetons, et l'échec se dit.
+    @Test func redirectedExchangeOpensNoSession() async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/oauth/token", to: elsewhere, status: 308)
+        stub.respond(status: 200, body: Self.tokens)
+        let storage = InMemorySessionStorage()
+        let connection = make(storage: storage, stub: stub)
+
+        let state = try #require(stateParameter(of: connection.beginSignIn(to: address, deviceName: "iPhone")))
+        await connection.completeSignIn(callback: callback(code: "un-code", state: state))
+
+        #expect(connection.isConnected == false)
+        #expect(connection.failure != nil)
+        #expect(try storage.load() == .empty)
+        #expect(stub.served.isEmpty)
+    }
+
     /// Un échange abandonné — navigateur refermé — ne doit pas rester ouvert :
     /// une redirection tardive n'aurait plus à être honorée.
     @Test func forgetsAnAbandonedSignIn() async throws {
@@ -859,6 +877,27 @@ struct ServerConnectionTests {
         #expect(connection.isConnected)
     }
 
+    /// Une redirection non plus : le relais a répondu, pas le serveur. Suivie,
+    /// le 401 de sa page de connexion ferait oublier une session encore
+    /// valable.
+    @Test(arguments: [302, 307, 308])
+    func keepsTheConnectionWhenTheRefreshIsRedirected(_ status: Int) async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/auth/refresh", to: elsewhere, status: status)
+        stub.respond(status: 401)
+        let storage = InMemorySessionStorage(stored())
+        let connection = make(storage: storage, stub: stub, now: expiry)
+        connection.restore()
+
+        await #expect(throws: ServerError.redirected) {
+            try await connection.validSession()
+        }
+
+        #expect(connection.isConnected)
+        #expect(try storage.load().connection?.session.refreshToken == "wfr_stocke")
+        #expect(stub.served.isEmpty)
+    }
+
     // MARK: - Jeton refusé
 
     /// L'adresse et la session viennent de la même lecture : un client ne
@@ -929,6 +968,8 @@ struct ServerConnectionTests {
     // MARK: - Fixtures
 
     private let expiry = Date(timeIntervalSince1970: 10_000)
+
+    private let elsewhere = URL(string: "https://ailleurs.example.com/connexion")!
 
     // `nonisolated` : appelée depuis les réponses du serveur simulé, qui sont
     // des closures `@Sendable` hors du main actor.

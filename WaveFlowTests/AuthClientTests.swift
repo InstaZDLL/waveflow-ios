@@ -157,7 +157,51 @@ struct AuthClientTests {
         #expect(request.headers["Authorization"] == "Bearer wfa_courant")
     }
 
+    // MARK: - Les redirections
+
+    /// Un 307 ou un 308 renverrait le code et son vérificateur à l'adresse
+    /// désignée ; un 302 ferait lire la page d'arrivée comme une session. Ici
+    /// l'autre origine rendrait de vrais jetons : rien ne doit l'atteindre.
+    @Test(arguments: [302, 307, 308])
+    func redirectedExchangeIsNotFollowed(_ status: Int) async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/oauth/token", to: elsewhere, status: status)
+        stub.respond(status: 200, body: Self.tokens)
+
+        await #expect(throws: ServerError.redirected) {
+            try await client(stub).exchange(code: "un-code", with: pkce)
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Le jeton de rafraîchissement, de même.
+    @Test(arguments: [302, 307, 308])
+    func redirectedRefreshIsNotFollowed(_ status: Int) async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/auth/refresh", to: elsewhere, status: status)
+        stub.respond(status: 200, body: Self.tokens)
+
+        await #expect(throws: ServerError.redirected) {
+            try await client(stub).refresh(session())
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// Rien ne le remonte, mais l'autre origine n'apprend pas la déconnexion.
+    @Test(arguments: [302, 307, 308])
+    func redirectedLogoutIsNotFollowed(_ status: Int) async {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/auth/logout", to: elsewhere, status: status)
+        stub.respond(status: 204)
+
+        await client(stub).logout(session())
+
+        #expect(stub.served.isEmpty)
+    }
+
     // MARK: - Fixtures
+
+    private let elsewhere = URL(string: "https://ailleurs.example.com/connexion")!
 
     // `nonisolated` : lue depuis les réponses du serveur simulé, qui sont des
     // closures `@Sendable` hors du main actor.

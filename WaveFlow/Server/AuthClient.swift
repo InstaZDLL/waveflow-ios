@@ -5,6 +5,12 @@ import Foundation
 /// Sans état : il ne garde pas la session qu'il rend. C'est au niveau
 /// au-dessus de décider où elle vit et quand la rafraîchir — ici on ne fait
 /// que parler au serveur.
+///
+/// Aucun de ces appels ne suit une redirection, comme sur Android : un `307`
+/// ou un `308` renverrait le corps tel quel à l'adresse désignée, un autre
+/// hôte peut-être (mesuré sous iOS 26.5 et 27.2), et la page d'arrivée d'un
+/// relais répondrait à la place du serveur — son 401 ferait oublier une
+/// session que personne n'a refusée.
 nonisolated struct AuthClient: Sendable {
 
     /// Ce que l'application déclare être. Il n'existe ni registre de clients ni
@@ -72,6 +78,9 @@ nonisolated struct AuthClient: Sendable {
     /// Un code expire au bout de dix minutes et **est consommé par la première
     /// requête, y compris ratée** : en cas d'échec, il faut relancer
     /// l'autorisation, jamais rejouer le même code.
+    ///
+    /// Une redirection lève `ServerError.redirected` : le code et son
+    /// vérificateur suffisent à ouvrir la session, et ne vont qu'au serveur.
     func exchange(code: String, with pkce: PKCE) async throws -> ServerSession {
         try await post(server.api("oauth/token"), body: [
             "code": code,
@@ -85,6 +94,9 @@ nonisolated struct AuthClient: Sendable {
     ///
     /// Le jeton rendu remplace l'ancien : le serveur le fait tourner, et
     /// rejouer un jeton déjà échangé ne mène nulle part.
+    ///
+    /// Une redirection lève `ServerError.redirected`, et le jeton ne part pas
+    /// ailleurs. Ce n'est pas un refus : la session reste.
     func refresh(_ session: ServerSession) async throws -> ServerSession {
         try await post(server.api("auth/refresh"), body: ["refresh_token": session.refreshToken])
     }
@@ -94,11 +106,17 @@ nonisolated struct AuthClient: Sendable {
     /// Un échec n'est pas remonté : l'appelant efface la session de toute
     /// façon, et lui faire garder des jetons parce que le serveur n'a pas
     /// répondu serait le contraire de ce qu'il a demandé.
+    ///
+    /// Une redirection n'est pas suivie, et s'ignore comme un échec. Le jeton
+    /// n'y serait pas livré : `URLSession` retire `Authorization` de la
+    /// requête redirigée, même vers la même origine (mesuré sous iOS 26.5 et
+    /// 27.2). Mais elle ne révoquerait donc rien non plus, et l'autre hôte n'a
+    /// pas à apprendre la déconnexion.
     func logout(_ session: ServerSession) async {
         var request = URLRequest(url: server.api("auth/logout"))
         request.httpMethod = "POST"
         request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-        _ = try? await self.session.data(for: request)
+        _ = try? await self.session.data(for: request, delegate: RedirectRefusal.shared)
     }
 
     private func post(_ url: URL, body: [String: String]) async throws -> ServerSession {
@@ -107,7 +125,11 @@ nonisolated struct AuthClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: RedirectRefusal.shared)
+        // Avant le statut, comme `CatalogClient` : le 401 d'une page d'arrivée
+        // n'est pas celui du serveur.
+        if RedirectRefusal.caught(response, to: request) { throw ServerError.redirected }
+
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 
         if let error = ServerError.from(status: status, body: data) { throw error }

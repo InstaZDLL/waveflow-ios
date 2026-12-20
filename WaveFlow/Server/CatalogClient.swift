@@ -369,7 +369,7 @@ final class CatalogClient: CatalogSource {
         // Lu avant le statut : le 404 ou le 401 d'une page d'arrivée n'est
         // pas celui de l'API, et ferait abandonner l'écriture ou renouveler
         // une session que personne n'a refusée.
-        if refusesRedirects, (300..<400).contains(status) || !Self.answeredFrom(request, response) {
+        if refusesRedirects, RedirectRefusal.caught(response, to: request) {
             throw ServerError.redirected
         }
 
@@ -431,14 +431,6 @@ final class CatalogClient: CatalogSource {
         return (Data(body), response)
     }
 
-    /// La réponse vient-elle de l'adresse demandée ? À l'écriture près
-    /// (`isSameEndpoint`) : le système peut réécrire une adresse sans l'avoir
-    /// quittée. Une réponse sans adresse n'est pas reconnue.
-    private static func answeredFrom(_ request: URLRequest, _ response: URLResponse) -> Bool {
-        guard let asked = request.url, let answered = response.url else { return false }
-        return answered.isSameEndpoint(as: asked)
-    }
-
     /// Un identifiant d'album, d'artiste ou de morceau, sûr à poser dans le
     /// chemin.
     ///
@@ -452,25 +444,5 @@ final class CatalogClient: CatalogSource {
 
     private static func page(_ offset: Int, _ limit: Int) -> [URLQueryItem] {
         [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "limit", value: String(limit))]
-    }
-}
-
-/// Refuse de suivre une redirection : la tâche rend le 3xx lui-même.
-///
-/// La variante à gestionnaire de fin plutôt que la variante `async` : sous
-/// les réglages du projet, le pont Objective-C de cette dernière fait planter
-/// le compilateur (Xcode 27, mesuré).
-private nonisolated final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
-
-    static let shared = RedirectRefusal()
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void,
-    ) {
-        completionHandler(nil)
     }
 }

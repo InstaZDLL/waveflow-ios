@@ -27,7 +27,7 @@ nonisolated final class StubServer: @unchecked Sendable {
     private var requests: [ServedRequest] = []
     private var waiters: [(id: UUID, path: String?, continuation: CheckedContinuation<Void, Never>)] = []
     private var heldPath: String?
-    private var redirects: [String: URL] = [:]
+    private var redirects: [String: (status: Int, target: URL)] = [:]
     private var openHeaders: [String: String]?
     private var heldDeliveries: [@Sendable () -> Void] = []
     private var stops = 0
@@ -82,17 +82,23 @@ nonisolated final class StubServer: @unchecked Sendable {
     /// Les en-têtes d'une réponse à laisser ouverte, `nil` si elle se termine.
     fileprivate var headersOfOpenResponse: [String: String]? { lock.withLock { openHeaders } }
 
-    /// Redirige (307) les requêtes de `path` vers `target`, comme un relais
-    /// qui renvoie vers sa page de connexion. Si `URLSession` suit, la requête
+    /// Redirige (`status`) les requêtes de `path` vers `target`, comme un
+    /// relais qui renvoie vers sa page de connexion. Si `URLSession` suit, la requête
     /// redirigée revient ici, servie par la réponse installée ; si elle
     /// refuse, la tâche rend le 307. La requête d'origine n'est pas
     /// enregistrée — elle n'a pas atteint le serveur.
-    func redirect(path: String, to target: URL) {
-        lock.withLock { redirects[path] = target }
+    ///
+    /// La requête redirigée est celle qu'`URLSession` émet contre un vrai
+    /// serveur (mesuré sous iOS 26.5 et 27.2) : sans `Authorization`, et, pour
+    /// un `POST`, un `GET` sans corps après un 301, 302 ou 303, le même `POST`
+    /// avec son corps après un 307 ou un 308. Les autres méthodes n'ont pas
+    /// été mesurées : elles repartent telles quelles.
+    func redirect(path: String, to target: URL, status: Int = 307) {
+        lock.withLock { redirects[path] = (status, target) }
     }
 
-    /// La destination de `request`, si son chemin est redirigé.
-    fileprivate func redirectTarget(for request: URLRequest) -> URL? {
+    /// La redirection de `request`, si son chemin en a une.
+    fileprivate func redirection(of request: URLRequest) -> (status: Int, target: URL)? {
         lock.withLock { request.url.flatMap { redirects[$0.path] } }
     }
 
@@ -328,12 +334,18 @@ private nonisolated final class StubServerProtocol: URLProtocol, @unchecked Send
     override func startLoading() {
         let stub = self.stub
 
-        if let stub, let target = stub.redirectTarget(for: request), let url = request.url {
+        if let stub, let (status, target) = stub.redirection(of: request), let url = request.url {
             var redirected = request
             redirected.url = target
+            redirected.setValue(nil, forHTTPHeaderField: "Authorization")
+            if request.httpMethod == "POST", (301...303).contains(status) {
+                redirected.httpMethod = "GET"
+                redirected.httpBodyStream = nil
+                redirected.httpBody = nil
+            }
             let response = HTTPURLResponse(
                 url: url,
-                statusCode: 307,
+                statusCode: status,
                 httpVersion: "HTTP/1.1",
                 headerFields: ["Location": target.absoluteString],
             )!

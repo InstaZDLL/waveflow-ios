@@ -44,7 +44,8 @@ nonisolated enum ServerError: Error, Equatable {
     /// exemple — et `URLSession` a suivi. Rien ne dit que le serveur l'a
     /// reçue ; jamais produit par [from(status:body:)]. Aussi une lecture qui
     /// refuse les redirections — les paroles, la vérification d'une piste
-    /// écoutée — et en a reçu une.
+    /// écoutée — et en a reçu une, et les appels d'authentification, dont le
+    /// corps porte un secret : jamais un refus de la session.
     case redirected
 
     /// Tout le reste, y compris un 409 portant un code inconnu : le contrat
