@@ -68,10 +68,11 @@ catalogue, les pochettes et le flux suivent déjà cette règle ; la changer pou
 la seule file aurait fait deux politiques de session.
 
 Un renouvellement qui échoue **sans refus** — `auth/refresh` en `404`, en
-`500`, redirigé vers une page qui n'est pas du JSON, ou injoignable — lève
-`SessionUnavailable`, jamais l'erreur brute : la requête n'est pas partie, et
-le `404` de `auth/refresh` n'est pas celui de la route. La file la classe
-comme une panne passagère : l'écriture reste, sans essai compté (D17, D20).
+`500`, redirigé (jamais suivi), injoignable, ou répondu en `200` à son adresse
+même par une page qui n'est pas du JSON — lève `SessionUnavailable`, jamais
+l'erreur brute : la requête n'est pas partie, et le `404` de `auth/refresh`
+n'est pas celui de la route. La file la classe comme une panne passagère :
+l'écriture reste, sans essai compté (D17, D20).
 Seules les écritures le demandent (`OutgoingRequest.separatesSessionFailures`) :
 les lectures du catalogue, le ticket de flux et la relève reçoivent l'échec
 tel quel, comme le dit `CatalogSource`.
@@ -111,8 +112,11 @@ punycode face au même en Unicode n'est pas rapproché.
 
 La règle vaut pour **tout** `POST`, donc aussi pour le ticket de flux du
 lecteur (`POST /tracks/{id}/stream-ticket`) : un relais qui le redirige
-(`307`, `308`) fait désormais échouer la lecture du morceau, au lieu d'envoyer
-la demande — et son jeton — à l'adresse désignée.
+fait échouer la lecture du morceau, au lieu de laisser l'adresse désignée
+répondre à la place du serveur. Suivie, la demande lui serait arrivée sans le
+jeton d'accès : `URLSession` retire `Authorization` de la requête redirigée,
+même vers la même origine (mesuré sous iOS 26.5 et 27.2, contre des serveurs
+HTTP locaux).
 
 ### Pas de suivi du réseau (D19)
 
@@ -505,10 +509,14 @@ jamais de signet.
   qui rejoue les règles du serveur lues dans son code (identifiant d'opération
   reconnu avant l'entité, `cursor_expired` sous le plancher du journal,
   validation d'`after` et de `limit`).
-- **La redirection d'un vrai relais.** `StubServer` simule un `307` vers un
-  autre hôte, signalé puis livré par son `URLProtocol` : le refus du délégué y
-  rend le `307`, comme le fait le chargement HTTP du système, qui n'est pas
-  éprouvé ici. Un `302` ou un `303` passe par le même refus.
+- **La redirection d'un vrai relais.** `StubServer` simule une redirection
+  vers un autre hôte, signalée puis livrée par son `URLProtocol` : le refus du
+  délégué y rend le `3xx`. Le chargement HTTP du système fait de même (mesuré à
+  la main sous iOS 26.5 et 27.2, contre des serveurs locaux), mais aucun test
+  ne l'éprouve. Sont éprouvés un `302`, un `307` et un `308` pour
+  l'authentification, un `307` seul pour une écriture, les écoutes et les
+  paroles. Un `301` ou un `303` passe par le même refus sans test, comme toute
+  redirection du ticket de flux.
 - **Les courses entre fils.** Tout est sur le main actor, sauf les requêtes.
   Sont éprouvés, sur le faux serveur : un effacement pendant une relève
   (`erasureDiscardsARefreshInFlight`), pendant qu'une écriture obtient sa

@@ -83,10 +83,11 @@ nonisolated final class StubServer: @unchecked Sendable {
     fileprivate var headersOfOpenResponse: [String: String]? { lock.withLock { openHeaders } }
 
     /// Redirige (`status`) les requêtes de `path` vers `target`, comme un
-    /// relais qui renvoie vers sa page de connexion. Si `URLSession` suit, la requête
-    /// redirigée revient ici, servie par la réponse installée ; si elle
-    /// refuse, la tâche rend le 307. La requête d'origine n'est pas
-    /// enregistrée — elle n'a pas atteint le serveur.
+    /// relais qui renvoie vers sa page de connexion. Si `URLSession` suit, la
+    /// requête redirigée revient ici, servie par la réponse installée ; si le
+    /// délégué refuse, la tâche rend la redirection elle-même, avec
+    /// son `status`. La requête d'origine n'est pas enregistrée — elle n'a pas
+    /// atteint le serveur.
     ///
     /// La requête redirigée est celle qu'`URLSession` émet contre un vrai
     /// serveur (mesuré sous iOS 26.5 et 27.2) : sans `Authorization`, et, pour
