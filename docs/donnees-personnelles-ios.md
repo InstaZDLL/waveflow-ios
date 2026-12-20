@@ -452,8 +452,8 @@ requête par intervalle pendant tout un mix. Une application suspendue puis
 tuée par le système ne reçoit rien, mais elle n'est suspendue qu'une fois le
 son arrêté (`UIBackgroundModes: audio`) : la pause qui a précédé a écrit. Les pauses que le système impose —
 une interruption (appel, alarme) et la sortie audio perdue (écouteurs
-débranchés) — écrivent comme une pause demandée : `AVPlayer` s'y arrête sans
-passer par le lecteur.
+débranchés) — écrivent comme une pause demandée : `AVPlayer` s'y arrête de
+lui-même, et le lecteur y passe par la pause du bouton.
 
 **Une piste finie n'est pas réécrite.** Au terme d'une piste, son signet
 s'efface, puis le chargement de la suivante écrirait la position de la piste
