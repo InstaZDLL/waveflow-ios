@@ -30,5 +30,23 @@
 		<string>DMSans.ttf</string>
 		<string>PlayfairDisplay-Italic.ttf</string>
 	</array>
+
+	<!-- « http » n'est permis que sur le réseau local ; une adresse Internet
+	     exige « https ». Cette clé seule, jamais NSAllowsArbitraryLoads ni
+	     une exception de domaine : un jeton partirait en clair sur Internet.
+	     Android, lui, autorise tout le trafic en clair. Sous iOS 26.5 et
+	     27.2, les adresses privées passent même sans elle (mesuré) : elle
+	     déclare l'intention, comme Apple le conseille. Aucune clé
+	     INFOPLIST_KEY_* ne couvre ce dictionnaire. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+
+	<!-- Le texte de la demande d'accès au réseau local, qu'iOS montre à la
+	     première connexion vers un serveur de ce réseau. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>WaveFlow se connecte à ton serveur de musique quand il est sur ton réseau local.</string>
 </dict>
 </plist>
