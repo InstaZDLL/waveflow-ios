@@ -219,8 +219,9 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var applicationExitObservers: [NSObjectProtocol] = []
     @ObservationIgnored private nonisolated(unsafe) var systemPauseObservers: [NSObjectProtocol] = []
-    /// Où écouter les pauses du système ([observeSystemPauses()]).
-    @ObservationIgnored private nonisolated let systemPauseCenter: NotificationCenter
+    /// Où écouter le système : ses pauses ([observeSystemPauses()]) et la
+    /// sortie de l'application ([observeApplicationExit()]).
+    @ObservationIgnored private nonisolated let systemEvents: NotificationCenter
 
     /// - Parameters:
     ///   - personalData: où lire et écrire les signets ; `nil` pour un
@@ -234,11 +235,13 @@ final class PlaybackController {
     ///     horloge qu'ils avancent eux-mêmes. `nil` pour celle de l'horloge
     ///     du système, construite ici : une valeur par défaut s'évaluerait
     ///     hors du main actor.
-    ///   - systemPauses: où arrivent les interruptions audio et les sorties
-    ///     perdues ; celui du système par défaut. Un test qui en poste les
+    ///   - systemEvents: où arrivent les interruptions audio, les sorties
+    ///     perdues, l'arrière-plan et la fin de l'application ; le centre du
+    ///     système par défaut, celui de l'app. Un test qui en poste les
     ///     siennes passe son propre centre : postées sur celui du système,
     ///     elles atteindraient les lecteurs des suites qui tournent en
-    ///     parallèle, et leurs signets.
+    ///     parallèle, et leurs signets. La fin d'un item reste sur celui du
+    ///     système : elle est filtrée par l'item.
     init(
         history: PlayHistoryStore,
         streams: StreamResolver,
@@ -248,10 +251,10 @@ final class PlaybackController {
         player: AVPlayer = AVPlayer(),
         sleepTimer: SleepTimer? = nil,
         makeItem: @escaping (URL) -> AVPlayerItem = { AVPlayerItem(url: $0) },
-        systemPauses: NotificationCenter = .default,
+        systemEvents: NotificationCenter = .default,
     ) {
         self.player = player
-        self.systemPauseCenter = systemPauses
+        self.systemEvents = systemEvents
         self.history = history
         self.scrobbles = scrobbles
         self.streams = streams
@@ -276,8 +279,8 @@ final class PlaybackController {
         // éprouvée : rien n'observe un jeton libéré sans être retiré.
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        applicationExitObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        systemPauseObservers.forEach { systemPauseCenter.removeObserver($0) }
+        applicationExitObservers.forEach { systemEvents.removeObserver($0) }
+        systemPauseObservers.forEach { systemEvents.removeObserver($0) }
     }
 
     // MARK: - Commandes
@@ -999,7 +1002,7 @@ final class PlaybackController {
             UIApplication.didEnterBackgroundNotification,
             UIApplication.willTerminateNotification,
         ].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            systemEvents.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.keepBookmarkPosition() }
             }
         }
@@ -1041,7 +1044,7 @@ final class PlaybackController {
     /// de l'interruption devra vérifier qu'aucune échéance n'est passée
     /// entre-temps.
     private func observeSystemPauses() {
-        let center = systemPauseCenter
+        let center = systemEvents
         let interruption = center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,

@@ -18,7 +18,7 @@ import Testing
 /// [ManualTime].
 ///
 /// Les interruptions passent par un centre propre à chaque test
-/// ([systemPauses]) : postées sur celui du système, elles atteindraient les
+/// ([systemEvents]) : postées sur celui du système, elles atteindraient les
 /// lecteurs des suites qui tournent en parallèle — un signet écrit au
 /// milieu de `RemoteBookmarkTests`. En série tout de même : l'écran
 /// verrouillé et sa session audio sont communs.
@@ -37,7 +37,7 @@ final class SleepTimerPlaybackTests {
     private let time = ManualTime()
     /// Les interruptions du test, qu'aucun lecteur d'une autre suite
     /// n'entend.
-    private let systemPauses = NotificationCenter()
+    private let systemEvents = NotificationCenter()
 
     private func makeSource() -> InMemoryCatalogSource {
         InMemoryCatalogSource(albums: [album], holder: Self.account, now: clock.read)
@@ -64,7 +64,7 @@ final class SleepTimerPlaybackTests {
             player: engine,
             sleepTimer: time.sleepTimer(),
             makeItem: { [loading] in loading.item(for: $0) },
-            systemPauses: systemPauses,
+            systemEvents: systemEvents,
         )
     }
 
@@ -367,7 +367,7 @@ final class SleepTimerPlaybackTests {
     ) {
         var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
         if type == .ended { info[AVAudioSessionInterruptionOptionKey] = options.rawValue }
-        systemPauses.post(
+        systemEvents.post(
             name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
             userInfo: info,
