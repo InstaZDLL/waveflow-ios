@@ -140,6 +140,13 @@ xcodebuild test -project WaveFlow.xcodeproj -scheme WaveFlow \
 et rend malgré tout `** TEST SUCCEEDED **`. Toujours vérifier qu'une ligne `Test case '…' passed`
 apparaît avant de conclure qu'un test est vert.
 
+```bash
+# Build pour un iPhone, sans signer : rien à installer, mais il attrape ce qui
+# ne compile que pour le simulateur
+xcodebuild -project WaveFlow.xcodeproj -scheme WaveFlow \
+  -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
 La CI résout la version d'Xcode et l'UDID du simulateur à l'exécution : ne jamais y coder en dur un
 nom de simulateur ni un chemin `/Applications/Xcode*.app`.
 
@@ -258,6 +265,29 @@ Le serveur est une **source distante séparée**, jamais fusionnée avec la bibl
 RFC-003 l'interdit explicitement, et rapprocher un fichier local d'une piste distante se fait par
 hash BLAKE3 complet exact (RFC-004, encore `Proposed`). Une seconde implémentation de
 `MusicRepository` alimentera donc un second store, pas la même `Library`.
+
+**`http://` n'est permis que sur le réseau local** : une adresse Internet exige `https://`.
+Plus strict qu'Android, qui autorise tout le trafic en clair ; décidé par l'utilisateur.
+`Info.plist` ne porte que `NSAllowsLocalNetworking` : jamais `NSAllowsArbitraryLoads` ni ses
+variantes, aucune exception de domaine. Mesuré au simulateur sous iOS 26.5 et 27.2, `URLSession`
+et `AVPlayer` suivent la même règle. ATS laisse passer les IP privées (RFC 1918, `169.254`, `fd…`,
+`fe80::`), les noms en `.local` et les noms sans point — pour ces noms, seul ce laissez-passer est
+vu : le simulateur n'a pas pu les résoudre. Il refuse une IP publique, un nom à points hors
+`.local` (`nas.lan`, même s'il mène à une IP privée) et les `100.64.0.0/10` d'un VPN comme
+Tailscale, avant toute résolution (`NSURLErrorAppTransportSecurityRequiresSecureConnection` ;
+`AVPlayer` l'enveloppe dans `AVFoundationErrorDomain` -11800).
+
+**Le serveur se vérifie avant que le navigateur s'ouvre** (`ServerConnection.signIn`,
+`AuthClient.reach`) : le navigateur système est hors de ces réglages, et laisserait taper un mot de
+passe en clair avant que l'échange du code échoue. La requête est `GET /health`, publique, sans
+jeton ni cookie, dix secondes au plus sans réponse. Toute réponse HTTP suffit, quel que soit son
+statut ; une redirection aussi, jamais suivie, que l'échange refusera. Un refus d'ATS se dit avec
+quoi faire, toute autre panne par « Serveur injoignable », et le navigateur reste fermé. L'écran
+fermé abandonne la vérification (`abandonCheck`), jamais un navigateur déjà ouvert. C'est aussi
+cette requête, et non l'échange dont le code ne sert qu'une fois, qui fait naître la demande
+d'accès au réseau local (`NSLocalNetworkUsageDescription`) : elle ne paraît que sur un appareil, et
+iOS peut refuser la requête avant la réponse (TN3179) ; ses essais sont dans
+`docs/appareil-reel.md`.
 
 Quatre règles du contrat qui ne se devinent pas en lisant le code :
 
@@ -553,8 +583,20 @@ ouverte par l'argument de lancement `-SonicGallery <page>`.
 `WaveFlow/` est un **file system synchronized group** : tout `.swift` déposé dedans est pris en
 compte sans toucher au `.pbxproj`. Seule exception d'appartenance : `Info.plist` — sans elle, le
 groupe le recopie comme ressource et le build échoue sur un conflit de commandes.
+Le manifeste de confidentialité, `WaveFlow/PrivacyInfo.xcprivacy`, est au contraire une
+ressource : le groupe le copie à la racine du bundle, où Apple le cherche. Il déclare
+`UserDefaults` (`CA92.1`) et aucune donnée collectée. Employer une autre API de la liste d'Apple —
+une date de création ou de modification de fichier, l'espace libre, `systemUptime` — oblige à l'y
+déclarer ; `addedToDirectoryDateKey` n'y figure pas.
 Les polices (`Resources/Fonts/`) sont copiées à la racine du bundle et déclarées dans
 `UIAppFonts` d'`Info.plist`, qu'aucune clé `INFOPLIST_KEY_*` ne couvre.
+
+**iPhone seul** (`TARGETED_DEVICE_FAMILY = 1`, pour toutes les cibles). L'équipe de signature
+(`DEVELOPMENT_TEAM`, un identifiant public) est posée au niveau du projet, donc pour les cibles de
+test aussi ; la signature reste automatique, et ni le simulateur ni la CI n'ont besoin d'un compte
+Apple. Lancer l'app sur un iPhone, et quoi y essayer : `docs/appareil-reel.md`.
+`ITSAppUsesNonExemptEncryption` est à `NO` : l'app n'emploie que le HTTPS du système, le trousseau
+et SHA-256 (CryptoKit) ; un chiffrement à elle obligerait à y revenir.
 
 Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomAccessory`,
 `tabBarMinimizeBehavior`). Ne pas dupliquer dans `Info.plist` une clé déjà posée par un
@@ -663,7 +705,7 @@ tardif qui met en pause, échéance lue dès qu'elle est atteinte, attente annul
 minuterie, textes), et `SillageRulesTests` (la pastille entre les durées ou dessous, selon le
 morceau et la taille de texte).
 
-Vingt-quatre exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Vingt-cinq exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -692,6 +734,9 @@ l'échéance, échéance gardée au changement de morceau et à la pause, éché
 morceau enchaîné, rien de lancé après elle (ticket, fichier local, répétition) sauf par un
 geste, « précédent » qui rembobine et garde l'échéance, échéance tombée pendant une interruption postée par le test, qui met en pause, et dont la fin ne relance rien),
 `SillageStatusTests` (SwiftUI, la hauteur du sillage du lecteur, la même avec et sans minuterie),
+`AppBundleTests` (les réglages relus dans l'app compilée : manifeste de confidentialité à la racine,
+exception d'ATS limitée au réseau local et `http` vers Internet refusé par le système, texte de la
+demande d'accès au réseau local, déclaration de chiffrement, iPhone seul),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).

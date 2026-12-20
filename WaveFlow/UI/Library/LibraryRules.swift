@@ -283,8 +283,8 @@ nonisolated enum LibraryGrid {
 
     /// Le nombre de colonnes pour [width] points utiles (la gouttière ôtée) :
     /// deux sur un iPhone, en portrait comme sous la plus grande gouttière ;
-    /// davantage dès que des tuiles de 150 pt tiennent — en paysage, sur un
-    /// iPad. Aux tailles d'accessibilité ([accessibilitySize]), une seule
+    /// davantage dès que des tuiles de 150 pt tiennent — en paysage.
+    /// Aux tailles d'accessibilité ([accessibilitySize]), une seule
     /// colonne sur un iPhone en portrait, davantage dès que des tuiles de
     /// 300 pt tiennent.
     static func columns(forWidth width: Double, accessibilitySize: Bool = false) -> Int {

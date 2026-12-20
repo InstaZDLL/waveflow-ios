@@ -78,6 +78,186 @@ struct ServerConnectionTests {
 
     // MARK: - Ouverture
 
+    /// Le serveur se vérifie avant que le navigateur s'ouvre, par une requête
+    /// sans jeton ni corps ; la connexion suit ensuite son cours. L'absence de
+    /// cookie n'est pas éprouvée ici : la requête interceptée n'en montre pas,
+    /// même avec un cookie de ce serveur posé dans la session (mesuré).
+    @Test func checksTheServerBeforeOpeningTheBrowser() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        await connection.signIn(to: address, deviceName: "iPhone") { url in
+            #expect(stub.served.map(\.url) == [URL(string: "https://music.example.com/health")])
+            return try browser.authorize(url)
+        }
+
+        #expect(browser.opened == 1)
+        #expect(connection.isConnected)
+        #expect(connection.failure == nil)
+        #expect(connection.isSigningIn == false)
+        let check = try #require(stub.served.first)
+        #expect(check.method == "GET")
+        #expect(check.body == nil)
+        #expect(check.headers["Authorization"] == nil)
+    }
+
+    /// iOS refuse « http:// » vers Internet : le navigateur, lui, l'ouvrirait,
+    /// et un mot de passe y partirait en clair. Le vrai refus du système, sans
+    /// réseau : il tombe avant la résolution du nom (voir `AppBundleTests`).
+    @Test func clearTextRefusedByTheSystemNeverOpensTheBrowser() async throws {
+        let connection = makeOnTheRealNetwork()
+        let browser = Browser()
+
+        await connection.signIn(to: try #require(clearText), deviceName: "iPhone", openBrowser: browser.authorize)
+
+        #expect(browser.opened == 0)
+        #expect(connection.failure == Self.clearTextRefused)
+        #expect(connection.isSigningIn == false)
+    }
+
+    /// La vérification n'exclut pas un refus à l'échange : il se dit de même.
+    @Test func clearTextRefusedAtTheExchangeSaysSo() async throws {
+        let connection = makeOnTheRealNetwork()
+
+        let authorization = connection.beginSignIn(to: try #require(clearText), deviceName: "iPhone")
+        await connection.completeSignIn(callback: try Browser().authorize(authorization))
+
+        #expect(connection.isConnected == false)
+        #expect(connection.failure == Self.clearTextRefused)
+    }
+
+    /// Injoignable — ou l'accès au réseau local pas encore accordé : rien ne
+    /// s'ouvre, et réessayer suffit.
+    @Test func unreachableServerCanBeTriedAgain() async {
+        let stub = StubServer()
+        stub.fail(.cannotConnectToHost)
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        await connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+
+        #expect(browser.opened == 0)
+        #expect(connection.failure == "Serveur injoignable. Vérifie l'adresse et le réseau, puis réessaie.")
+        #expect(connection.isSigningIn == false)
+
+        stub.respond(status: 200, body: Self.tokens)
+        await connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+
+        #expect(browser.opened == 1)
+        #expect(connection.isConnected)
+        #expect(connection.failure == nil)
+    }
+
+    /// Toute réponse prouve que le serveur se joint, y compris celle d'un
+    /// serveur qui ne connaît pas la route.
+    @Test(arguments: [401, 404, 500, 503])
+    func anyAnswerOpensTheBrowser(status: Int) async {
+        let stub = StubServer()
+        let tokens = Self.tokens
+        stub.respond { $0.url?.path == "/health" ? (status, Data()) : (200, tokens) }
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        await connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+
+        #expect(browser.opened == 1)
+        #expect(connection.isConnected)
+    }
+
+    /// Une redirection est une réponse. Elle n'est pas suivie, et ne se dit
+    /// pas ici : c'est l'échange qui la refuse.
+    @Test func redirectedCheckOpensTheBrowserWithoutFollowing() async {
+        let stub = StubServer()
+        stub.redirect(path: "/health", to: elsewhere, status: 308)
+        stub.respond(status: 200, body: Self.tokens)
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        await connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+
+        #expect(browser.opened == 1)
+        #expect(connection.isConnected)
+        #expect(stub.served.map(\.url?.path) == ["/api/v2/oauth/token"])
+    }
+
+    /// L'écran fermé pendant la vérification : la requête s'arrête, rien ne
+    /// s'ouvre ni ne se dit, et une nouvelle tentative reste possible.
+    @Test func abandonedCheckOpensNothing() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        stub.hold(path: "/health")
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        async let finished: Void = connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+        try await stub.requestReceived()
+        #expect(connection.isSigningIn)
+        connection.abandonCheck()
+        try await stub.requestStopped()
+        await finished
+
+        #expect(browser.opened == 0)
+        #expect(connection.failure == nil)
+        #expect(connection.isSigningIn == false)
+
+        stub.releaseHeld()
+        await connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+        #expect(connection.isConnected)
+    }
+
+    /// L'écran qui disparaît derrière le navigateur n'annule rien.
+    @Test func abandoningTheCheckSparesAnOpenBrowser() async {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        await connection.signIn(to: address, deviceName: "iPhone") { url in
+            connection.abandonCheck()
+            return try browser.authorize(url)
+        }
+
+        #expect(connection.isConnected)
+    }
+
+    /// Un second appui pendant la vérification n'en lance pas une autre, et
+    /// n'ouvre pas un second navigateur.
+    @Test func secondTapDoesNothing() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Self.tokens)
+        stub.hold(path: "/health")
+        let connection = make(stub: stub)
+        let browser = Browser()
+
+        async let first: Void = connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+        try await stub.requestReceived()
+        // Rend la main tout de suite : la retenue vaut encore.
+        await connection.signIn(to: address, deviceName: "iPhone", openBrowser: browser.authorize)
+        #expect(connection.isSigningIn)
+        stub.releaseHeld()
+        await first
+
+        #expect(stub.served.count { $0.url?.path == "/health" } == 1)
+        #expect(browser.opened == 1)
+        #expect(connection.isConnected)
+    }
+
+    /// Le navigateur refermé ne dit rien, et rend le bouton.
+    @Test func closingTheBrowserSaysNothing() async {
+        let stub = StubServer()
+        stub.respond(status: 200)
+        let connection = make(stub: stub)
+
+        await connection.signIn(to: address, deviceName: "iPhone") { _ in throw CancellationError() }
+
+        #expect(connection.isConnected == false)
+        #expect(connection.failure == nil)
+        #expect(connection.isSigningIn == false)
+        #expect(stub.served.map(\.url?.path) == ["/health"])
+    }
+
     @Test func opensTheAuthorizationPageWithAFreshSecretEachTime() {
         let connection = make()
 
@@ -1082,6 +1262,23 @@ struct ServerConnectionTests {
         }
     }
 
+    /// Une adresse Internet en « http:// », qui n'existe nulle part.
+    private let clearText = ServerAddress("http://waveflow.invalid")
+
+    private static let clearTextRefused =
+        "iOS refuse « http:// » vers cette adresse. Utilise « https:// », ou l'adresse IP du serveur sur ton réseau local."
+
+    /// Sans serveur simulé : le refus attendu est celui du système, pas une
+    /// erreur que le test aurait écrite.
+    private func makeOnTheRealNetwork() -> ServerConnection {
+        let session = URLSession(configuration: .ephemeral)
+        return ServerConnection(
+            storage: InMemorySessionStorage(),
+            signOutMarker: InMemorySignOutMarker(),
+            makeClient: { AuthClient(server: $0, session: session) },
+        )
+    }
+
     private func callback(code: String, state: String) -> URL {
         URL(string: "app.waveflow.ios://auth?code=\(code)&state=\(state)")!
     }
@@ -1089,6 +1286,22 @@ struct ServerConnectionTests {
     private func stateParameter(of authorization: URL) -> String? {
         URLComponents(url: authorization, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "state" }?.value
+    }
+}
+
+/// Le navigateur système, qui autorise toujours : il rend la redirection avec
+/// l'état reçu, et compte ses ouvertures.
+private final class Browser {
+
+    private(set) var opened = 0
+
+    func authorize(_ authorization: URL) throws -> URL {
+        opened += 1
+        let state = try #require(
+            URLComponents(url: authorization, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "state" }?.value,
+        )
+        return try #require(URL(string: "app.waveflow.ios://auth?code=un-code&state=\(state)"))
     }
 }
 

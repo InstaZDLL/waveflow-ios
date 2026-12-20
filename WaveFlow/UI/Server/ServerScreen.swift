@@ -24,7 +24,6 @@ struct ServerScreen: View {
     @Environment(\.webAuthenticationSession) private var webAuthentication
 
     @State private var typedAddress = ""
-    @State private var isConnecting = false
     @State private var addressIsInvalid = false
     /// Le repli du titre d'écran (`FormScreenTitle`), comme aux Réglages.
     @State private var scroll = ScrollCollapse()
@@ -55,6 +54,13 @@ struct ServerScreen: View {
             } else {
                 NavigationStack {
                     signIn
+                        // Seule la vérification s'abandonne : le navigateur,
+                        // une fois ouvert, peut cacher l'écran sans rien
+                        // annuler. Le lecteur plein écran, ouvert par-dessus
+                        // pendant la vérification, ne l'abandonne pas non
+                        // plus : `onDisappear` ne part pas (mesuré), et le
+                        // navigateur demandé s'ouvre.
+                        .onDisappear { connection.abandonCheck() }
                         .trackCollapse(scroll, over: titleHeight)
                         .sonicFormPage()
                         .collapsingBarTitle("Serveur", scroll: scroll)
@@ -118,9 +124,10 @@ struct ServerScreen: View {
                 Button {
                     Task { await connect() }
                 } label: {
-                    if isConnecting {
-                        // Le navigateur système est ouvert par-dessus ; ce
-                        // témoin sert au retour, le temps de l'échange.
+                    if connection.isSigningIn {
+                        // Le temps de la vérification, puis au retour du
+                        // navigateur, qui s'ouvre par-dessus, celui de
+                        // l'échange.
                         HStack {
                             ProgressView()
                             Text("Connexion…")
@@ -131,7 +138,7 @@ struct ServerScreen: View {
                             .sonicFont(.trackTitle)
                     }
                 }
-                .disabled(isConnecting || ServerAddress(typedAddress) == nil)
+                .disabled(connection.isSigningIn || ServerAddress(typedAddress) == nil)
             } footer: {
                 Text("La connexion s'ouvre dans le navigateur : l'application ne voit jamais ton mot de passe.")
             }
@@ -145,30 +152,19 @@ struct ServerScreen: View {
 
     // MARK: - Actions
 
-    /// Ouvre le navigateur système, puis échange ce qu'il rapporte.
+    /// Vérifie le serveur, ouvre le navigateur système, puis échange ce qu'il
+    /// rapporte. L'adresse saisie reste, pour réessayer.
     private func connect() async {
         guard let server = ServerAddress(typedAddress) else {
             addressIsInvalid = true
             return
         }
 
-        isConnecting = true
-        defer { isConnecting = false }
-
-        let authorization = connection.beginSignIn(to: server, deviceName: deviceName)
-
-        do {
-            let callback = try await webAuthentication.authenticate(
+        await connection.signIn(to: server, deviceName: deviceName) { authorization in
+            try await webAuthentication.authenticate(
                 using: authorization,
                 callbackURLScheme: AuthClient.callbackScheme,
             )
-            await connection.completeSignIn(callback: callback)
-        } catch {
-            // Navigateur refermé, le plus souvent. Rien à signaler : l'écran
-            // revient au formulaire, ce qui dit déjà que rien n'a eu lieu. La
-            // tentative est abandonnée pour qu'une redirection tardive ne
-            // puisse plus rien installer.
-            connection.cancelSignIn()
         }
     }
 

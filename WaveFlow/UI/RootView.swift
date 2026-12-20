@@ -130,8 +130,7 @@ struct RootView: View {
         .announcesBookmarkNotices()
         // Le choix vaut pour la fenêtre entière — le lecteur plein écran et
         // les sheets compris. Posé dès l'apparition, `initial` : chaque
-        // fenêtre a sa `RootView`, une seconde fenêtre (iPad) le reçoit donc
-        // en naissant.
+        // fenêtre a sa `RootView`, et le reçoit donc en naissant.
         .onChange(of: theme, initial: true) { _, theme in theme.applyToWindows() }
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.requestImport, ImportAction { importing = true })

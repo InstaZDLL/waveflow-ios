@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Ni publicité, ni mesure d'audience, ni code tiers. -->
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+
+	<!-- Vide à dessein. « Collecter », pour Apple, c'est transmettre hors de
+	     l'appareil d'une façon qui laisse le développeur ou ses partenaires
+	     y accéder (https://developer.apple.com/app-store/app-privacy-details/).
+	     L'app n'envoie rien qu'au serveur que l'utilisateur choisit et
+	     héberge : le développeur n'y a pas accès. À revoir si un service
+	     tenu par le développeur entrait un jour dans l'app. -->
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+
+	<!-- La seule des cinq catégories d'Apple que l'app emploie : le thème, la
+	     suggestion du jour et la marque de déconnexion, lus par elle seule
+	     (CA92.1). La date d'ajout d'un fichier (`addedToDirectoryDateKey`,
+	     `LibraryScanner`) n'est pas dans la liste des dates de fichier :
+	     lire une date de création ou de modification obligerait à déclarer
+	     cette catégorie. -->
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

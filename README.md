@@ -32,14 +32,15 @@ where downloads will land once server sync arrives.
 - **Local store:** SwiftData, playlists only — the library itself is derived
   from the folder on every scan, never persisted
 - **DI:** manual, three `@State` objects owned by `WaveFlowApp`
-- **Minimum:** iOS 26
+- **Minimum:** iOS 26.5, iPhone only
 
 ## Project layout
 
 ```
 WaveFlow/
 ├─ WaveFlowApp.swift        Entry point + manual DI container
-├─ Info.plist               Background audio, file sharing
+├─ Info.plist               Background audio, file sharing, local-network HTTP
+├─ PrivacyInfo.xcprivacy    Privacy manifest, copied to the bundle root
 ├─ Model/
 │  ├─ Song.swift            Domain model, source-agnostic
 │  ├─ Album.swift / Artist.swift  Derived from the song list
@@ -121,7 +122,27 @@ xcodebuild -project WaveFlow.xcodeproj -scheme WaveFlow \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
-No signing team is needed for the simulator.
+No Apple account is needed for the simulator.
+
+### On an iPhone
+
+You need an iPhone on **iOS 26.5 or later**.
+
+1. In Xcode, *Settings… → Accounts*: add your Apple account.
+2. Plug the iPhone in, unlock it and trust the Mac.
+3. On the iPhone, turn on *Settings → Privacy & Security → Developer Mode* and
+   let it restart. The switch only shows up once the phone has been paired with
+   Xcode.
+4. Pick the iPhone as the run destination and run. Signing is automatic: Xcode
+   creates the "Apple Development" certificate and the profile itself.
+
+The project carries the maintainer's team ID, which is public. To sign with
+another account, pick your own team — and a bundle identifier of your own — in
+the target's *Signing & Capabilities*, and leave that change out of your commits.
+
+A WaveFlow server can be reached over plain `http://` on the local network only;
+an Internet address needs `https://`. [`docs/appareil-reel.md`](docs/appareil-reel.md)
+(in French) lists which addresses work and what to try on a real device.
 
 ## Tests
 

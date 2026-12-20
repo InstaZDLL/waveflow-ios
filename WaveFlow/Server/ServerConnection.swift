@@ -49,6 +49,14 @@ final class ServerConnection {
     /// Un échange qui aboutit après coup n'a plus rien à installer.
     private var signInAttempt = 0
 
+    /// Vrai de l'appui sur « Se connecter » à la fin de l'échange. Voir
+    /// [signIn].
+    private(set) var isSigningIn = false
+
+    /// La vérification du serveur en vol, avant l'ouverture du navigateur.
+    /// Voir [abandonCheck].
+    private var checking: Task<Void, Error>?
+
     /// L'effacement des comptes en fermeture, à faire à la prochaine lecture
     /// réussie de l'enregistrement, avant d'en publier la session (D8 ter).
     /// Retenu tant qu'aucune lecture n'a réussi : un trousseau inaccessible
@@ -119,6 +127,77 @@ final class ServerConnection {
     func dismissFailure() { failure = nil }
 
     // MARK: - Connexion
+
+    /// Se connecte à `address` : vérifie que le serveur se joint, ouvre le
+    /// navigateur, échange ce qu'il rapporte.
+    ///
+    /// La vérification passe **avant** le navigateur pour deux raisons. iOS
+    /// refuse « http:// » hors du réseau local, mais à l'application
+    /// seulement : le navigateur laisserait taper un mot de passe, en clair,
+    /// avant que l'échange échoue. Et la demande d'accès au réseau local naît
+    /// de la première requête de l'application, qu'iOS peut refuser sans
+    /// attendre la réponse : ce serait l'échange, dont le code ne sert qu'une
+    /// fois.
+    ///
+    /// Un second appel pendant le premier ne fait rien : un double appui
+    /// n'ouvre ni deux vérifications, ni deux navigateurs.
+    ///
+    /// - Parameter openBrowser: ouvre l'adresse d'autorisation et rend la
+    ///   redirection ; lève si la personne referme le navigateur.
+    func signIn(
+        to address: ServerAddress,
+        deviceName: String,
+        openBrowser: (URL) async throws -> URL,
+    ) async {
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        defer { isSigningIn = false }
+
+        guard await canReach(address) else { return }
+
+        let authorization = beginSignIn(to: address, deviceName: deviceName)
+        do {
+            let callback = try await openBrowser(authorization)
+            await completeSignIn(callback: callback)
+        } catch {
+            // Navigateur refermé, le plus souvent. Rien à signaler : l'écran
+            // revient au formulaire, ce qui dit déjà que rien n'a eu lieu. La
+            // tentative est abandonnée pour qu'une redirection tardive ne
+            // puisse plus rien installer.
+            cancelSignIn()
+        }
+    }
+
+    /// Abandonne la vérification en vol : l'écran de connexion a laissé la
+    /// place à un autre, et le navigateur ne doit plus s'ouvrir.
+    ///
+    /// Sans effet une fois la vérification finie : l'écran qui disparaîtrait
+    /// derrière le navigateur n'annule pas la connexion.
+    func abandonCheck() {
+        checking?.cancel()
+    }
+
+    /// Le serveur se joint-il ? Sinon, [failure] dit pourquoi — sauf après un
+    /// abandon, dont personne n'attend de message.
+    private func canReach(_ address: ServerAddress) async -> Bool {
+        failure = nil
+        let client = makeClient(address)
+        let check = Task { try await client.reach() }
+        checking = check
+        defer { checking = nil }
+
+        do {
+            try await check.value
+            // Une réponse arrivée juste avant l'abandon n'ouvre rien : annuler
+            // une tâche déjà finie se lit quand même dans `isCancelled`
+            // (mesuré). Garde non éprouvée par un test, qui ne saurait pas
+            // glisser l'abandon entre la réponse et cette ligne.
+            return !check.isCancelled
+        } catch {
+            if !check.isCancelled { failure = Self.unreachableMessage(for: error) }
+            return false
+        }
+    }
 
     /// Prépare un échange et rend l'adresse à ouvrir dans le navigateur.
     ///
@@ -503,6 +582,24 @@ final class ServerConnection {
         return connection
     }
 
+    /// Ce que l'écran de connexion dit d'un serveur qui ne se joint pas. Les
+    /// mots d'Android, au tutoiement, pour tout ce qui n'est pas le refus
+    /// d'iOS : l'accès au réseau local refusé ne s'y distingue pas d'une panne.
+    private static func unreachableMessage(for error: Error) -> String {
+        isClearTextRefusal(error)
+            ? clearTextRefused
+            : "Serveur injoignable. Vérifie l'adresse et le réseau, puis réessaie."
+    }
+
+    private static let clearTextRefused =
+        "iOS refuse « http:// » vers cette adresse. Utilise « https:// », ou l'adresse IP du serveur sur ton réseau local."
+
+    /// App Transport Security : « http:// » n'est permis que sur le réseau
+    /// local (`Info.plist`).
+    private static func isClearTextRefusal(_ error: Error) -> Bool {
+        (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection
+    }
+
     /// Ce que l'écran de connexion dit d'un échange en échec.
     ///
     /// Pour [completeSignIn] seulement : une adresse vient d'être saisie, et
@@ -520,6 +617,10 @@ final class ServerConnection {
             "Le serveur renvoie vers une autre adresse. Vérifie l'adresse saisie."
         case let error as ServerError where error.isRetriable:
             "Le serveur n'est pas disponible. Réessaie dans un instant."
+        case let error where isClearTextRefusal(error):
+            // La vérification l'a normalement déjà dit ; rien ne garantit
+            // que les deux requêtes reçoivent la même réponse du système.
+            clearTextRefused
         case is KeychainError:
             "La connexion n'a pas pu être enregistrée sur cet appareil."
         default:

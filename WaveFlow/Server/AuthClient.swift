@@ -41,6 +41,29 @@ nonisolated struct AuthClient: Sendable {
         self.now = now
     }
 
+    /// Demande au serveur s'il se joint, avant d'ouvrir le navigateur.
+    ///
+    /// Rend la main dès qu'une réponse HTTP arrive, **quel que soit son
+    /// statut** : un serveur sans cette route, ou un relais qui la redirige,
+    /// se joint quand même, et c'est l'échange qui dira ce qui ne va pas. Seule
+    /// une erreur d'`URLSession` remonte : le refus d'App Transport Security,
+    /// une panne de réseau, l'accès au réseau local refusé.
+    ///
+    /// `/health` est publique et sans effet (`src/api/probes.rs` du serveur) :
+    /// rien n'y part qui identifie qui que ce soit, pas même un cookie. La
+    /// réponse ne vient jamais d'un cache, qui ne prouverait rien, et son corps
+    /// ne se lit pas.
+    func reach() async throws {
+        var request = URLRequest(url: server.root("health"))
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.httpShouldHandleCookies = false
+        // Court : quelqu'un attend devant l'écran. Le délai du système est
+        // d'une minute, ce que prendrait une adresse IP où rien ne répond.
+        request.timeoutInterval = 10
+        let (body, _) = try await session.bytes(for: request, delegate: RedirectRefusal.shared)
+        body.task.cancel()
+    }
+
     /// L'adresse à ouvrir dans le navigateur système.
     ///
     /// Sous `/authorize` et non `/api/v2` : c'est une page de l'interface
