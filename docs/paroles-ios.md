@@ -196,13 +196,17 @@ ceux d'Android. Ce qui change :
   lecteur retient que la lecture n'est plus voulue (`wantsToPlay`, baissée
   par toute pause : minuterie, bouton, écran verrouillé, système) : le
   morceau compte comme fini, la file avance, et le suivant se charge en
-  pause, à 0:00. C'est ce que fait Media3 d'une transition passée juste avant
-  la pause.
+  pause, à 0:00 — ou à son signet, pour une piste longue du serveur. Media3
+  donne le même arrêt net : en pause, il n'avance pas au morceau suivant
+  (`ExoPlayerImplInternal.shouldAdvancePlayingPeriod`, lu dans la 1.11.1
+  qu'utilise Android), et une transition déjà passée laisse le suivant en
+  pause à son début.
 - **Interruption audio.** Le début de l'interruption met en pause comme le
-  bouton — sur un appareil, `AVPlayer` s'est déjà arrêté de lui-même — ; une
-  échéance tombée pendant un appel n'y change rien, et la fin de
-  l'interruption, même avec « reprendre », ne relance
-  rien (aucune reprise automatique dans l'app aujourd'hui, et une future
+  bouton — sur un appareil, `AVPlayer` s'est déjà arrêté de lui-même. Android
+  fait autrement : la perte passagère du focus audio suspend la lecture sans
+  baisser `playWhenReady`, et elle reprend seule. Une échéance tombée
+  pendant un appel n'y change rien, et la fin de l'interruption, même avec
+  « reprendre », ne relance rien (aucune reprise automatique dans l'app aujourd'hui, et une future
   reprise devra regarder la minuterie). `SleepTimerPlaybackTests` poste le
   début et la fin de l'interruption ; le vrai appel reste à éprouver.
 - **Le temps restant suit l'horloge** dans le menu comme dans la valeur de la
