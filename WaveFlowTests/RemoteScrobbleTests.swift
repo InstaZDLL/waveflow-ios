@@ -443,10 +443,19 @@ nonisolated final class ScriptedPlayer: AVPlayer {
     /// Le tampon se vide en pleine lecture : le lecteur attend, sans pause.
     func stalls() { set(.waitingToPlayAtSpecifiedRate) }
 
+    /// Le lecteur s'arrête de lui-même, sans un mot : l'écran l'apprend avant
+    /// toute fin de morceau.
+    func stops() { set(.paused) }
+
     /// L'item courant va au bout : `AVPlayer` s'arrête (`actionAtItemEnd`
     /// vaut `.pause`) et le signale.
     func reachesTheEnd() {
-        set(.paused)
+        stops()
+        signalsTheEnd()
+    }
+
+    /// La fin de l'item courant, seule.
+    func signalsTheEnd() {
         NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: currentItem)
     }
 
@@ -474,5 +483,19 @@ nonisolated final class ScriptedPlayer: AVPlayer {
         willChangeValue(forKey: "timeControlStatus")
         sound = next
         didChangeValue(forKey: "timeControlStatus")
+    }
+}
+
+/// Un item dont le test tient l'état : prêt ou en échec, sans fichier à
+/// charger. Son URL ne mène nulle part.
+nonisolated final class ScriptedItem: AVPlayerItem {
+
+    private var scripted = AVPlayerItem.Status.readyToPlay
+
+    override var status: AVPlayerItem.Status { scripted }
+
+    convenience init(at url: URL, status: AVPlayerItem.Status) {
+        self.init(url: url)
+        scripted = status
     }
 }

@@ -269,6 +269,32 @@ final class SleepTimerPlaybackTests {
         #expect(engine.plays == 1)
     }
 
+    /// Le lancement refusé laisse une vraie pause : avant même le réveil de la
+    /// minuterie, un appui reprend la lecture, et elle ne la coupe pas.
+    @Test func tapAfterTheRefusedLaunchResumes() async throws {
+        let source = makeSource()
+        let engine = CountingPlayer()
+        let player = await playing(from: source, on: engine)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+        source.hold()
+        await finishTrack(player)
+        let ticket = player.resolving
+        time.now = .seconds(905)
+        source.releaseHeld()
+        await ticket?.value
+        #expect(engine.plays == 1)
+
+        player.togglePlayPause()
+        #expect(engine.plays == 2)
+        #expect(player.sleepTimer.endsAt == nil)
+
+        time.advance(to: .seconds(905))
+        await waiting?.value
+        #expect(player.isPlaying)
+    }
+
     enum Gesture: CaseIterable { case pauseThenResume, skip, jump }
 
     /// Au même instant, un geste consomme l'échéance : le morceau joue à

@@ -19,7 +19,8 @@ import Testing
 ///
 /// Les tests d'une pause qui devance la fin prennent un [ScriptedPlayer] : ils
 /// comptent les lectures demandées et arrêtent le son comme `AVPlayer` à la
-/// fin d'un morceau. Leurs items ne chargent jamais ([NeverLoading]).
+/// fin d'un morceau. Leurs items ne chargent jamais ([NeverLoading]), ou
+/// portent l'état que le test leur donne ([ScriptedItem]).
 @Suite(.serialized, .timeLimit(.minutes(1)))
 final class PlaybackEndTests {
 
@@ -35,10 +36,10 @@ final class PlaybackEndTests {
     private var songs: [Song] { [missing("a.m4a"), missing("b.m4a")] }
 
     /// Un morceau dont le fichier n'existe pas.
-    private func missing(_ id: String) -> Song {
+    private func missing(_ id: String, duration: TimeInterval = 1) -> Song {
         Song(
             id: id, url: nowhere.appendingPathComponent(id), title: id, artist: nil, artistId: "artist:",
-            album: nil, albumId: "album:|", collectionArtist: nil, duration: 1,
+            album: nil, albumId: "album:|", collectionArtist: nil, duration: duration,
             artworkURL: nil, addedAt: nil,
         )
     }
@@ -215,13 +216,13 @@ final class PlaybackEndTests {
     /// les lecteurs du processus : elle n'est pas postée ici.
     enum Pause: CaseIterable { case button, sleepTimer, interruption, lostOutput }
 
-    private func makeScriptedPlayer() -> PlaybackController {
+    private func makeScriptedPlayer(items: ((URL) -> AVPlayerItem)? = nil) -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source),
             player: sound,
             sleepTimer: time.sleepTimer(),
-            makeItem: { [loading] in loading.item(for: $0) },
+            makeItem: items ?? { [loading] url in loading.item(for: url) },
             systemEvents: systemEvents,
         )
         player.serverAccountChanged(to: Self.account)
@@ -307,6 +308,8 @@ final class PlaybackEndTests {
     @Test(arguments: Pause.allCases)
     func pauseBeforeTheEndLoadsTheNextSongInPause(pause: Pause) async throws {
         let player = try await hearingTheFirstSong()
+        sound.plays(through: 1)
+        #expect(player.position == 1)
 
         try await pauseBeforeTheEndIsHandled(player, by: pause)
 
@@ -325,6 +328,62 @@ final class PlaybackEndTests {
         sound.reachesTheEnd()
         #expect(player.currentSong?.id == "c.m4a")
         #expect(sound.launches == 3)
+    }
+
+    /// L'arrêt du lecteur est arrivé à l'écran avant la fin du morceau : le
+    /// bouton montre « Lecture », et l'appui reste une pause. La fin, traitée
+    /// ensuite, ne lance rien.
+    @Test func pauseAfterTheScreenSawTheStopStillPauses() async throws {
+        let player = makeScriptedPlayer { ScriptedItem(at: $0, status: .readyToPlay) }
+        player.play([missing("a.m4a", duration: 60), missing("b.m4a")], startIndex: 0)
+        try await soundStarts(player)
+        sound.plays(through: 59.5)
+        sound.stops()
+        try await waitUntil { !player.isPlaying }
+
+        player.togglePlayPause()
+        sound.signalsTheEnd()
+
+        #expect(player.currentSong?.id == "b.m4a")
+        #expect(!player.isPlaying)
+        #expect(sound.launches == 1)
+    }
+
+    /// Le morceau enchaîné se charge, et `AVPlayer` repasse par l'arrêt le
+    /// temps d'ouvrir son fichier : l'appui est une pause, le suivant une
+    /// reprise.
+    @Test func pauseWhileTheChainedSongLoadsPauses() async throws {
+        let player = try await hearingTheFirstSong()
+        sound.reachesTheEnd()
+        #expect(player.currentSong?.id == "b.m4a")
+        #expect(sound.launches == 2)
+        try await waitUntil { player.isPlaying }
+        sound.stops()
+        try await waitUntil { !player.isPlaying }
+
+        player.togglePlayPause()
+        #expect(sound.launches == 2)
+
+        player.togglePlayPause()
+        #expect(sound.launches == 3)
+    }
+
+    /// Un lecteur arrêté sans pause ailleurs qu'entre deux morceaux — au
+    /// milieu d'un morceau, ou sur un fichier illisible — repart au premier
+    /// appui.
+    @Test(arguments: [AVPlayerItem.Status.readyToPlay, .failed])
+    func tapOnAnUnexplainedStopPlays(status: AVPlayerItem.Status) async throws {
+        let player = makeScriptedPlayer { ScriptedItem(at: $0, status: status) }
+        player.play([missing("a.m4a", duration: 60), missing("b.m4a")], startIndex: 0)
+        try await soundStarts(player)
+        sound.plays(through: status == .failed ? 0 : 30)
+        sound.stops()
+        try await waitUntil { !player.isPlaying }
+
+        player.togglePlayPause()
+
+        #expect(player.currentSong?.id == "a.m4a")
+        #expect(sound.launches == 2)
     }
 
     /// « Répéter le morceau » : il revient à 0:00 et y attend la reprise.

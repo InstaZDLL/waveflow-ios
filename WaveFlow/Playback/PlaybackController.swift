@@ -362,8 +362,11 @@ final class PlaybackController {
         // pause, au lieu de redemander une lecture déjà demandée. [isPlaying]
         // compte aussi : un morceau qui vient de finir a pu arrêter le lecteur
         // quand l'écran montre encore la lecture et que sa fin attend sur la
-        // file principale. L'appui vise ce que l'écran montre.
-        if showsPlayingNow || isPlaying {
+        // file principale. L'appui vise ce que l'écran montre. Entre deux
+        // morceaux, l'écran lui-même passe un instant par « en pause » sans
+        // que personne l'ait demandé ([isBetweenSongs]) : l'appui y reste une
+        // pause.
+        if showsPlayingNow || isPlaying || isBetweenSongs {
             pausePlayback()
         } else {
             sleepTimer.settleBeforeExplicitStart()
@@ -804,6 +807,9 @@ final class PlaybackController {
             // lecteur garderait son taux. À la fin réelle d'un morceau, il
             // s'est déjà arrêté.
             player.pause()
+            // Rien ne joue ni ne va jouer : l'échéance vaut la pause qu'elle
+            // pose à son réveil, et un appui d'ici là est une reprise.
+            wantsToPlay = false
             return
         }
         activateSession()
@@ -929,6 +935,35 @@ final class PlaybackController {
     private var showsPlayingNow: Bool {
         resolving != nil ? wantsToPlay : playerShowsPlaying
     }
+
+    /// La lecture est voulue, et `AVPlayer` s'est arrêté de lui-même entre
+    /// deux morceaux. Un appui sur le bouton y vise la musique qui joue : le
+    /// prendre pour une reprise lancerait le morceau suivant malgré lui.
+    ///
+    /// Deux moments, et eux seuls :
+    /// - l'item neuf se charge encore. `play()` met le lecteur en attente,
+    ///   puis il repasse par `.paused` le temps d'ouvrir le fichier — de 11 à
+    ///   510 ms à chaque enchaînement, mesuré au simulateur (iOS 26.5 et
+    ///   27.2) ;
+    /// - l'item est à son terme, sa fin pas encore traitée. Dans les mêmes
+    ///   mesures, l'arrêt du lecteur n'est jamais arrivé ici avant la fin,
+    ///   mais rien ne promet cet ordre.
+    ///
+    /// Ailleurs, l'appui lance la lecture : un item illisible garde
+    /// [wantsToPlay] sans rien jouer, et un arrêt inexpliqué en plein morceau
+    /// demanderait sinon deux appuis pour repartir.
+    private var isBetweenSongs: Bool {
+        guard resolving == nil, wantsToPlay, player.timeControlStatus == .paused else { return false }
+        switch player.currentItem?.status {
+        case .unknown: return true
+        case .readyToPlay: return duration > 0 && intendedPosition >= duration - Self.endMargin
+        default: return false
+        }
+    }
+
+    /// À combien du terme un item arrêté passe pour fini : deux tics de
+    /// l'observateur périodique (0,5 s), dont `position` peut être en retard.
+    private static let endMargin: TimeInterval = 1
 
     /// [showsPlaying(_:waitingReason:itemFailed:)] appliqué à l'état réel du
     /// lecteur.
@@ -1058,11 +1093,15 @@ final class PlaybackController {
 
     /// Les pauses que le système impose : une interruption (un appel, une
     /// alarme) et la sortie audio qui disparaît (un casque débranché).
-    /// `AVPlayer` s'arrête de lui-même ; le reste suit ([systemPaused()]),
-    /// comme le `playWhenReady` qui tombe chez Android.
+    /// `AVPlayer` s'arrête de lui-même ; le reste suit ([systemPaused()]).
     ///
-    /// La fin d'une interruption ne relance rien : l'application ne reprend
-    /// pas d'elle-même la lecture, aujourd'hui, et ce lot n'y touche pas. La
+    /// Pour la sortie perdue, Android fait de même : `playWhenReady` tombe
+    /// (`setHandleAudioBecomingNoisy`). Pour un appel, non : sa perte
+    /// passagère du focus audio suspend la lecture sans baisser
+    /// `playWhenReady`, et elle reprend seule ensuite. Baisser l'intention
+    /// est ici le choix d'iOS, où l'application ne reprend pas d'elle-même.
+    ///
+    /// La fin d'une interruption ne relance donc rien, aujourd'hui. La
     /// minuterie de veille compte dessus : une échéance tombée pendant
     /// l'interruption doit laisser la lecture en pause. Une reprise à la fin
     /// de l'interruption devra vérifier qu'aucune échéance n'est passée
@@ -1213,17 +1252,14 @@ final class PlaybackController {
         guard !retriedFailure else { return }
         retriedFailure = true
         streams.forget()
-        // L'intention, pas le taux : un item en échec peut avoir déjà ramené
-        // `rate` à 0, et la relance resterait en pause sans que personne l'ait
-        // demandé. `isPlaying` n'a pas encore pris l'échec en compte — ce
-        // passage le précède dans `refreshPlayingState` — et dit encore ce
-        // que l'écran montrait. Ne couvre pas le cas où une notification KVO
-        // aurait déjà lu le lecteur en pause avant que l'item passe en échec :
-        // `isPlaying` vaut alors `false` et la relance repart en pause. Non
-        // éprouvé : il faudrait un vrai flux qui échoue en pleine lecture.
+        // L'intention ([wantsToPlay]), ni le taux ni [isPlaying] : un item en
+        // échec a pu arrêter le lecteur, et l'écran le montrer en pause, avant
+        // que son échec n'arrive ici. La relance resterait alors en pause sans
+        // que personne l'ait demandé. Une vraie pause, elle, a baissé
+        // l'intention : le ticket neuf se charge sans rien lancer.
         // La destination d'un saut encore en vol, comme à la reprise après
         // l'échéance : garde non éprouvée.
-        resolve(remote, at: intendedPosition, autoplay: isPlaying)
+        resolve(remote, at: intendedPosition, autoplay: wantsToPlay)
     }
 
     private func updateNowPlayingInfo(for track: QueueTrack) {

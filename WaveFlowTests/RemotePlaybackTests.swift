@@ -46,12 +46,14 @@ final class RemotePlaybackTests {
         _ source: InMemoryCatalogSource,
         account: CatalogAccount = RemotePlaybackTests.account,
         artwork: (any ServerArtworkSource)? = nil,
+        engine: AVPlayer = AVPlayer(),
         items: ((URL) -> AVPlayerItem)? = nil,
     ) -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             artwork: artwork,
+            player: engine,
             makeItem: items ?? Self.makeItem(holdingWith: loading),
         )
         player.serverAccountChanged(to: account)
@@ -331,6 +333,36 @@ final class RemotePlaybackTests {
         // notification.
         try await Task.sleep(for: .milliseconds(500))
         #expect(source.calls.count == 2)
+    }
+
+    /// La relance d'un item en échec suit l'intention, pas l'écran : `AVPlayer`
+    /// s'est arrêté sur l'échec, et l'écran le montre déjà, avant que l'item
+    /// ne le dise. En lecture, le ticket neuf relance ; après une pause, il se
+    /// charge sans rien lancer.
+    @Test(arguments: [false, true])
+    func retryFollowsTheIntentNotTheScreen(paused: Bool) async throws {
+        let failing = FailingOnDemand()
+        let sound = ScriptedPlayer()
+        let source = makeSource()
+        var first = true
+        let player = makePlayer(source, engine: sound) { [loading] url in
+            defer { first = false }
+            return first ? failing.item(for: url) : loading.item(for: url)
+        }
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+        sound.soundStarts()
+        try await waitUntil { player.isPlaying }
+        if paused { player.togglePlayPause() } else { sound.stops() }
+        try await waitUntil { !player.isPlaying }
+        #expect(sound.launches == 1)
+
+        failing.fail()
+        try await waitUntil { source.calls.count == 2 }
+        await settle(player)
+
+        #expect(player.currentItem != nil)
+        #expect(sound.launches == (paused ? 1 : 2))
     }
 
     // MARK: - Chargeur qui retient
