@@ -77,7 +77,7 @@ struct ServerPlaylistScreen: View {
 }
 
 /// La page d'une playlist du compte, prête, et ce qui la modifie (PL14) :
-/// « Renommer » et « Supprimer » dans sa barre, « Monter », « Descendre » et
+/// « Partager le lien », « Renommer » et « Supprimer » dans sa barre, « Monter », « Descendre » et
 /// « Retirer » dans le menu d'un titre, et le glisser d'iOS sous « Modifier »,
 /// comme une playlist de l'appareil.
 ///
@@ -118,12 +118,15 @@ private struct EditablePlaylistPage: View {
             },
         )
         .toolbar {
-            if account != nil {
+            if let account {
                 // iOS ne réordonne une liste qu'en mode édition. Gardé même
                 // pour un titre seul : retirer l'avant-dernier pendant
                 // l'édition emporterait sinon le bouton qui la termine.
                 if !songs.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) { EditButton() }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLinkButton(songs: songs, name: playlist.name, account: account)
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Options de la playlist", systemImage: "ellipsis.circle") {

@@ -9,7 +9,8 @@ import SwiftUI
 /// rien à lancer.
 ///
 /// Chargée, sa barre porte le cœur de l'album et « Noter… », et chaque piste
-/// les siens dans son menu (D24, D25) ; en attente ou en échec, rien.
+/// les siens dans son menu (D24, D25), puis « Partager le lien » (PL19) ; en
+/// attente ou en échec, rien.
 ///
 /// La page demande son détail à son ouverture, puis chaque fois que le compte
 /// change : un autre compte vide le store, et la page, encore dans la pile,
@@ -86,6 +87,14 @@ struct RemoteAlbumScreen: View {
             }
         }
         .personalToolbar(for: ServerEntity(.album, id: album.id), title: album.title, shownAccount: account)
+        .toolbar {
+            // Sans titre, rien à partager (PL21).
+            if let account, !songs.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLinkButton(songs: songs, name: album.title, account: account)
+                }
+            }
+        }
     }
 }
 

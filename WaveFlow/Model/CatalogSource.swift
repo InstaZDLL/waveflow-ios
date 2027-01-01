@@ -121,6 +121,16 @@ protocol CatalogSource: AnyObject {
     /// `.notFound` vient du serveur lui-même (code `not_found`) : la page dit
     /// « n'existe plus », ce qu'un relais en panne ne sait pas.
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail
+
+    /// `POST /api/v2/shares` : crée un lien de partage, et rend son adresse,
+    /// toujours **absolue** (PL20, PL21). Rejouée avec le même identifiant
+    /// d'opération, la demande rend le même lien.
+    ///
+    /// Un serveur qui n'a pas d'adresse à donner lève
+    /// `ShareError.noPublicAddress` ; un titre qui n'est plus lisible,
+    /// `.notFound`, du serveur lui-même (code `not_found`). `account`, la
+    /// session et les redirections : comme [lyrics(trackID:for:)].
+    func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL
 }
 
 /// Ce qui distingue un compte d'un autre : le serveur et l'utilisateur. Le

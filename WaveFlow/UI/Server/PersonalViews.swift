@@ -259,10 +259,10 @@ private struct PersonalToolbar: ViewModifier {
 // MARK: - Les lignes de piste
 
 /// Une ligne de piste du serveur, avec son menu : « Ajouter aux favoris » ou
-/// « Retirer des favoris », « Noter… » (D24, D25) et « Ajouter à une
-/// playlist… » (PL15), précédés sur la page d'une playlist de ce qu'on y fait
-/// du titre ([playlistActions]). Pas de cœur sur la ligne. Sans vue prête du compte montré, pas de menu du tout — un menu vide
-/// promettrait des gestes qu'il n'a pas.
+/// « Retirer des favoris », « Noter… » (D24, D25), « Ajouter à une
+/// playlist… » (PL15) et « Partager le lien » (PL19), précédés sur la page
+/// d'une playlist de ce qu'on y fait du titre ([playlistActions]). Pas de cœur
+/// sur la ligne. Sans vue prête du compte montré, pas de menu du tout.
 struct RemoteTrackRow: View {
 
     let song: RemoteSong
@@ -277,6 +277,7 @@ struct RemoteTrackRow: View {
     /// Ce que la page d'une playlist modifiable fait de ce titre (PL14).
     var playlistActions: PlaylistEntryActions?
 
+    @Environment(CatalogStore.self) private var catalog
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRating) private var openRating
     @Environment(\.favoriteRefused) private var favoriteRefused
@@ -316,6 +317,9 @@ struct RemoteTrackRow: View {
                 }
                 Button("Ajouter à une playlist…", systemImage: "text.badge.plus") {
                     pickPlaylist(PlaylistPickTarget(song: song, account: marks.account))
+                }
+                Button("Partager le lien", systemImage: "square.and.arrow.up") {
+                    catalog.shares.share(song, as: marks.account)
                 }
             }
         } else {

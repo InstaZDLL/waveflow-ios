@@ -1,0 +1,187 @@
+import LinkPresentation
+import SwiftUI
+
+// « Partager le lien » (PL19) : le bouton d'une page, et ce que la pile du
+// serveur tient pour tous — la feuille de partage d'iOS et l'alerte d'un lien
+// qui n'a pas pu être créé. Ce qui se passe entre les deux est dans
+// `ShareLinks`.
+
+extension View {
+
+    /// Tient la feuille de partage et l'alerte des vues qu'il enveloppe. Une
+    /// fois, sur la pile du serveur.
+    func shareLinkHost() -> some View {
+        modifier(ShareLinkHost())
+    }
+}
+
+/// Le bouton de la barre d'une page d'album ou de playlist ; une attente à sa
+/// place tant que le serveur crée un lien, celui d'un titre de la page compris.
+struct ShareLinkButton: View {
+
+    let songs: [RemoteSong]
+    let name: String
+    let account: CatalogAccount
+
+    @Environment(CatalogStore.self) private var catalog
+
+    var body: some View {
+        if catalog.shares.isCreating {
+            ProgressView()
+                .accessibilityLabel("Création du lien…")
+        } else {
+            Button("Partager le lien", systemImage: "square.and.arrow.up") {
+                catalog.shares.share(songs, named: name, as: account)
+            }
+        }
+    }
+}
+
+private struct ShareLinkHost: ViewModifier {
+
+    @Environment(CatalogStore.self) private var catalog
+
+    func body(content: Content) -> some View {
+        let shares = catalog.shares
+        content
+            .alert(
+                "Partage",
+                isPresented: Binding(get: { shares.failure != nil }, set: { if !$0 { shares.closeFailure() } }),
+                presenting: shares.failure,
+            ) { failure in
+                if failure.canRetry {
+                    Button("Annuler", role: .cancel) {}
+                    Button("Réessayer") { shares.retry() }
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: { failure in
+                Text(failure.message)
+            }
+            .background {
+                ShareSheet(link: shares.link, onFinish: shares.closeLink, onRemoval: shares.reset)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
+/// La feuille de partage d'iOS. `ShareLink` demande l'adresse avant l'appui,
+/// et celle-ci n'existe qu'une fois le lien créé : un lien par page ouverte
+/// serait un partage public que personne n'a demandé.
+///
+/// Présentée par UIKit depuis une vue vide, jamais logée dans une `.sheet` : la
+/// première ouverture après le démarrage de l'appareil y tombait du haut de
+/// l'écran (filmé au simulateur).
+private struct ShareSheet: UIViewControllerRepresentable {
+
+    let link: SharedLink?
+    let onFinish: () -> Void
+    /// L'écran du serveur est quitté : la feuille n'a plus d'écran, et
+    /// s'ouvrirait d'elle-même au suivant. Pas `onDisappear`, que SwiftUI
+    /// appelle aussi quand le lecteur plein écran recouvre la page : le lien
+    /// attendu se perdrait.
+    let onRemoval: () -> Void
+
+    final class Coordinator {
+        weak var sheet: UIActivityViewController?
+        var shown: SharedLink?
+        let onRemoval: () -> Void
+
+        init(onRemoval: @escaping () -> Void) { self.onRemoval = onRemoval }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onRemoval: onRemoval) }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let host = UIViewController()
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        return host
+    }
+
+    func updateUIViewController(_ host: UIViewController, context: Context) {
+        let coordinator = context.coordinator
+        guard link != coordinator.shown else { return }
+        coordinator.shown = link
+        Self.close(coordinator.sheet)
+        guard let link else { return }
+        let sheet = UIActivityViewController(activityItems: [SharedLinkItem(link)], applicationActivities: nil)
+        // Une activité annulée ramène à la feuille, qui reste ouverte.
+        sheet.completionWithItemsHandler = { activity, completed, _, _ in
+            if completed || activity == nil { onFinish() }
+        }
+        coordinator.sheet = sheet
+        Self.present(sheet, of: link, from: host, coordinator)
+    }
+
+    static func dismantleUIViewController(_ host: UIViewController, coordinator: Coordinator) {
+        coordinator.shown = nil
+        close(coordinator.sheet)
+        coordinator.onRemoval()
+    }
+
+    /// Ferme la feuille d'un lien oublié (autre compte, autre partage) ; celle
+    /// que l'utilisateur vient de fermer s'en va déjà.
+    private static func close(_ sheet: UIActivityViewController?) {
+        guard let sheet, !sheet.isBeingDismissed else { return }
+        sheet.presentingViewController?.dismiss(animated: true)
+    }
+
+    /// Ouvre la feuille par-dessus ce qui est à l'écran : le lecteur a pu
+    /// s'ouvrir pendant l'attente. UIKit ignore une présentation demandée
+    /// pendant une autre, et la réponse à « Réessayer » peut devancer la
+    /// fermeture de l'alerte : la feuille attend alors la fin du mouvement.
+    private static func present(
+        _ sheet: UIActivityViewController,
+        of link: SharedLink,
+        from host: UIViewController,
+        _ coordinator: Coordinator,
+    ) {
+        guard coordinator.shown == link else { return }
+        var presenter = host
+        while let next = presenter.presentedViewController {
+            if next.isBeingDismissed || next.isBeingPresented, let transition = next.transitionCoordinator {
+                transition.animate(alongsideTransition: nil) { _ in
+                    // Au tour suivant : ici, l'ancienne présentation se défait encore.
+                    Task { @MainActor in present(sheet, of: link, from: host, coordinator) }
+                }
+                return
+            }
+            presenter = next
+        }
+        presenter.present(sheet, animated: true)
+    }
+}
+
+/// Le lien et son nom : sans lui, iOS irait lire la page du partage pour titrer
+/// la feuille.
+private final class SharedLinkItem: NSObject, UIActivityItemSource {
+
+    private let link: SharedLink
+
+    init(_ link: SharedLink) { self.link = link }
+
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { link.url }
+
+    func activityViewController(
+        _ controller: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?,
+    ) -> Any? {
+        link.url
+    }
+
+    func activityViewController(
+        _ controller: UIActivityViewController,
+        subjectForActivityType activityType: UIActivity.ActivityType?,
+    ) -> String {
+        link.name
+    }
+
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.originalURL = link.url
+        metadata.url = link.url
+        metadata.title = link.name
+        return metadata
+    }
+}

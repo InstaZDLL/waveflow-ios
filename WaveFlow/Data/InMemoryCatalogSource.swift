@@ -34,7 +34,9 @@ import Foundation
 ///   ticket sous un autre compte que [holder] ;
 /// - les playlists intelligentes (PL17) : une liste qui ne compte les titres
 ///   que de celles déjà évaluées, comme le serveur, et `.notFound` pour une
-///   inconnue.
+///   inconnue ;
+/// - les partages (PL20) : de 1 à 400 titres, `.notFound` si l'un d'eux est
+///   inconnu, et le même lien pour la même opération.
 ///
 /// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
 /// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
@@ -54,6 +56,7 @@ final class InMemoryCatalogSource: CatalogSource {
         case lyrics(trackID: String)
         case smartPlaylists
         case smartPlaylist(id: String)
+        case share(ShareRequest)
     }
 
     /// Les appels reçus, dans l'ordre, refusés compris.
@@ -83,6 +86,12 @@ final class InMemoryCatalogSource: CatalogSource {
     /// évaluées : celui posé ici est ignoré.
     var smartPlaylists: [ServerSmartPlaylistDetail] = []
     private var evaluatedSmartPlaylists: Set<String> = []
+
+    /// Faux : le serveur n'a pas d'adresse à donner à un partage.
+    var hasShareAddress = true
+
+    /// Les liens créés, par opération.
+    private(set) var shares: [UUID: URL] = [:]
 
     /// La durée de vie d'un ticket, celle du serveur par défaut.
     var ticketLifetime: TimeInterval = 3600
@@ -256,6 +265,20 @@ final class InMemoryCatalogSource: CatalogSource {
             playlist: ServerSmartPlaylist(id: id, name: detail.playlist.name, songCount: detail.songs.count),
             songs: detail.songs,
         )
+    }
+
+    func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
+        try await answer(.share(share), heldBy: account)
+        guard hasShareAddress else { throw ShareError.noPublicAddress }
+        if let existing = shares[share.operationID] { return existing }
+        guard (1...ShareRequest.maxTracks).contains(share.trackIDs.count) else {
+            throw ServerError.validation(message: nil)
+        }
+        guard share.trackIDs.allSatisfy({ songsByID[$0] != nil }) else { throw ServerError.notFound }
+        // Par la lecture du client réel.
+        let link = try SharePayload(url: "/share/lien-\(shares.count + 1)").link(origin: account.server)
+        shares[share.operationID] = link
+        return link
     }
 
     // MARK: - Retenue

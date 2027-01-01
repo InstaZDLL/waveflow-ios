@@ -13,8 +13,8 @@ Le socle — projection, relève, file d'écritures — est celui de
 |---|---|---|
 | K1, le socle : playlists et titres gardés, relève, rattrapage | PL3 à PL7, PL28 | fait |
 | K2, écouter : liste, page, playlists intelligentes | PL1, PL2, PL17, PL18, et la lecture de PL14 | fait |
-| K3, modifier : écritures, superposition, ajout | PL8 à PL16 | fait, sauf le bouton « Partager le lien » de PL14 (K4) |
-| K4, partager | PL19 à PL21 | à faire |
+| K3, modifier : écritures, superposition, ajout | PL8 à PL16 | fait |
+| K4, partager | PL19 à PL21, et le bouton « Partager le lien » de PL14 | fait |
 | K5, la file de lecture laissée ailleurs, et sa révision | PL22 à PL27, PL29 à PL37 | à faire |
 
 Trois choix du mainteneur, le 1er janvier 2027 :
@@ -168,6 +168,22 @@ instantané.
   pochette plutôt que le titre visé.
 - **Un nom trop long se dit** (200 caractères au plus, comptés comme le
   serveur), au lieu d'être refusé à chaque essai.
+
+## Ce qu'iOS adapte pour partager
+
+- **Le lien s'ouvre dans la feuille de partage** (PL19), sous le nom de ce
+  qu'il partage, titre seul compris ; la description envoyée au serveur, elle,
+  reste celle d'Android. « Copier » y est toujours.
+- **Un seul partage à la fois**, et un second appui sur le même pendant
+  l'attente n'en crée pas un autre. Un autre partage remplace le premier : le
+  lien du premier, s'il est né au serveur, n'est donné à personne.
+- **Quitter l'écran du serveur abandonne la demande**, comme changer de compte
+  (PL21) : la feuille s'ouvrirait sinon sur la bibliothèque de l'appareil, ou
+  d'elle-même au retour.
+- **« Réessayer » ne s'offre que si la même demande peut aboutir** : ni pour un
+  titre disparu, ni pour un refus, ni sans adresse publique.
+- **Un titre disparu se dit** (`404` portant `not_found`) ; le `404` d'un
+  relais reste un échec ordinaire.
 
 ## Ce qui n'est pas éprouvé
 

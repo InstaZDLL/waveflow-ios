@@ -629,6 +629,23 @@ struct CatalogStoreTests {
         #expect(store.cards.lookups.isEmpty)
         #expect(store.cards.account == second)
     }
+
+    /// Le partage suit le compte du catalogue (PL21) : un lien prêt s'oublie
+    /// avec lui.
+    @Test func sharesFollowTheAccount() async {
+        let detail = Fixture.detail(Fixture.album("a"), songs: 1)
+        let sources = Sources()
+        sources.byAccount[first] = InMemoryCatalogSource(albums: [detail], holder: first)
+        let store = store(sources)
+        store.update(account: first)
+        store.shares.share(detail.songs, named: "a", as: first)
+        await store.shares.task?.value
+        #expect(store.shares.link != nil)
+
+        store.update(account: second)
+
+        #expect(store.shares.link == nil)
+    }
 }
 
 /// Une source dont la recherche ne répond que quand le test le dit, et qui
@@ -674,6 +691,10 @@ private final class StubbornSearchSource: CatalogSource {
     func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] { [] }
 
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        throw ServerError.notFound
+    }
+
+    func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
         throw ServerError.notFound
     }
 }
@@ -774,6 +795,10 @@ private final class ScriptedPagesSource: CatalogSource {
     func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] { [] }
 
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        throw ServerError.notFound
+    }
+
+    func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
         throw ServerError.notFound
     }
 }

@@ -487,6 +487,84 @@ struct CatalogClientTests {
         #expect(stub.served.filter { $0.url?.path() == "/api/v2/auth/refresh" }.count == 1)
     }
 
+    // MARK: - Partage
+
+    private let shared = ShareRequest(trackIDs: [CatalogJSON.songID, CatalogJSON.songID], description: "Été")
+
+    /// PL20 : un `POST` direct, son identifiant d'opération, les titres dans
+    /// l'ordre et le nom ; un chemin se pose sur l'origine du compte.
+    @Test func createsAShareLink() async throws {
+        let stub = StubServer()
+        stub.respond(status: 201, body: Data(#"{"id": "x", "url": "/share/jeton", "track_ids": []}"#.utf8))
+
+        let link = try await make(stub).share(shared, for: listener)
+
+        #expect(link.absoluteString == "https://music.example.com/share/jeton")
+        let request = try #require(stub.served.first)
+        #expect(request.method == "POST")
+        #expect(request.url?.path() == "/api/v2/shares")
+        #expect(request.headers["X-WaveFlow-Operation-Id"] == shared.operationID.uuidString.lowercased())
+        let sent = try #require(request.body)
+        let body = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(body["track_ids"] as? [String] == shared.trackIDs)
+        #expect(body["description"] as? String == "Été")
+        #expect(body.count == 2)
+    }
+
+    /// Un jeton refusé se renouvelle, et le second essai porte la même
+    /// opération : le serveur ne fait pas deux liens.
+    @Test func replaysAShareUnderTheSameOperation() async throws {
+        let stub = StubServer()
+        stub.respond { request in
+            switch (request.url?.path(), request.value(forHTTPHeaderField: "Authorization")) {
+            case ("/api/v2/auth/refresh", _): (200, Self.tokens)
+            case (_, "Bearer wfa_abc"): (201, Data(#"{"url": "https://public.example.org/share/jeton"}"#.utf8))
+            default: (401, Data())
+            }
+        }
+
+        let link = try await make(stub).share(shared, for: listener)
+
+        #expect(link.absoluteString == "https://public.example.org/share/jeton")
+        let sent = stub.served.filter { $0.url?.path() == "/api/v2/shares" }
+        #expect(sent.count == 2)
+        #expect(Set(sent.map { $0.headers["X-WaveFlow-Operation-Id"] }).count == 1)
+    }
+
+    /// PL21 : pas d'adresse publique se dit à part ; un autre `409`, non.
+    @Test func tellsAServerWithoutAPublicAddress() async {
+        let missing = StubServer()
+        missing.respond(status: 409, body: Data(#"{"code": "share_address_missing"}"#.utf8))
+        await #expect(throws: ShareError.noPublicAddress) { try await make(missing).share(shared, for: listener) }
+
+        let conflict = StubServer()
+        conflict.respond(status: 409, body: Data(#"{"code": "conflict"}"#.utf8))
+        await #expect(throws: ServerError.operationConflict) { try await make(conflict).share(shared, for: listener) }
+    }
+
+    /// « Un titre n'est plus sur le serveur » ne vient que de lui, pas du
+    /// `404` d'un relais.
+    @Test func shareNotFoundComesFromTheServer() async {
+        let gone = StubServer()
+        gone.respond(status: 404, body: Data(#"{"code": "not_found"}"#.utf8))
+        await #expect(throws: ServerError.notFound) { try await make(gone).share(shared, for: listener) }
+
+        let relay = StubServer()
+        relay.respond(status: 404, body: Data("<html>".utf8))
+        await #expect(throws: ServerError.unexpected(status: 404, code: nil)) {
+            try await make(relay).share(shared, for: listener)
+        }
+    }
+
+    /// Les titres d'un autre compte ne partent pas sous celui-ci.
+    @Test func sendsNoShareForAnotherAccount() async {
+        let stub = StubServer()
+        await #expect(throws: CancellationError.self) {
+            try await make(stub).share(shared, for: CatalogAccount(server: address.origin, username: "autre"))
+        }
+        #expect(stub.served.isEmpty)
+    }
+
     // MARK: - Ticket de flux
 
     /// Le compte de [stored] : le titulaire de la connexion des tests.
