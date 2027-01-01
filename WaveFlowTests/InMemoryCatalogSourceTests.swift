@@ -50,6 +50,46 @@ struct InMemoryCatalogSourceTests {
         #expect(artists.map(\.name) == ["air", "Zola"])
     }
 
+    /// Un partage rejoué sous la même opération rend le même lien ; une autre
+    /// en fait un autre, même pour les mêmes titres.
+    @Test func replaysAShareUnderItsOperation() async throws {
+        let (source, account) = sharing()
+        let share = ShareRequest(trackIDs: ["a-1", "a-1"], description: nil)
+
+        let link = try await source.share(share, for: account)
+        let again = try await source.share(share, for: account)
+        let other = try await source.share(ShareRequest(trackIDs: share.trackIDs, description: nil), for: account)
+
+        #expect(again == link)
+        #expect(other != link)
+        #expect(source.shares.count == 2)
+    }
+
+    /// De 1 à 400 titres, tous lisibles, et une adresse à donner.
+    @Test func refusesAShareLikeTheServer() async throws {
+        let (source, account) = sharing()
+        func share(_ trackIDs: [String]) async throws -> URL {
+            try await source.share(ShareRequest(trackIDs: trackIDs, description: nil), for: account)
+        }
+
+        _ = try await share(Array(repeating: "a-1", count: 400))
+        for count in [0, 401] {
+            await #expect(throws: ServerError.validation(message: nil)) {
+                try await share(Array(repeating: "a-1", count: count))
+            }
+        }
+        await #expect(throws: ServerError.notFound) { try await share(["a-1", "inconnu"]) }
+        source.hasShareAddress = false
+        await #expect(throws: ShareError.noPublicAddress) { try await share(["a-1"]) }
+    }
+
+    /// Un album « a » d'un titre, « a-1 ».
+    private func sharing() -> (InMemoryCatalogSource, CatalogAccount) {
+        let account = CatalogAccount(server: URL(string: "https://music.exemple.com")!, username: "nayeon")
+        let album = RemoteAlbumDetail(album: Fixture.album("a"), songs: [Fixture.song("a-1")])
+        return (InMemoryCatalogSource(albums: [album], holder: account), account)
+    }
+
     /// Le 422 du serveur : au-delà de 500, une limite nulle, un offset
     /// négatif.
     @Test(arguments: [(0, 501), (0, 0), (-1, 10)])

@@ -59,9 +59,13 @@ private struct ShareLinkHost: ViewModifier {
                 Text(failure.message)
             }
             .background {
-                ShareSheet(link: shares.link, onFinish: shares.closeLink, onRemoval: shares.reset)
+                ShareSheet(link: shares.link, onFinish: shares.closeLink)
                     .accessibilityHidden(true)
             }
+            // De retour aux onglets de l'appareil, la feuille n'a plus d'écran,
+            // et s'ouvrirait d'elle-même au suivant. Le lecteur plein écran,
+            // lui, recouvre la page sans la faire disparaître (mesuré).
+            .onDisappear { shares.reset() }
     }
 }
 
@@ -75,22 +79,14 @@ private struct ShareLinkHost: ViewModifier {
 private struct ShareSheet: UIViewControllerRepresentable {
 
     let link: SharedLink?
-    let onFinish: () -> Void
-    /// L'écran du serveur est quitté : la feuille n'a plus d'écran, et
-    /// s'ouvrirait d'elle-même au suivant. Pas `onDisappear`, que SwiftUI
-    /// appelle aussi quand le lecteur plein écran recouvre la page : le lien
-    /// attendu se perdrait.
-    let onRemoval: () -> Void
+    let onFinish: (SharedLink) -> Void
 
     final class Coordinator {
-        weak var sheet: UIActivityViewController?
+        var sheet: UIActivityViewController?
         var shown: SharedLink?
-        let onRemoval: () -> Void
-
-        init(onRemoval: @escaping () -> Void) { self.onRemoval = onRemoval }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onRemoval: onRemoval) }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> UIViewController {
         let host = UIViewController()
@@ -104,20 +100,20 @@ private struct ShareSheet: UIViewControllerRepresentable {
         guard link != coordinator.shown else { return }
         coordinator.shown = link
         Self.close(coordinator.sheet)
+        coordinator.sheet = nil
         guard let link else { return }
         let sheet = UIActivityViewController(activityItems: [SharedLinkItem(link)], applicationActivities: nil)
         // Une activité annulée ramène à la feuille, qui reste ouverte.
         sheet.completionWithItemsHandler = { activity, completed, _, _ in
-            if completed || activity == nil { onFinish() }
+            if completed || activity == nil { onFinish(link) }
         }
         coordinator.sheet = sheet
-        Self.present(sheet, of: link, from: host, coordinator)
+        Self.present(sheet, from: host, coordinator)
     }
 
     static func dismantleUIViewController(_ host: UIViewController, coordinator: Coordinator) {
-        coordinator.shown = nil
         close(coordinator.sheet)
-        coordinator.onRemoval()
+        coordinator.sheet = nil
     }
 
     /// Ferme la feuille d'un lien oublié (autre compte, autre partage) ; celle
@@ -127,29 +123,38 @@ private struct ShareSheet: UIViewControllerRepresentable {
         sheet.presentingViewController?.dismiss(animated: true)
     }
 
-    /// Ouvre la feuille par-dessus ce qui est à l'écran : le lecteur a pu
-    /// s'ouvrir pendant l'attente. UIKit ignore une présentation demandée
+    /// Ouvre la feuille par-dessus ce qui est à l'écran : le lecteur ou un menu
+    /// a pu s'ouvrir pendant l'attente. UIKit ignore une présentation demandée
     /// pendant une autre, et la réponse à « Réessayer » peut devancer la
     /// fermeture de l'alerte : la feuille attend alors la fin du mouvement.
     private static func present(
         _ sheet: UIActivityViewController,
-        of link: SharedLink,
         from host: UIViewController,
         _ coordinator: Coordinator,
     ) {
-        guard coordinator.shown == link else { return }
+        // Un autre lien a pris sa place, ou elle est déjà là.
+        guard coordinator.sheet === sheet, sheet.presentingViewController == nil else { return }
         var presenter = host
         while let next = presenter.presentedViewController {
             if next.isBeingDismissed || next.isBeingPresented, let transition = next.transitionCoordinator {
                 transition.animate(alongsideTransition: nil) { _ in
                     // Au tour suivant : ici, l'ancienne présentation se défait encore.
-                    Task { @MainActor in present(sheet, of: link, from: host, coordinator) }
+                    Task { @MainActor in present(sheet, from: host, coordinator) }
                 }
                 return
             }
             presenter = next
         }
-        presenter.present(sheet, animated: true)
+        presenter.present(sheet, animated: true) {
+            // iOS prépare la feuille avant de la montrer, des secondes au
+            // premier partage, et ne la dit présentée qu'ensuite : rien ne
+            // pouvait la fermer. Son lien oublié ou remplacé entre-temps, elle
+            // laisse la place à la suivante, que sa venue a pu faire ignorer.
+            guard coordinator.sheet !== sheet else { return }
+            sheet.presentingViewController?.dismiss(animated: true) {
+                if let next = coordinator.sheet { present(next, from: host, coordinator) }
+            }
+        }
     }
 }
 

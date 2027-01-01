@@ -180,13 +180,22 @@ instantané.
 - **Quitter l'écran du serveur abandonne la demande**, comme changer de compte
   (PL21) : la feuille s'ouvrirait sinon sur la bibliothèque de l'appareil, ou
   d'elle-même au retour.
-- **« Réessayer » ne s'offre que si la même demande peut aboutir** : ni pour un
-  titre disparu, ni pour un refus, ni sans adresse publique.
+- **« Réessayer » renvoie la même demande**, et ne s'offre donc pas quand le
+  serveur la refuserait encore : titre disparu, refus, identifiant d'opération
+  déjà pris (`409 conflict`), session expirée, pas d'adresse publique.
+- **La feuille est présentée par UIKit**, pas logée dans une `.sheet`, où sa
+  première ouverture tombait du haut de l'écran. iOS la prépare avant de la
+  montrer, des secondes au premier partage : un lien oublié ou remplacé
+  entre-temps ferme la sienne dès qu'elle paraît.
 - **Un titre disparu se dit** (`404` portant `not_found`) ; le `404` d'un
   relais reste un échec ordinaire.
 
 ## Ce qui n'est pas éprouvé
 
+- **La feuille de partage**, qu'aucun test n'atteint : son ouverture, le lien
+  oublié pendant qu'elle se prépare et celui qui en remplace un autre ont été
+  essayés au simulateur seulement (iOS 27.2). L'oubli en quittant l'écran du
+  serveur tient à `onDisappear`, non essayé.
 - **Un vrai serveur.** Les formes viennent du code de `waveflow-server`, au
   commit `cf2edacf` ; les tests les rejouent contre `StubServer` et
   `InMemoryPersonalDataSource`.

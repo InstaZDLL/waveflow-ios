@@ -104,8 +104,11 @@ final class ShareLinks {
         create(failed)
     }
 
-    /// La feuille de partage s'est fermée.
-    func closeLink() { link = nil }
+    /// La feuille de `closed` s'est fermée. Un autre lien a pu arriver depuis,
+    /// dont la feuille doit s'ouvrir.
+    func closeLink(_ closed: SharedLink) {
+        if link == closed { link = nil }
+    }
 
     /// L'alerte s'est fermée. « Réessayer » la ferme aussi, et rien ne dit
     /// lequel passe en premier : la demande reste reprenable.
@@ -137,8 +140,9 @@ final class ShareLinks {
         }
     }
 
-    /// Ce que dit un lien qui n'a pas pu être créé (PL21). « Réessayer » ne
-    /// s'offre que si la même demande peut aboutir.
+    /// Ce que dit un lien qui n'a pas pu être créé (PL21). « Réessayer », qui
+    /// renvoie la même demande sous le même identifiant, ne s'offre pas quand
+    /// le serveur la refuserait encore.
     static func failure(for error: any Error) -> ShareFailure {
         if case ShareError.noPublicAddress = error {
             return ShareFailure(
@@ -149,7 +153,7 @@ final class ShareLinks {
         let (reason, canRetry) = switch error {
         case ServerError.unavailable: ("Le serveur est momentanément indisponible.", true)
         case ServerError.notFound: ("Un des titres n'est plus sur le serveur.", false)
-        case ServerError.forbidden, ServerError.validation: ("Le serveur a refusé la demande.", false)
+        case ServerError.forbidden, ServerError.validation, ServerError.operationConflict: ("Le serveur a refusé la demande.", false)
         case ServerError.unauthorized: ("Session expirée. Reconnecte-toi.", false)
         case is URLError, is SessionUnavailable: ("Le serveur est injoignable.", true)
         default: ("Le serveur n'a pas pu répondre.", true)

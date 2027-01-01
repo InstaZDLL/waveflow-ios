@@ -41,7 +41,11 @@ struct ShareLinksTests {
         #expect(request.trackIDs == ["b", "a", "b"])
         #expect(request.description == "Été")
 
-        shares.closeLink()
+        // La fin tardive d'une autre feuille ne ferme pas celle-ci.
+        let link = try #require(shares.link)
+        shares.closeLink(SharedLink(url: link.url.appending(path: "autre"), name: "Autre"))
+        #expect(shares.link == link)
+        shares.closeLink(link)
         #expect(shares.link == nil)
     }
 
@@ -147,9 +151,10 @@ struct ShareLinksTests {
         #expect(!shares.isCreating)
     }
 
-    /// L'écran quitté pendant l'attente : la feuille ne s'ouvrira pas à son
-    /// retour.
-    @Test func leavingTheScreenForgetsTheDemand() async {
+    /// Remis à zéro pendant l'attente, comme en quittant l'écran du serveur : la
+    /// réponse n'ouvre rien. Que l'écran quitté remette bien à zéro tient à la
+    /// vue (`ShareSheet`), hors d'atteinte d'ici.
+    @Test func resetForgetsTheDemandInFlight() async {
         let (shares, source) = opened()
         source.hold()
         shares.share(a, as: first)
@@ -177,7 +182,7 @@ struct ShareLinksTests {
         #expect(shares.link == nil)
     }
 
-    /// « Réessayer » ne s'offre que si la même demande peut aboutir.
+    /// « Réessayer » ne s'offre pas quand la même demande serait refusée encore.
     @Test func failuresSayWhatToDo() {
         let none = ShareLinks.failure(for: ShareError.noPublicAddress)
         #expect(none == ShareFailure(
@@ -189,7 +194,9 @@ struct ShareLinksTests {
             SessionUnavailable(underlying: URLError(.timedOut)), ServerError.unexpected(status: 500, code: nil),
         ]
         #expect(retriable.allSatisfy { ShareLinks.failure(for: $0).canRetry })
-        let final: [ServerError] = [.notFound, .forbidden, .validation(message: nil), .unauthorized]
+        let final: [ServerError] = [
+            .notFound, .forbidden, .validation(message: nil), .unauthorized, .operationConflict,
+        ]
         #expect(final.allSatisfy { !ShareLinks.failure(for: $0).canRetry })
     }
 
