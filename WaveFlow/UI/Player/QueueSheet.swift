@@ -85,6 +85,7 @@ struct QueueSheet: View {
                 subtitle: song.displayArtist,
                 duration: song.duration,
                 isCurrent: isCurrent,
+                symbolOnArtwork: isCurrent,
                 artwork: (url, song.album?.nonBlank ?? song.title),
                 // Le morceau en cours ne se relance pas d'un appui.
                 action: isCurrent ? nil : { player.jump(toPosition: position) },

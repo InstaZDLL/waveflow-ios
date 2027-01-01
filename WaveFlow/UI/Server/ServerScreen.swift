@@ -104,6 +104,13 @@ struct ServerScreen: View {
             FormScreenTitle(title: "Serveur", height: $titleHeight)
 
             Section {
+                WaveFlowLogo(height: 44)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+            }
+
+            Section {
                 TextField("music.exemple.com", text: $typedAddress)
                     .sonicFont(.trackTitle)
                     .textContentType(.URL)

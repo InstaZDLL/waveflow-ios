@@ -201,12 +201,23 @@ private struct PaletteSection: View {
 
 private struct TypeSection: View {
 
+    /// Un appui sur le W arrête sa respiration, puis la relance.
+    @State private var breathes = true
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Bonsoir.")
                     .sonicFont(.greeting)
                 WaveMark()
+                HStack(spacing: 16) {
+                    WaveFlowSymbol(size: 16)
+                    Button { breathes.toggle() } label: {
+                        WaveFlowSymbol(size: 64, breathes: breathes)
+                    }
+                    .accessibilityLabel("Respiration du symbole")
+                    WaveFlowLogo()
+                }
                 Text("12 albums · 148 titres")
                     .sonicFont(.body)
                     .foregroundStyle(.tertiary)

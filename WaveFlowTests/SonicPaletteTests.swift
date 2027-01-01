@@ -104,6 +104,24 @@ struct SonicPaletteTests {
         #expect(composed.alpha == 1)
     }
 
+    /// Le W de la file, dans l'accent, sur une pochette voilée : 3:1 au moins
+    /// (WCAG, un signe graphique), de la pochette noire à la blanche en passant
+    /// par les couleurs franches.
+    @Test func symbolStaysReadableOnAnyVeiledArtwork() {
+        let steps = [0, 0.25, 0.5, 0.75, 1]
+        for palette in [SonicPalette.dark, .light] {
+            let veil = palette.canvas.opacity(SonicPalette.artworkVeil)
+            for red in steps {
+                for green in steps {
+                    for blue in steps {
+                        let ground = veil.over(SonicRGB(red: red, green: green, blue: blue))
+                        #expect(SonicRGB.contrast(palette.accent, ground) >= 3, "\(red) \(green) \(blue)")
+                    }
+                }
+            }
+        }
+    }
+
     @Test func hexRoundTrips() {
         for palette in [SonicPalette.dark, .light] {
             for token in SonicToken.allCases {

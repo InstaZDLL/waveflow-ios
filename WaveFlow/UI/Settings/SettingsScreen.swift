@@ -56,8 +56,7 @@ struct SettingsScreen: View {
                     Text("Version \(Self.version)")
                         .sonicFont(.body)
                 } label: {
-                    Text("WaveFlow")
-                        .sonicFont(.trackTitle)
+                    WaveFlowLogo()
                 }
             }
         }

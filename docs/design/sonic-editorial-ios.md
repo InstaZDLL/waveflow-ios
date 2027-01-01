@@ -153,6 +153,30 @@ durée d'une ligne de titre. `SonicTypographyTests` vérifie que deux durées
 de même forme ont la même largeur, quels que soient leurs chiffres. Android
 peut reprendre la même idée.
 
+### La marque
+
+Le kit du logo fait foi (son guide d'usage n'est pas dans ce dépôt ; le même dessin
+sert au bureau et à Android). À plat : ni dégradé, ni ombre, ni contour ajouté.
+Un écart, commun aux trois applications : le guide écarte toute pulsation, et le W
+respire pendant une attente.
+
+- **Icône de l'app** (`AppIcon`) : le W de petite taille, au trait de 46 sur
+  256, blanc sur le vert de la marque (`#10B981`) ; menthe (`#34D399`) sur encre
+  (`#0F1A17`) en sombre ; blanc sur noir pour le mode teinté, qu'iOS colore. Un
+  catalogue d'images et non un fichier d'Icon Composer, dont les couches
+  recevraient le relief de Liquid Glass que le guide refuse.
+- **`WaveFlowSymbol`**, le W seul, dans l'accent de Sonic ou, en pause et devant une
+  absence de paroles, dans l'encre 3 : l'étiquette « En lecture » du lecteur, le
+  morceau en cours de la file, les messages des paroles. Il ne respire que pendant une
+  recherche de paroles. Dans la file, il se pose sur la vignette voilée à 85 %, là où
+  Android s'arrête à 45 % : le W y garde 3:1 sur toute pochette. `WaveMark`, la
+  petite onde, reste l'ornement : elle souligne le salut et marque le morceau courant
+  des autres listes.
+- **`WaveFlowLogo`**, symbole et nom, aux couleurs de la marque : « À propos »
+  des réglages et la page de connexion au serveur. 30 pt de haut au moins.
+- **Écran de lancement** : le W sur la toile de Sonic, clair ou sombre selon le
+  système — le thème choisi dans l'app n'y peut rien, iOS le dessine avant elle.
+
 ## 5. Mouvement et accessibilité
 
 La courbe `(0.22, 1, 0.36, 1)` et ses durées (180 / 320 / 900 ms) sont celles
@@ -259,7 +283,7 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Sonic/SonicTheme.swift` | `Color.sonic…`, `Animation.sonic…`, `sonicTheme()`, `sonicPage()`, `sonicFormPage()`, `sonicRow()`, `sonicProminentButton()` |
 | `UI/Sonic/SonicTypography.swift` | rôles de texte, `sonicFont(_:)`, `SonicCounter` (chiffres à chasse fixe) |
 | `UI/Player/Atmosphere.swift` | la recette de la nappe de la pochette (Foundation, harnais Linux) |
-| `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark` |
+| `UI/Components/` | `Sillage`, `CompactSillage`, `PlayButton`, `ToggleIcon`, `TrackRow`, `AlbumTile`, `ArtistPortrait`, `Artwork` / `FallbackArtwork`, `SectionTitle`, `SonicPill`, `PrimaryPill`, `EmptyState`, `WaveMark`, `WaveFlowSymbol` et `WaveFlowLogo` (la marque, § 4), et la respiration du W (`SymbolBreath.swift`, Foundation, harnais Linux) |
 | `UI/Debug/SonicGallery.swift` | la galerie (Debug seulement) |
 | `UI/Home/` | l'onglet Accueil (`HomeScreen`, `SuggestionOfTheDay`) et ses règles : salutation, blocs montrés, étagères (`HomeRules.swift`, Foundation, harnais Linux) |
 | `UI/Settings/` | la page Réglages (`SettingsScreen`) et le choix du thème (`ThemeChoice.swift`, Foundation, harnais Linux) |

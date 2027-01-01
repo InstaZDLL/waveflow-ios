@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="WaveFlow/Assets.xcassets/Logo.imageset/logo-dark.svg">
+    <img src="WaveFlow/Assets.xcassets/Logo.imageset/logo.svg" alt="WaveFlow" width="360">
+  </picture>
+</p>
+
 # WaveFlow for iOS
 
 Native iOS client for [WaveFlow](https://github.com/InstaZDLL/WaveFlow) — a

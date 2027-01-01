@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import WaveFlow
 
 /// Les réglages du projet que le système et App Store Connect lisent dans
@@ -63,6 +64,27 @@ struct AppBundleTests {
     /// du chiffrement à chaque envoi.
     @Test func declaresNoNonExemptEncryption() {
         #expect(info("ITSAppUsesNonExemptEncryption") as? Bool == false)
+    }
+
+    /// L'icône est dans l'app : sans elle, la grille blanche d'iOS, avec un
+    /// simple avertissement au build. Les variantes sombre et teintée ne se
+    /// lisent pas d'ici : perdues, iOS les fabriquerait lui-même.
+    @Test func carriesTheAppIcon() throws {
+        let icons = try #require(info("CFBundleIcons") as? [String: Any])
+        let primary = try #require(icons["CFBundlePrimaryIcon"] as? [String: Any])
+        let files = try #require(primary["CFBundleIconFiles"] as? [String])
+
+        #expect(primary["CFBundleIconName"] as? String == "AppIcon")
+        #expect(UIImage(named: try #require(files.last)) != nil)
+    }
+
+    /// L'écran de lancement nomme une couleur et une image qui existent : un
+    /// nom faux n'y montrerait qu'un écran vide.
+    @Test func launchScreenNamesExistingAssets() throws {
+        let launch = try #require(info("UILaunchScreen") as? [String: String])
+
+        #expect(UIColor(named: try #require(launch["UIColorName"])) != nil)
+        #expect(UIImage(named: try #require(launch["UIImageName"])) != nil)
     }
 
     /// iPhone seul : 1 est l'iPhone, 2 l'iPad.
