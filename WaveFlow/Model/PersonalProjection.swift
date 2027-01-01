@@ -32,6 +32,15 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
     /// elles. La relève reprend alors un instantané (PL6).
     private(set) var playlists: [ServerPlaylist]?
 
+    /// Le nom du champ des playlists dit ce qu'elles portent : sous `playlists`,
+    /// elles n'avaient pas la pochette de leur première piste. Ce champ-là
+    /// n'est plus lu, et la relève reprend un instantané, comme pour une
+    /// projection d'avant elles (PL6) ; le reste de la projection demeure.
+    private enum CodingKeys: String, CodingKey {
+        case favorites, ratings, history, bookmarks
+        case playlists = "playlistsWithArtwork"
+    }
+
     init() {}
 
     /// La projection qu'un instantané remplace d'un tenant (D2) : ce que ce

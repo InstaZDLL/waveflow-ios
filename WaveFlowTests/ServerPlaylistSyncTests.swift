@@ -79,6 +79,7 @@ struct ServerPlaylistSyncTests {
             songCount: 3,
             duration: 540,
             coverVersion: nil,
+            artworkHash: nil,
         ))
         #expect(try store.songs(ofPlaylist: summer, under: first)?.map(\.id) == ["a", "b", "a"])
         #expect(try store.songs(ofPlaylist: winter, under: first) == [])
@@ -152,6 +153,112 @@ struct ServerPlaylistSyncTests {
         await settle(store)
 
         #expect(source.calls.filter { $0 == .snapshot }.count == 1)
+    }
+
+    /// Une projection de K1 tenait les playlists sans la pochette de leur
+    /// premier titre : elles se reprennent par un instantané, et les favoris
+    /// restent.
+    @Test func projectionFromBeforeCoversKeepsTheRest() async throws {
+        let source = source()
+        source.setPlaylist(id: summer, name: "Été", songs: [RemoteCatalogFixture.song("a", artworkHash: "cover")], by: first)
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+        #expect(store.state.view?.playlists?.map(\.artworkHash) == ["cover"])
+
+        var projection = PersonalProjection()
+        projection.apply(.favoriteSet(track, at: Date(timeIntervalSince1970: 1)))
+        let encoded = try JSONEncoder().encode(projection)
+        var fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        fields["playlists"] = [["id": summer, "name": "Été", "isPublic": false, "updatedAt": 0, "songCount": 1, "duration": 180]]
+        let old = try JSONDecoder().decode(PersonalProjection.self, from: JSONSerialization.data(withJSONObject: fields))
+
+        #expect(old.playlists == nil)
+        #expect(old.favorites.map(\.entity) == [track])
+    }
+
+    // MARK: - Relire les titres
+
+    /// Des titres rangés qui ne se lisent plus ne reviendraient pas par le
+    /// journal, la playlist n'ayant pas changé : « Réessayer » reprend un
+    /// instantané, une fois.
+    @Test func rereadingTakesASnapshotAndRepairsTheSongs() async throws {
+        let source = source()
+        source.setPlaylist(id: summer, name: "Été", songs: songs("a"), by: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = store(source, repository)
+        store.update(account: first)
+        await settle(store)
+        repository.playlistSongsFailure = CocoaError(.coderReadCorrupt)
+        #expect(throws: CocoaError.self) { try store.songs(ofPlaylist: summer, under: first) }
+
+        store.refresh()
+        await settle(store)
+        #expect(throws: CocoaError.self) { try store.songs(ofPlaylist: summer, under: first) }
+
+        let revision = store.playlistSongsRevision
+        source.fail(.snapshot, with: URLError(.notConnectedToInternet))
+        store.rereadPlaylists()
+        await settle(store)
+        #expect(store.state.view?.playlists?.map(\.name) == ["Été"])
+
+        // Ce qu'une relève n'a pas pu reprendre reste dû à la suivante.
+        store.refresh()
+        await settle(store)
+        #expect(try store.songs(ofPlaylist: summer, under: first)?.map(\.id) == ["a"])
+        #expect(store.playlistSongsRevision > revision)
+        let snapshots = source.calls.filter { $0 == .snapshot }.count
+
+        store.refresh()
+        await settle(store)
+        #expect(source.calls.filter { $0 == .snapshot }.count == snapshots)
+    }
+
+    /// La demande tombée pendant une relève ne se perd pas avec le curseur
+    /// que celle-ci récrit.
+    @Test func rereadingDuringARefreshStillTakesASnapshot() async throws {
+        let source = source()
+        source.setPlaylist(id: summer, name: "Été", songs: songs("a"), by: first)
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+        source.setFavorite(track, true, by: first)
+        let snapshots = source.calls.filter { $0 == .snapshot }.count
+
+        // La relève a lu son curseur, et attend la page qui le fera avancer.
+        let calls = source.calls.count
+        source.hold()
+        store.refresh()
+        #expect(store.isRefreshing)
+        await source.callsReceived(calls + 1)
+        store.rereadPlaylists()
+        source.releaseHeld()
+        await settle(store)
+
+        #expect(source.calls.filter { $0 == .snapshot }.count == snapshots + 1)
+        #expect(!store.isRefreshing)
+    }
+
+    /// La page relit ses titres quand ils ont changé, et seulement alors : un
+    /// cœur touché ne les fait pas décoder de nouveau.
+    @Test func revisionFollowsTheSongsOnly() async {
+        let source = source()
+        source.setPlaylist(id: summer, name: "Été", songs: songs("a"), by: first)
+        let store = store(source)
+        store.update(account: first)
+        await settle(store)
+        let before = store.playlistSongsRevision
+
+        store.setFavorite(track, true, as: first)
+        await settle(store)
+        store.refresh()
+        await settle(store)
+        #expect(store.playlistSongsRevision == before)
+
+        source.setPlaylist(id: summer, name: "Été", songs: songs("a", "b"), by: first)
+        store.refresh()
+        await settle(store)
+        #expect(store.playlistSongsRevision > before)
     }
 
     // MARK: - Le journal

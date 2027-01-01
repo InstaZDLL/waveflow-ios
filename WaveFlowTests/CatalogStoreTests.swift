@@ -670,6 +670,12 @@ private final class StubbornSearchSource: CatalogSource {
     }
 
     func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? { nil }
+
+    func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] { [] }
+
+    func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        throw ServerError.notFound
+    }
 }
 
 /// Une attente de frappe que le test libère lui-même : aucune horloge.
@@ -764,4 +770,10 @@ private final class ScriptedPagesSource: CatalogSource {
     }
 
     func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? { nil }
+
+    func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] { [] }
+
+    func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        throw ServerError.notFound
+    }
 }

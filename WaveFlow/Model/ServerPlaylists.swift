@@ -45,6 +45,12 @@ nonisolated struct ServerPlaylist: Codable, Hashable, Sendable, Identifiable {
     /// `nil` ne dit pas « sans pochette » : un serveur d'avant la 2.6 ne la
     /// donne pas, et sa mise à jour ne fait relire aucune playlist.
     let coverVersion: String?
+
+    /// L'empreinte de la pochette du premier titre, celle que montre la ligne
+    /// d'une liste, comme Android ; `nil` sans titre, ou sans pochette. Ici
+    /// plutôt que lue dans les titres : il faudrait en décoder des milliers
+    /// pour dessiner une vignette.
+    let artworkHash: String?
 }
 
 /// Une playlist du serveur et ses titres, telle qu'il la rend.
@@ -56,6 +62,28 @@ nonisolated struct ServerPlaylistDetail: Hashable, Sendable {
     /// celles que comprennent les déplacements et les retraits du serveur
     /// (PL5, PL12), tant qu'aucun fichier n'y a disparu ni reparu depuis la
     /// lecture.
+    let songs: [RemoteSong]
+}
+
+/// Une playlist intelligente du serveur (PL17) : des règles qu'il évalue à la
+/// demande, et non une liste de titres. Elle n'est pas dans le journal : rien
+/// n'en est gardé sur l'appareil.
+nonisolated struct ServerSmartPlaylist: Hashable, Sendable, Identifiable {
+
+    /// UUID du serveur, gardé en chaîne comme dans `RemoteCatalog.swift`.
+    let id: String
+    let name: String
+
+    /// Ce que sa dernière évaluation a rendu à ce compte ; `nil` si le serveur
+    /// n'en a pas en mémoire (jamais ouverte, modifiée depuis, ou oubliée) : il
+    /// n'évalue rien pour une liste.
+    let songCount: Int?
+}
+
+/// Une playlist intelligente évaluée à l'instant, et les titres retenus, dans
+/// l'ordre de ses règles.
+nonisolated struct ServerSmartPlaylistDetail: Hashable, Sendable {
+    let playlist: ServerSmartPlaylist
     let songs: [RemoteSong]
 }
 

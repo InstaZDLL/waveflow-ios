@@ -104,6 +104,23 @@ protocol CatalogSource: AnyObject {
     /// et ferait croire le morceau sans paroles. Une redirection n'est jamais
     /// suivie : elle lève `ServerError.redirected`.
     func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics?
+
+    /// `GET /api/v2/smart-playlists` : les playlists intelligentes du compte,
+    /// la plus récemment modifiée d'abord, sans leurs titres (PL17). Celles,
+    /// publiques, des autres comptes ne sont pas demandées (PL2).
+    ///
+    /// `account`, la session et les redirections : comme
+    /// [lyrics(trackID:for:)].
+    func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist]
+
+    /// `GET /api/v2/smart-playlists/{id}` : la playlist intelligente `id`,
+    /// **évaluée par cet appel**, et ses titres, 1 000 au plus. Disparue ou
+    /// inaccessible, `.notFound` ; des règles trop longues à évaluer,
+    /// `.unavailable`.
+    ///
+    /// `.notFound` vient du serveur lui-même (code `not_found`) : la page dit
+    /// « n'existe plus », ce qu'un relais en panne ne sait pas.
+    func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail
 }
 
 /// Ce qui distingue un compte d'un autre : le serveur et l'utilisateur. Le

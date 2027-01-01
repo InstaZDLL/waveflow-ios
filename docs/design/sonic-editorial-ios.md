@@ -264,7 +264,7 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Settings/` | la page Réglages (`SettingsScreen`) et le choix du thème (`ThemeChoice.swift`, Foundation, harnais Linux) |
 | `UI/Library/` | l'onglet Bibliothèque ; `CategorySelector` (dans `Pills.swift`), `CollectionRow`, `LibraryTrackRow` ; les règles de tri et de compte (`LibraryRules.swift`, Foundation, harnais Linux) |
 | `UI/Browse/` | la page d'un album, d'un artiste, d'une playlist (`CollectionPage`), ses routes (`BrowseRoute`, `BrowseStack`) et les règles du repli (`CollectionRules.swift`, Foundation, harnais Linux) |
-| `UI/Server/` | l'écran Serveur : la connexion (`ServerScreen`), le catalogue distant (`ServerCatalogScreen`, `RemoteRoute`), les pages d'album et d'artiste du serveur (`RemotePages.swift`), le store du catalogue (`CatalogStore.swift`) et ses règles (`CatalogRules.swift`), tous deux Foundation et `Observation`, harnais Linux |
+| `UI/Server/` | l'écran Serveur : la connexion (`ServerScreen`), le catalogue distant (`ServerCatalogScreen`, `RemoteRoute`), les pages d'album et d'artiste du serveur (`RemotePages.swift`), celles de ses playlists (`ServerPlaylistPages.swift`), le store du catalogue (`CatalogStore.swift`) et ses règles (`CatalogRules.swift`), tous deux Foundation et `Observation`, harnais Linux |
 | `UI/Debug/ServerGallery.swift` | les pages `server…` de la galerie (Debug seulement) |
 | `UI/Player/` | le lecteur plein écran, la nappe (`Atmosphere.swift`), les paroles (`LyricsPane`, et leurs règles `LyricsRules.swift` et `LyricsFeed.swift`, Foundation et `Observation`, harnais Linux) et le menu de la minuterie (`SleepTimerMenu`) |
 
@@ -323,7 +323,10 @@ dont deux sans album, servis par pages de 50 après 600 ms. `server` les
 montre tous ; `serverfail` rate la première page des albums, une fois, puis
 « Réessayer » la relit ; `serverfailmore` rate la deuxième, au pied de la
 grille ; `serverempty` n'a rien. Des mots ajoutés après la page ouvrent un
-état : `artists` (la pastille Artistes), `search:<requête>`,
+état : `artists` (la pastille Artistes), `playlists` (la pastille Playlists ;
+avec `noplaylists`, `playlistsnever` ou `unreadable`, ses états vides),
+`playlist:<n>` et `smart:<n>` (leurs pages, 0 à 3 ; `songslost` pour des
+titres illisibles), `search:<requête>`,
 `album:<id>` et `artist:<id>` (`album-4`, `artist-1`, `guest-Zéphyr` pour
 un artiste sans album), `account`, `playing` (une file de la page
 `player`, pour voir le mini-lecteur côté serveur) et `end` : la grille
@@ -620,7 +623,7 @@ La vue Serveur de la spec d'Android, une fois connecté, sur iOS :
   l'écran du serveur, jamais les deux mêlés (RFC-003). L'écran du serveur
   est unique, sans barre d'onglets : une pile (`ServerCatalogScreen`) dont
   la racine porte le titre « Serveur », le champ de recherche et les
-  pastilles Albums · Artistes · Favoris. Sa pile (`[RemoteRoute]`) et sa pastille
+  pastilles Albums · Artistes · Playlists · Favoris. Sa pile (`[RemoteRoute]`) et sa pastille
   vivent dans `RootView`, comme celles des onglets ; une déconnexion la
   ramène à sa racine.
 - **Des routes à part** : `RemoteRoute` et `openRemoteRoute`, pas des cas de

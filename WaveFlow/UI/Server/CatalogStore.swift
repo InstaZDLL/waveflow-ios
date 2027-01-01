@@ -48,6 +48,11 @@ final class CatalogStore {
     /// qu'il rend : un détail ouvert, une recherche.
     let cards = FavoriteCards()
 
+    /// Les playlists intelligentes de ce compte (PL17), que la pastille
+    /// Playlists relit à son ouverture. Celles du compte sont dans
+    /// `PersonalDataStore`.
+    let smartPlaylists = SmartPlaylists()
+
     @ObservationIgnored private let makeSource: (CatalogAccount) -> any CatalogSource
     @ObservationIgnored private let typingPause: () async throws -> Void
     @ObservationIgnored private var source: (any CatalogSource)?
@@ -98,6 +103,7 @@ final class CatalogStore {
         dropEverything(forgettingQuery: leavesServer)
         source = next.map(makeSource)
         cards.update(account: next, source: source)
+        smartPlaylists.update(account: next, source: source)
         // Sur le même serveur, la requête reste dans le champ — c'est ce que
         // l'utilisateur a tapé pour lui —, mais ses résultats venaient de
         // l'autre compte : elle repart, sous celui-ci.

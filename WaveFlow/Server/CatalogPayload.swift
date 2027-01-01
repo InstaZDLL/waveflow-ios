@@ -225,3 +225,22 @@ nonisolated struct StreamTicketPayload: Decodable, Sendable {
         case expiresAt = "expires_at"
     }
 }
+
+/// `SmartPlaylistItem`, sans ses règles : ce client ne les modifie pas (PL18).
+/// `songs` n'est là qu'à la lecture d'une seule playlist.
+nonisolated struct SmartPlaylistPayload: Decodable, Sendable {
+
+    let id: String
+    let name: String
+    let songCount: Int?
+    let songs: [SongPayload]?
+
+    var playlist: ServerSmartPlaylist {
+        ServerSmartPlaylist(id: id, name: name, songCount: songCount)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, songs
+        case songCount = "song_count"
+    }
+}

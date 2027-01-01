@@ -65,6 +65,7 @@ struct SyncPayloadTests {
                     songCount: 2,
                     duration: 601,
                     coverVersion: "c1",
+                    artworkHash: nil,
                 ),
                 songs: [joga, joga],
             )],

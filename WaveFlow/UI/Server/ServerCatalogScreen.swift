@@ -1,18 +1,20 @@
 import SwiftUI
 
 /// Une page du serveur qu'on ouvre depuis une liste : un album, un artiste,
-/// ou le compte.
+/// une playlist, ou le compte.
 ///
 /// Une route à part plutôt que des cas de plus dans `BrowseRoute` : les pages
 /// de l'appareil relisent la `Library`, celles-ci le catalogue du serveur, et
 /// aucune pile ne mêle les deux (RFC-003).
 ///
-/// Une page d'album ou d'artiste porte le serveur d'où elle a été ouverte : un
+/// Une page d'album, d'artiste ou de playlist porte le serveur d'où elle a été ouverte : un
 /// identifiant ne vaut que pour lui, et la page se ferme plutôt que de le
 /// redemander à un autre (`remotePage`).
 nonisolated enum RemoteRoute: Hashable, Sendable {
     case album(String, from: URL)
     case artist(String, from: URL)
+    case playlist(String, from: URL)
+    case smartPlaylist(String, from: URL)
     case account
 }
 
@@ -37,9 +39,9 @@ struct ServerAccount {
 /// de Sonic Editorial (spec Android, « Bibliothèque », vue Serveur).
 ///
 /// Le titre d'écran, le champ qui cherche **sur le serveur**, les pastilles
-/// Albums · Artistes · Favoris ; dessous, les albums en grille ou les
-/// artistes en lignes, page par page, ou les favoris du compte
-/// (`FavoritesList`). Une recherche remplace la liste par ses résultats :
+/// Albums · Artistes · Playlists · Favoris ; dessous, les albums en grille ou
+/// les artistes en lignes, page par page, les playlists du compte
+/// (`ServerPlaylistsList`) ou ses favoris (`FavoritesList`). Une recherche remplace la liste par ses résultats :
 /// titres, albums, artistes. Le compte est une page de la pile, ouverte par
 /// la barre — l'icône de compte d'Android.
 ///
@@ -59,6 +61,8 @@ struct ServerCatalogScreen: View {
                     switch route {
                     case .album(let id, let origin): RemoteAlbumScreen(albumId: id, origin: origin)
                     case .artist(let id, let origin): RemoteArtistScreen(artistId: id, origin: origin)
+                    case .playlist(let id, let origin): ServerPlaylistScreen(playlistId: id, origin: origin)
+                    case .smartPlaylist(let id, let origin): SmartPlaylistScreen(playlistId: id, origin: origin)
                     case .account: ServerAccountPage(account: account)
                     }
                 }
@@ -112,12 +116,18 @@ private struct CatalogHome: View {
                     Button("Compte", systemImage: "person.crop.circle") { openRoute(.account) }
                 }
             }
-            // La pastille Favoris relance une relève à son ouverture (D10),
-            // et à chaque apparition de l'écran serveur où elle est restée
+            // Les pastilles Playlists et Favoris relancent une relève à leur
+            // ouverture (D10), et à chaque apparition de l'écran serveur où elle est restée
             // ouverte (retour du mode appareil) ; le retour d'une page
             // poussée n'en relance pas.
             .onChange(of: view, initial: true) { _, view in
-                if view == .favorites { personalData.refresh() }
+                if view == .playlists || view == .favorites { personalData.refresh() }
+            }
+            // Les intelligentes se lisent à part, à chaque ouverture de leur
+            // pastille (PL17) ; et sous un nouveau compte, qui les a oubliées
+            // pendant qu'elle est ouverte.
+            .onChange(of: SmartListOpening(view: view, account: catalog.account), initial: true) {
+                if view == .playlists { catalog.smartPlaylists.refresh() }
             }
     }
 
@@ -145,6 +155,7 @@ private struct CatalogHome: View {
                     switch view {
                     case .albums: albumsContent
                     case .artists: artistsContent
+                    case .playlists: ServerPlaylistsList(gutter: gutter)
                     case .favorites: FavoritesList(gutter: gutter)
                     }
                 }
@@ -382,6 +393,12 @@ private struct CatalogHome: View {
         guard let server = catalog.account?.server else { return }
         openRoute(route(server))
     }
+}
+
+/// Ce qui fait relire les playlists intelligentes.
+private struct SmartListOpening: Equatable {
+    let view: CatalogView
+    let account: CatalogAccount?
 }
 
 /// Une rangée de la grille d'albums, identifiée par son premier album, et

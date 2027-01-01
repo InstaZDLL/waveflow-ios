@@ -399,6 +399,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
                 songCount: songs.count,
                 duration: songs.reduce(0) { $0 + $1.duration },
                 coverVersion: nil,
+                artworkHash: songs.first?.artworkHash,
             ),
             songs: songs,
         )

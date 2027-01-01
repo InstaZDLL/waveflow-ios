@@ -138,7 +138,7 @@ struct SwiftDataPersonalDataRepositoryTests {
             let data = try sample(cursor: 7)
             var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(data)) as? [String: Any])
             var projection = try #require(object["projection"] as? [String: Any])
-            #expect(projection.removeValue(forKey: "playlists") != nil)
+            #expect(projection.removeValue(forKey: "playlistsWithArtwork") != nil)
             object["projection"] = projection
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             do {

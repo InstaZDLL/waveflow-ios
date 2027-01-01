@@ -126,6 +126,11 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
     /// Quand elle est posée, chaque lecture la lève : une base illisible.
     var readFailure: (any Error)?
 
+    /// Quand elle est posée, la lecture des titres d'une playlist la lève, et
+    /// elle seule : un enregistrement abîmé, dans une base qui se lit. Une
+    /// sauvegarde qui récrit ces titres la retire.
+    var playlistSongsFailure: (any Error)?
+
     /// Quand elle est posée, chaque sauvegarde et chaque effacement la
     /// lèvent, sans rien changer : une base qui refuse d'écrire.
     var writeFailure: (any Error)?
@@ -150,6 +155,7 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
     func save(_ data: PersonalAccountData, playlistSongs change: PlaylistSongsChange, for key: String) throws {
         if let writeFailure { throw writeFailure }
         records[key] = data
+        if change != .none { playlistSongsFailure = nil }
         var kept = change.replacesAll ? [:] : songs[key] ?? [:]
         kept.merge(change.stored) { _, new in new }
         change.removed.forEach { kept[$0] = nil }
@@ -158,7 +164,7 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
     }
 
     func playlistSongs(_ id: String, for key: String) throws -> [RemoteSong]? {
-        if let readFailure { throw readFailure }
+        if let failure = readFailure ?? playlistSongsFailure { throw failure }
         return songs[key]?[id]
     }
 
