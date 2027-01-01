@@ -564,9 +564,10 @@ rouvrirait le bref son d'un ticket traité avant la minuterie. Une échéance pe
 interruption laisse la lecture en pause : la fin d'une interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
 regarder la minuterie.
 
-**Une pause est nette**, d'où qu'elle vienne : bouton, écran verrouillé, minuterie ou système
-passent tous par `pausePlayback()`, qui baisse l'intention de lecture (`wantsToPlay`, le
-`playWhenReady` d'Android) ; tout lancement la lève. Une fin de morceau peut attendre sur le fil
+**Une pause est nette**, d'où qu'elle vienne : bouton, écran verrouillé, réveil de la minuterie ou
+système passent tous par `pausePlayback()`, qui baisse l'intention de lecture (`wantsToPlay`, le
+`playWhenReady` d'Android) ; tout lancement la lève, et un lancement que la minuterie refuse
+(`launchUnlessDue`) la baisse lui-même. Une fin de morceau peut attendre sur le fil
 principal quand la pause tombe : elle compte (signet effacé, file avancée, « Écoute terminée »,
 file orpheline vidée), mais le morceau suivant — ou le même, répété — se charge **en pause**, à
 0:00 ou à son signet, son ticket demandé comme à tout chargement. L'état d'`AVPlayer` ne peut pas en décider :
@@ -574,7 +575,8 @@ il s'arrête de lui-même à la fin d'un morceau, comme en pause. Un nouveau che
 contournerait `pausePlayback()` rouvrirait ce défaut.
 Le bouton suit la même intention : entre deux morceaux, `AVPlayer` repasse un instant par l'arrêt
 sans que personne l'ait demandé, et l'appui y reste une pause (`isBetweenSongs`) ; la relance d'un
-item du serveur en échec la suit aussi, jamais ce que montre l'écran.
+item du serveur en échec et un saut sur un ticket périmé la suivent aussi, jamais ce que montre
+l'écran.
 
 ## Design : Sonic Editorial
 
