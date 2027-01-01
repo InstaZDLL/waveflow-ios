@@ -57,6 +57,9 @@ struct PlayerQueueReportsTests {
         let after = saves()
 
         reports.playbackLeft(tracks[0], in: tracks, at: 12)
+        // Le dernier tic du lecteur, arrivé après la pause, n'est pas un
+        // mouvement.
+        reports.playbackLeft(tracks[0], in: tracks, at: 12.25)
         #expect(saves() == after)
 
         reports.playbackLeft(tracks[0], in: tracks, at: 13)

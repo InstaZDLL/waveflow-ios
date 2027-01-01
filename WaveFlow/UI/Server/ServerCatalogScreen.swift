@@ -86,6 +86,7 @@ private struct CatalogHome: View {
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRemoteRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var scroll = ScrollCollapse()
     @State private var width = 0.0
@@ -132,6 +133,11 @@ private struct CatalogHome: View {
                 guard view == .playlists else { return }
                 catalog.smartPlaylists.refresh()
                 catalog.leftQueue.refresh()
+            }
+            // La file aussi au retour de l'arrière-plan : un autre appareil a pu
+            // jouer entre-temps, et celle d'avant la remplacerait au serveur.
+            .onChange(of: scenePhase) { old, _ in
+                if old == .background, view == .playlists { catalog.leftQueue.refresh() }
             }
     }
 

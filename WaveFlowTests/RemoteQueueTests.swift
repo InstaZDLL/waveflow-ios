@@ -186,13 +186,15 @@ final class RemoteQueueTests {
         #expect(player.resumeNotice?.positionMs == 600_000)
     }
 
-    /// Une file lue sous un compte quitté depuis ne lance rien.
+    /// Une file lue sous un compte quitté depuis ne lance rien, et laisse celle
+    /// qui joue.
     @Test func leftQueueOfAnotherAccountIsIgnored() throws {
         let player = makePlayer(makeStore())
+        player.play(album.songs, startIndex: 0, account: Self.ana)
         let other = CatalogAccount(server: Self.ana.server, username: "bea")
 
         player.resume(try leftQueue(at: 0), account: other)
 
-        #expect(player.currentTrack == nil)
+        #expect(player.currentTrack?.remoteTrack?.song.id == Self.ids[0])
     }
 }

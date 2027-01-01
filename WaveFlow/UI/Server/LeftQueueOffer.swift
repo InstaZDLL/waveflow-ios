@@ -37,8 +37,7 @@ final class LeftQueueOffer {
         guard let source, let account else { return }
         task = Task { [weak self] in
             let read = (try? await source.leftQueue(for: account)) ?? nil
-            // Une ouverture plus récente a pu déjà répondre. Garde non éprouvée :
-            // le faux rend la main dès l'annulation, avant elle.
+            // Une ouverture plus récente a pu déjà répondre.
             guard !Task.isCancelled, let self else { return }
             self.queue = read
         }

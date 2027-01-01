@@ -25,6 +25,10 @@ final class PlayerQueueReports {
     /// La dernière file prise par le store.
     private var sent: PlayQueueWrite?
 
+    /// En deçà, la position n'a pas bougé : le lecteur avance encore d'une
+    /// fraction de seconde après la pause, son dernier tic arrivant plus tard.
+    private static let settlingMs: Int64 = 1_000
+
     init(store: PersonalDataStore?, client: String?) {
         self.store = store
         self.client = client?.nonBlank
@@ -57,8 +61,14 @@ final class PlayerQueueReports {
             currentID: currentID,
             positionMs: BookmarkRules.milliseconds(position),
             client: client,
-        ), write != sent else { return }
+        ), hasMoved(write) else { return }
         // Un refus ne se dit pas, comme celui d'un signet : la lecture continue.
         if store.sendPlayQueue(write, as: started.account, epoch: started.epoch) { sent = write }
+    }
+
+    private func hasMoved(_ write: PlayQueueWrite) -> Bool {
+        guard let sent else { return true }
+        return write.currentID != sent.currentID || write.trackIDs != sent.trackIDs
+            || abs(write.positionMs - sent.positionMs) >= Self.settlingMs
     }
 }

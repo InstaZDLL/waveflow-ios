@@ -541,14 +541,15 @@ première ouverture tombait du haut de l'écran.
 **La file de lecture** (PL22 à PL37) passe d'un appareil à l'autre. Le lecteur envoie la sienne
 (`PlayerQueueReports`, écrit sur le modèle de `PlayerBookmarks`) quand une piste commence, à la pause et
 en quittant l'application, jamais sur une minuterie ni un saut, et seulement si quelque chose a bougé
-depuis le dernier envoi ; par la file d'écritures, cible `queue`, la suivante remplaçant celle jamais
+depuis le dernier envoi (une seconde au moins, le lecteur avançant encore après la pause) ; par la file d'écritures, cible `queue`, la suivante remplaçant celle jamais
 partie. `PersonalDataStore` y pose la **révision** qu'elle remplace : celle que le compte garde
 (`PersonalAccountData.playQueueRevision`), sinon celle lue au serveur juste avant ; posée avec la marque
 « essayée », elle ne change plus, un rejeu devant avoir le même corps. Remise, elle quitte la file dans la
 sauvegarde qui avance la révision, sans réveiller de relève. Un `412 queue_revision_moved` retire toutes
 les files en attente et oublie la révision : celle de l'autre appareil reste. Une file qui se vide n'efface
 rien au serveur : sur iOS, seul un compte quitté la vide. La pastille Playlists propose en tête la file
-que garde le serveur (`LeftQueueOffer`, tenu par `CatalogStore`, relue à chaque ouverture) ;
+que garde le serveur (`LeftQueueOffer`, tenu par `CatalogStore`, relue à chaque ouverture et au retour
+de l'arrière-plan) ;
 `PlaybackController.resume(_:account:)` la reprend, sa position par `seek(to:)`, et un signet ne
 l'emporte que dans les 5 premières secondes.
 

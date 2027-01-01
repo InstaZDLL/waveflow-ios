@@ -206,8 +206,12 @@ instantané.
   une app en pause depuis le matin, rouverte puis quittée, remettrait sa vieille
   file à la place de celle jouée ailleurs entre-temps. La révision ne l'évite
   qu'une fois, puisqu'un `412` la fait oublier (PL33). La pause et la sortie
-  n'envoient donc que ce qui a changé depuis le dernier envoi ; une piste qui
-  commence part toujours.
+  n'envoient donc que ce qui a changé depuis le dernier envoi — le lecteur
+  avance encore d'une fraction de seconde après la pause, et moins d'une seconde
+  ne compte pas ; une piste qui commence part toujours.
+- **La file proposée se relit aussi au retour de l'arrière-plan**, pastille
+  ouverte, et pas au retour d'une page de playlist, où Android la relit : la
+  ligne y disparaîtrait un instant à chaque fois.
 - **Une file remise quitte la file d'écritures aussitôt**, dans la sauvegarde
   qui avance la révision (PL32). Android la garde « remise » jusqu'à la relève
   que la remise réveille ; rien ne la ramènerait à l'affichage, et il en part une

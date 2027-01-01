@@ -507,7 +507,8 @@ struct SyncClientTests {
         #expect(try await revision(#"{"revision": 12, "songs": []}"#) == 12)
         #expect(try await revision(#"{"songs": []}"#) == nil)
         await #expect(throws: DecodingError.self) { try await revision("<html>") }
-        await #expect(throws: DecodingError.self) { try await revision(#"{"revision": \(Int64.max)}"#) }
+        await #expect(throws: DecodingError.self) { try await revision(#"{"revision": -1}"#) }
+        await #expect(throws: DecodingError.self) { try await revision(#"{"revision": \#(Int64.max)}"#) }
     }
 
     @Test func queueNamesTheRevisionItReplaces() async throws {

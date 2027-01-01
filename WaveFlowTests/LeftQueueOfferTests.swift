@@ -52,20 +52,37 @@ struct LeftQueueOfferTests {
         #expect(offer.queue == nil)
     }
 
-    /// La réponse d'une ouverture dépassée ne remet pas une file vue partie.
-    @Test func lateAnswerDoesNotComeBack() async {
+    /// Le compte change : sa file ne se propose plus, et la réponse de l'ancien,
+    /// arrivée malgré l'annulation, ne remplace pas celle du nouveau.
+    @Test func lateAnswerDoesNotReplaceTheNewAccountsQueue() async {
+        let old = StubbornQueueSource(queue: queue("a"))
+        let offer = LeftQueueOffer()
+        offer.update(account: first, source: old)
+        offer.refresh()
+        let stale = offer.task
+        await old.received()
+
+        let new = InMemoryCatalogSource(holder: second)
+        new.leftQueue = queue("b")
+        offer.update(account: second, source: new)
+        offer.refresh()
+        await offer.task?.value
+        old.answer()
+        await stale?.value
+
+        #expect(offer.queue == queue("b"))
+    }
+
+    /// Un compte quitté emporte sa file, sans attendre de relecture.
+    @Test func leavingTheAccountForgetsItsQueue() async {
         let source = InMemoryCatalogSource(holder: first)
         source.leftQueue = queue("a")
         let offer = LeftQueueOffer()
         offer.update(account: first, source: source)
-        source.hold()
         offer.refresh()
-        let stale = offer.task
-        await source.callReceived()
+        await offer.task?.value
 
-        offer.update(account: second, source: InMemoryCatalogSource(holder: second))
-        source.releaseHeld()
-        await stale?.value
+        offer.update(account: nil, source: nil)
 
         #expect(offer.queue == nil)
     }
@@ -84,5 +101,65 @@ struct LeftQueueOfferTests {
     @Test func titleNamesTheDevice() throws {
         #expect(ServerPlaylistRules.title(of: try #require(queue("a"))) == "File laissée sur Pixel 8")
         #expect(ServerPlaylistRules.title(of: try #require(queue("a", client: " "))) == "File laissée sur un autre appareil")
+    }
+}
+
+/// Une source dont la file ne répond que quand le test le dit, et qui ignore
+/// l'annulation — comme une réponse déjà en route quand le compte change. Le
+/// reste du catalogue est vide.
+@MainActor
+private final class StubbornQueueSource: CatalogSource {
+
+    private let queue: LeftQueue?
+    private var pending: CheckedContinuation<Void, Never>?
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    init(queue: LeftQueue?) { self.queue = queue }
+
+    func received() async {
+        guard pending == nil else { return }
+        await withCheckedContinuation { waiter = $0 }
+    }
+
+    func answer() {
+        pending?.resume()
+        pending = nil
+    }
+
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? {
+        await withCheckedContinuation { continuation in
+            pending = continuation
+            waiter?.resume()
+            waiter = nil
+        }
+        return queue
+    }
+
+    func search(_ query: String, offset: Int, limit: Int) async throws -> RemoteSearchResults {
+        RemoteSearchResults(artists: [], albums: [], songs: [])
+    }
+
+    func albums(offset: Int, limit: Int) async throws -> [RemoteAlbum] { [] }
+    func artists(offset: Int, limit: Int) async throws -> [RemoteArtist] { [] }
+    func album(id: String) async throws -> RemoteAlbumDetail { throw ServerError.notFound }
+    func artist(id: String) async throws -> RemoteArtistDetail { throw ServerError.notFound }
+    func streamTicket(trackID: String, for account: CatalogAccount) async throws -> StreamTicket {
+        throw ServerError.notFound
+    }
+
+    func card(of entity: ServerEntity, for account: CatalogAccount) async throws -> RemoteCard {
+        throw ServerError.notFound
+    }
+
+    func lyrics(trackID: String, for account: CatalogAccount) async throws -> Lyrics? { nil }
+
+    func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] { [] }
+
+    func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        throw ServerError.notFound
+    }
+
+    func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
+        throw ServerError.notFound
     }
 }
