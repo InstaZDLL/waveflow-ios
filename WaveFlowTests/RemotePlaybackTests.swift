@@ -268,7 +268,9 @@ final class RemotePlaybackTests {
     @Test func reloadsOnASeekWithAStaleTicketAfterAnUnaskedStop() async throws {
         let source = makeSource()
         let sound = ScriptedPlayer()
-        let player = makePlayer(source, engine: sound)
+        // Prêt : à l'arrêt, un item qui se charge encore compte comme un
+        // enchaînement, et l'écran montrerait toujours la lecture.
+        let player = makePlayer(source, engine: sound) { ScriptedItem(at: $0, status: .readyToPlay) }
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
         sound.soundStarts()
@@ -365,13 +367,14 @@ final class RemotePlaybackTests {
     /// charge sans rien lancer.
     @Test(arguments: [false, true])
     func retryFollowsTheIntentNotTheScreen(paused: Bool) async throws {
-        let failing = FailingOnDemand()
         let sound = ScriptedPlayer()
         let source = makeSource()
-        var first = true
+        var heard: ScriptedItem?
         let player = makePlayer(source, engine: sound) { [loading] url in
-            defer { first = false }
-            return first ? failing.item(for: url) : loading.item(for: url)
+            guard heard == nil else { return loading.item(for: url) }
+            let item = ScriptedItem(at: url, status: .readyToPlay)
+            heard = item
+            return item
         }
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
@@ -381,7 +384,7 @@ final class RemotePlaybackTests {
         try await waitUntil { !player.isPlaying }
         #expect(sound.launches == 1)
 
-        failing.fail()
+        heard?.fails()
         try await waitUntil { source.calls.count == 2 }
         await settle(player)
 

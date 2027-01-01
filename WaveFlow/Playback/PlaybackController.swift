@@ -362,11 +362,8 @@ final class PlaybackController {
         // pause, au lieu de redemander une lecture déjà demandée. [isPlaying]
         // compte aussi : un morceau qui vient de finir a pu arrêter le lecteur
         // quand l'écran montre encore la lecture et que sa fin attend sur la
-        // file principale. L'appui vise ce que l'écran montre. Entre deux
-        // morceaux, l'écran lui-même passe un instant par « en pause » sans
-        // que personne l'ait demandé ([isBetweenSongs]) : l'appui y reste une
-        // pause.
-        if showsPlayingNow || isPlaying || isBetweenSongs {
+        // file principale. L'appui vise ce que l'écran montre.
+        if showsPlayingNow || isPlaying {
             pausePlayback()
         } else {
             sleepTimer.settleBeforeExplicitStart()
@@ -938,13 +935,18 @@ final class PlaybackController {
     /// que dans [isPlaying], que les notifications KVO mettent à jour un peu
     /// après. Pendant un ticket en route, le lecteur n'a pas d'item :
     /// l'intention fait foi, comme pour un chargement local.
+    ///
+    /// Le bref arrêt entre deux morceaux ([isBetweenSongs]) y compte comme une
+    /// lecture, pour l'écran autant que pour l'appui : le disque annoncerait
+    /// sinon « Lecture » pendant qu'un appui met en pause.
     private var showsPlayingNow: Bool {
-        resolving != nil ? wantsToPlay : playerShowsPlaying
+        resolving != nil ? wantsToPlay : playerShowsPlaying || isBetweenSongs
     }
 
     /// La lecture est voulue, et `AVPlayer` s'est arrêté de lui-même entre
-    /// deux morceaux. Un appui sur le bouton y vise la musique qui joue : le
-    /// prendre pour une reprise lancerait le morceau suivant malgré lui.
+    /// deux morceaux. L'écran y montre toujours la lecture, et un appui sur le
+    /// bouton y vise la musique qui joue : le prendre pour une reprise
+    /// lancerait le morceau suivant malgré lui.
     ///
     /// Trois moments, et eux seuls :
     /// - l'item neuf se charge encore. `play()` met le lecteur en attente,
@@ -959,9 +961,9 @@ final class PlaybackController {
     ///   mesures, l'arrêt du lecteur n'est jamais arrivé ici avant la fin,
     ///   mais rien ne promet cet ordre.
     ///
-    /// Ailleurs, l'appui lance la lecture : un item illisible garde
-    /// [wantsToPlay] sans rien jouer, et un arrêt inexpliqué en plein morceau
-    /// demanderait sinon deux appuis pour repartir.
+    /// Ailleurs, l'écran montre l'arrêt et l'appui lance la lecture : un item
+    /// illisible garde [wantsToPlay] sans rien jouer, et un arrêt inexpliqué
+    /// en plein morceau demanderait sinon deux appuis pour repartir.
     private var isBetweenSongs: Bool {
         guard resolving == nil, wantsToPlay, player.timeControlStatus == .paused else { return false }
         switch player.currentItem?.status {
@@ -1010,15 +1012,18 @@ final class PlaybackController {
             MainActor.assumeIsolated { self?.tick(at: time) }
         }
 
-        // Trois sources pour un seul état : l'échec d'un item ou la raison de
-        // l'attente peuvent changer sans que `timeControlStatus` bouge. Chaque
-        // notification relit l'état entier sur le main actor, où il est lu.
+        // Quatre sources pour un seul état : l'échec d'un item, la raison de
+        // l'attente ou le taux, qui distingue une répétition d'un arrêt
+        // ([isBetweenSongs]), peuvent changer sans que `timeControlStatus`
+        // bouge. Chaque notification relit l'état entier sur le main actor, où
+        // il est lu.
         let refresh: @Sendable () -> Void = { [weak self] in
             Task { @MainActor [weak self] in self?.refreshPlayingState() }
         }
         statusObservations = [
             player.observe(\.timeControlStatus, options: [.initial, .new]) { _, _ in refresh() },
             player.observe(\.reasonForWaitingToPlay, options: [.new]) { _, _ in refresh() },
+            player.observe(\.rate, options: [.new]) { _, _ in refresh() },
             player.observe(\.currentItem?.status, options: [.new]) { _, _ in refresh() },
         ]
 

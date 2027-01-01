@@ -260,6 +260,13 @@ final class PlaybackEndTests {
         }
     }
 
+    /// Laisse l'écran lire le dernier état du lecteur : chaque notification
+    /// KVO le relit dans une tâche du main actor, passée avant celle-ci.
+    private func screenCatchesUp() async {
+        await Task { @MainActor in }.value
+        await mainQueueTurn()
+    }
+
     /// Le morceau finit, et la pause passe avant que sa fin ne soit traitée.
     ///
     /// Bouton et système : la fin attend sur la file principale, la pause la
@@ -330,16 +337,17 @@ final class PlaybackEndTests {
         #expect(sound.launches == 3)
     }
 
-    /// L'arrêt du lecteur est arrivé à l'écran avant la fin du morceau : le
-    /// bouton montre « Lecture », et l'appui reste une pause. La fin, traitée
-    /// ensuite, ne lance rien.
-    @Test func pauseAfterTheScreenSawTheStopStillPauses() async throws {
+    /// Le lecteur s'arrête au terme du morceau avant que sa fin ne soit
+    /// traitée : le bouton montre toujours « Pause », et l'appui en est une.
+    /// La fin, traitée ensuite, ne lance rien.
+    @Test func pauseBetweenTheStopAndTheEndStillPauses() async throws {
         let player = makeScriptedPlayer { ScriptedItem(at: $0, status: .readyToPlay) }
         player.play([missing("a.m4a", duration: 60), missing("b.m4a")], startIndex: 0)
         try await soundStarts(player)
         sound.plays(through: 59.5)
         sound.stops()
-        try await waitUntil { !player.isPlaying }
+        await screenCatchesUp()
+        #expect(player.isPlaying)
 
         player.togglePlayPause()
         sound.signalsTheEnd()
@@ -350,18 +358,20 @@ final class PlaybackEndTests {
     }
 
     /// Le morceau enchaîné se charge, et `AVPlayer` repasse par l'arrêt le
-    /// temps d'ouvrir son fichier : l'appui est une pause, le suivant une
-    /// reprise.
+    /// temps d'ouvrir son fichier : le bouton montre toujours « Pause »,
+    /// l'appui en est une, le suivant une reprise.
     @Test func pauseWhileTheChainedSongLoadsPauses() async throws {
         let player = try await hearingTheFirstSong()
         sound.reachesTheEnd()
         #expect(player.currentSong?.id == "b.m4a")
         #expect(sound.launches == 2)
-        try await waitUntil { player.isPlaying }
+        await screenCatchesUp()
         sound.stops()
-        try await waitUntil { !player.isPlaying }
+        await screenCatchesUp()
+        #expect(player.isPlaying)
 
         player.togglePlayPause()
+        #expect(!player.isPlaying)
         #expect(sound.launches == 2)
 
         player.togglePlayPause()
@@ -369,8 +379,8 @@ final class PlaybackEndTests {
     }
 
     /// Le morceau répété repart : son item est déjà prêt, à 0:00, et le lecteur
-    /// repasse un instant par l'arrêt sans perdre son taux. L'appui est une
-    /// pause, le suivant une reprise.
+    /// repasse un instant par l'arrêt sans perdre son taux. Le bouton montre
+    /// toujours « Pause », l'appui en est une, le suivant une reprise.
     @Test func pauseWhileARepeatedSongRestartsPauses() async throws {
         let player = makeScriptedPlayer { ScriptedItem(at: $0, status: .readyToPlay) }
         player.play([missing("a.m4a", duration: 60)], startIndex: 0)
@@ -380,13 +390,32 @@ final class PlaybackEndTests {
         #expect(sound.launches == 2)
         try await soundStarts(player)
         sound.dips()
-        try await waitUntil { !player.isPlaying }
+        await screenCatchesUp()
+        #expect(player.isPlaying)
 
         player.togglePlayPause()
+        #expect(!player.isPlaying)
         #expect(sound.launches == 2)
 
         player.togglePlayPause()
         #expect(sound.launches == 3)
+    }
+
+    /// Le creux d'une répétition tourne à l'arrêt : seul le taux retombe, et
+    /// l'écran cesse de montrer la lecture.
+    @Test func losingTheRateDuringARestartShowsTheStop() async throws {
+        let player = makeScriptedPlayer { ScriptedItem(at: $0, status: .readyToPlay) }
+        player.play([missing("a.m4a", duration: 60)], startIndex: 0)
+        try await soundStarts(player)
+        sound.dips()
+        await screenCatchesUp()
+        #expect(player.isPlaying)
+
+        sound.rate = 0
+        try await waitUntil { !player.isPlaying }
+
+        player.togglePlayPause()
+        #expect(sound.launches == 2)
     }
 
     /// Un lecteur arrêté sans pause ailleurs qu'entre deux morceaux — au

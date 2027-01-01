@@ -425,12 +425,12 @@ nonisolated final class ScriptedPlayer: AVPlayer {
     private var asked: Float = 0
     override var rate: Float {
         get { asked }
-        set { asked = newValue }
+        set { ask(newValue) }
     }
 
     override func play() {
         launches += 1
-        asked = 1
+        ask(1)
         set(.waitingToPlayAtSpecifiedRate)
     }
 
@@ -454,7 +454,7 @@ nonisolated final class ScriptedPlayer: AVPlayer {
     /// Le lecteur s'arrête de lui-même, sans un mot : l'écran l'apprend avant
     /// toute fin de morceau.
     func stops() {
-        asked = 0
+        ask(0)
         set(.paused)
     }
 
@@ -493,6 +493,13 @@ nonisolated final class ScriptedPlayer: AVPlayer {
         }
     }
 
+    private func ask(_ next: Float) {
+        guard next != asked else { return }
+        willChangeValue(forKey: "rate")
+        asked = next
+        didChangeValue(forKey: "rate")
+    }
+
     private func set(_ next: AVPlayer.TimeControlStatus) {
         guard next != sound else { return }
         willChangeValue(forKey: "timeControlStatus")
@@ -512,5 +519,12 @@ nonisolated final class ScriptedItem: AVPlayerItem {
     convenience init(at url: URL, status: AVPlayerItem.Status) {
         self.init(url: url)
         scripted = status
+    }
+
+    /// L'item échoue en route, et le dit par KVO comme le vrai.
+    func fails() {
+        willChangeValue(forKey: "status")
+        scripted = .failed
+        didChangeValue(forKey: "status")
     }
 }

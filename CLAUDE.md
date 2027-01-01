@@ -574,9 +574,10 @@ file orpheline vidée), mais le morceau suivant — ou le même, répété — s
 il s'arrête de lui-même à la fin d'un morceau, comme en pause. Un nouveau chemin de pause qui
 contournerait `pausePlayback()` rouvrirait ce défaut.
 Le bouton suit la même intention : entre deux morceaux, `AVPlayer` repasse un instant par l'arrêt
-sans que personne l'ait demandé, et l'appui y reste une pause (`isBetweenSongs`) ; la relance d'un
-item du serveur en échec et un saut sur un ticket périmé la suivent aussi, jamais ce que montre
-l'écran.
+sans que personne l'ait demandé (`isBetweenSongs`) ; l'écran y montre toujours la lecture et l'appui
+y reste une pause, par la même règle (`showsPlayingNow`). La relance d'un
+item du serveur en échec et un saut sur un ticket périmé suivent aussi l'intention, jamais ce que
+montre l'écran.
 
 ## Design : Sonic Editorial
 
