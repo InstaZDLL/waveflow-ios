@@ -50,6 +50,7 @@ nonisolated extension Array where Element == Song {
                     albumCount: Set(songs.map(\.albumId)).count,
                     trackCount: songs.count,
                     artworkURL: songs.lazy.compactMap(\.artworkURL).first,
+                    isUnknown: songs[0].collectionArtist?.nonBlank == nil,
                 )
             }
     }

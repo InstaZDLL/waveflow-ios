@@ -95,7 +95,15 @@ nonisolated extension String {
     var canonicalName: String {
         var key = String.UnicodeScalarView()
         var atBoundary = false
-        for scalar in loweredWithFinalSigma.replacing("&", with: " and ").unicodeScalars {
+        for scalar in loweredWithFinalSigma.unicodeScalars {
+            // Ici et non par `replacing` : Swift cherche des caractères
+            // entiers, et laisserait un « & » suivi d'un sélecteur de variante.
+            if scalar == "&" {
+                if !key.isEmpty { key.append(" ") }
+                key.append(contentsOf: "and".unicodeScalars)
+                atBoundary = true
+                continue
+            }
             // Une marque combinante n'est pas une limite de mot : un « ö »
             // décomposé donne la même clé que le composé.
             if scalar.isSortedCombiningMark { continue }

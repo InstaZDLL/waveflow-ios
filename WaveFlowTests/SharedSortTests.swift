@@ -6,8 +6,8 @@ import Testing
 /// `collation/tests.rs`, puis ceux de la règle U8. Portage de `TriCommunTest`
 /// (Android).
 ///
-/// Les listes se comparent par leurs octets quand les textes ne diffèrent que
-/// par leur composition : `==` sur `String` les tient pour égaux.
+/// Les clés canoniques se comparent par leurs octets : `==` sur `String` tient
+/// pour égaux deux textes qui ne diffèrent que par leur composition.
 struct SharedSortTests {
 
     private func byTitle(_ texts: String...) -> [String] { texts.sortedByKey(TitleKey.init) }
@@ -62,6 +62,9 @@ struct SharedSortTests {
     @Test(arguments: [
         ("Boney M.", "boney m"),
         ("Bob Marley & The Wailers", "bob marley and the wailers"),
+        ("Tom &\u{FE0E} Jerry", "tom and jerry"),
+        ("R&B", "r and b"),
+        ("& Co", "and co"),
         ("Beyoncé", "beyonce"),
         ("Bjo\u{308}rk", "bjork"),
         ("A-ha", "a ha"),

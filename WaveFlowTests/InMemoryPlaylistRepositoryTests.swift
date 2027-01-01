@@ -39,7 +39,7 @@ struct InMemoryPlaylistRepositoryTests {
         #expect(second?.map(\.name) == ["Hiver"])
     }
 
-    /// Le tri est celui des albums et des artistes : insensible à la casse. Il
+    /// Le tri est insensible à la casse. Il
     /// est appliqué à l'émission, pas au stockage — renommer ne doit pas
     /// dépendre de l'ordre d'insertion.
     @Test func emitsPlaylistsSortedByNameIgnoringCase() async throws {

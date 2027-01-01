@@ -19,7 +19,8 @@ nonisolated struct Library: Sendable {
 
     /// Les albums puis les morceaux par artiste, ceux d'un même artiste par
     /// titre, et les artistes par nombre de titres, les plus fournis d'abord, à
-    /// égalité par nom.
+    /// égalité par nom. Ce qui n'a pas d'artiste passe toujours en dernier,
+    /// « Artiste inconnu » compris, même s'il a le plus de titres (U9).
     ///
     /// Calculés ici comme le reste : l'écran les lit à chaque rendu.
     let albumsByArtist: [Album]
@@ -50,7 +51,7 @@ nonisolated struct Library: Sendable {
         self.artists = songs.toArtists()
         self.albumsByArtist = albums.sortedByKey { $0.artist?.nonBlank.map(NameKey.init) }
         self.songsByArtist = songs.sortedByKey { $0.artist?.nonBlank.map(NameKey.init) }
-        self.artistsByTrackCount = artists.sortedByKey { -$0.trackCount }
+        self.artistsByTrackCount = artists.sortedByKey { $0.isUnknown ? nil : -$0.trackCount }
         self.songsByID = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.albumsByID = Dictionary(albums.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.songsByRecentlyAdded = songs.sortedByRecentlyAdded()

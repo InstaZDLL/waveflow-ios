@@ -138,17 +138,25 @@ struct LibraryRulesTests {
         #expect(library.albums(sortedBy: .title).map(\.title) == ["Alpha", "Zénith"])
     }
 
-    /// Les plus fournis d'abord ; à égalité, par nom.
+    /// Les plus fournis d'abord ; à égalité, par nom. Les morceaux sans artiste
+    /// passent après tous les autres, même les plus nombreux, mais pas un
+    /// artiste dont le vrai tag dit « Artiste inconnu ».
     @Test func sortsArtistsByTrackCountThenName() {
         let library = Library(isLoading: false, songs: [
             song("1", title: "a", artist: "Céline", artistId: "artist:celine"),
             song("2", title: "b", artist: "bob", artistId: "artist:bob"),
             song("3", title: "c", artist: "bob", artistId: "artist:bob"),
             song("4", title: "d", artist: "Anna", artistId: "artist:anna"),
+            song("5", title: "e", artist: nil, artistId: "artist:"),
+            song("6", title: "f", artist: nil, artistId: "artist:"),
+            song("7", title: "g", artist: nil, artistId: "artist:"),
+            song("8", title: "h", artist: "Artiste inconnu", artistId: "artist:tag"),
         ])
 
-        #expect(library.artists(sortedBy: .trackCount).map(\.name) == ["bob", "Anna", "Céline"])
-        #expect(library.artists(sortedBy: .name).map(\.name) == ["Anna", "bob", "Céline"])
+        #expect(library.artists(sortedBy: .trackCount).map(\.id)
+            == ["artist:bob", "artist:anna", "artist:tag", "artist:celine", "artist:"])
+        #expect(library.artists(sortedBy: .name).map(\.id)
+            == ["artist:anna", "artist:tag", "artist:bob", "artist:celine", "artist:"])
     }
 
     // MARK: - Comptes
@@ -220,7 +228,7 @@ struct LibraryRulesTests {
     }
 
     @Test func summarisesAnArtist() {
-        let artist = Artist(id: "a", name: "A", albumCount: 2, trackCount: 9, artworkURL: nil)
+        let artist = Artist(id: "a", name: "A", albumCount: 2, trackCount: 9, artworkURL: nil, isUnknown: false)
 
         #expect(artistSummary(artist) == "2 albums · 9 titres")
     }
