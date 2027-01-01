@@ -253,6 +253,18 @@ extension WriteQueue {
         })
     }
 
+    /// Vrai si rien ne dit qu'une lecture de la playlist `id` porte un de ses
+    /// gestes : parti, il n'était pas remis au rang `delivered` quand elle a
+    /// commencé, et le serveur a pu l'appliquer avant d'y répondre, ou après.
+    /// Un renommage ou une suppression se rejoue sans dommage.
+    nonisolated func hasUncertainEdit(ofPlaylist id: String, readAfter delivered: Int64?) -> Bool {
+        items.contains { item in
+            guard item.wasTried, let write = item.write.playlistWrite, write.editsSongs, write.playlistID == id
+            else { return false }
+            return !item.isDelivered || item.id > delivered ?? 0
+        }
+    }
+
     /// Les titres de la playlist `id` tels que l'écran les montre : `songs`,
     /// puis les gestes de la file, dans l'ordre (PL13).
     nonisolated func songs(_ songs: [RemoteSong], ofPlaylist id: String) -> [RemoteSong] {

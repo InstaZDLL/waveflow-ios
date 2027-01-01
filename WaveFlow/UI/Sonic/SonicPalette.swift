@@ -130,6 +130,11 @@ nonisolated struct SonicPalette: Sendable {
     let hairline: SonicRGB
     let atmosphere: SonicRGB
 
+    /// Le fond d'une action de balayage destructive, sous le libellé blanc
+    /// qu'iOS lui impose dans les deux apparences. Hors des jetons : la spec
+    /// d'Android n'a pas de rouge.
+    static let destructiveUnderWhite = SonicRGB(hex: 0xC62828)
+
     subscript(token: SonicToken) -> SonicRGB {
         switch token {
         case .canvas: canvas

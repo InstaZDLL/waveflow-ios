@@ -33,9 +33,10 @@ nonisolated extension Color {
     /// n'y donnerait que 1,9:1.
     static let sonicAccentUnderWhite = Color(uiColor: SonicPalette.light.accent.uiColor)
 
-    /// Le rouge du système, celui de `role: .destructive`, pour une action qui
-    /// retire sans pouvoir porter ce rôle.
-    static let sonicDestructive = Color.red
+    /// Le rouge d'une action de balayage qui retire sans pouvoir porter
+    /// `role: .destructive`. Plus sombre que celui du système, sur lequel le
+    /// libellé blanc ne tient pas 4,5:1.
+    static let sonicDestructiveUnderWhite = Color(uiColor: SonicPalette.destructiveUnderWhite.uiColor)
 
     /// Un jeton, résolu à l'apparence du moment.
     ///

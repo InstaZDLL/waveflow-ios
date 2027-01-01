@@ -187,7 +187,15 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         guard beforeSending() else { return .withdrawn }
         try await answer(.deliver(target: write.target, operationID: operationID), kind: .deliver, for: account)
         try apply(write, operationID: operationID, for: account)
+        if case .playlist(.create) = write, let id = states[account]?.operations[operationID]?.playlistID {
+            return .created(playlistID: id)
+        }
         return .delivered
+    }
+
+    /// Applique `write` comme un envoi dont la réponse s'est perdue.
+    func applyUnanswered(_ write: PersonalWrite, operationID: UUID, for account: CatalogAccount) {
+        try? apply(write, operationID: operationID, for: account)
     }
 
     // MARK: - Ce que font les autres appareils

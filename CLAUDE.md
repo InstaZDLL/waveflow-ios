@@ -517,8 +517,10 @@ passe par le store avec la piste que l'écran montrait à sa position : ailleurs
 même cible jamais partie ; un ajout, un retrait ou un déplacement ne se fond jamais. Les titres
 rangés restent ceux du serveur : la file se rejoue par-dessus à chaque lecture, et une playlist
 relue emporte ses écritures remises **avant** sa relecture, sans quoi elles s'appliqueraient deux
-fois. Un geste abandonné rend sa playlist due à une relecture (`owedPlaylists`), le journal ne
-disant rien d'un fichier disparu. La remise est la playlist rendue (`WriteAnswer`), pas un `204`.
+fois. Une relecture est **laissée** tant qu'un geste de la playlist est parti sans réponse
+(`hasUncertainEdit`) : rien ne dit si elle le porte. Ces playlists, et celles d'un geste
+abandonné, le journal ne disant rien d'un fichier disparu, sont dues à une relecture
+(`duePlaylists`, rangé avec le curseur). La remise est la playlist rendue (`WriteAnswer`), pas un `204`.
 Feuille d'ajout, nom et alerte d'un refus sont tenus une fois par pile (`serverPlaylistHost`). Des titres rangés
 illisibles se redemandent par `rereadPlaylists()`, un instantané dû jusqu'à ce qu'il soit
 écrit ou que l'app se ferme.

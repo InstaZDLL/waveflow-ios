@@ -304,9 +304,11 @@ private struct PlaylistSongsPage: View {
                     .swipeActions(edge: .trailing) {
                         if let editing {
                             // Sans le rôle destructif : il ferait partir la
-                            // ligne avant la confirmation.
-                            Button("Retirer", systemImage: "minus") { editing.remove(entry) }
-                                .tint(.sonicDestructive)
+                            // ligne avant la confirmation. Sans icône : iOS
+                            // n'écrit en blanc que le libellé, et elle
+                            // prendrait l'encre de la page.
+                            Button("Retirer") { editing.remove(entry) }
+                                .tint(.sonicDestructiveUnderWhite)
                         }
                     }
                     .sonicListRow(gutter: gutter)

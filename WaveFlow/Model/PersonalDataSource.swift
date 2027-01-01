@@ -77,6 +77,9 @@ nonisolated enum WriteDelivery: Equatable, Sendable {
     /// lève `ServerError.unexpected`.
     case delivered
 
+    /// Remise aussi : le serveur a créé cette playlist.
+    case created(playlistID: String)
+
     /// Retirée de la file avant de partir : rien n'a été envoyé.
     case withdrawn
 }

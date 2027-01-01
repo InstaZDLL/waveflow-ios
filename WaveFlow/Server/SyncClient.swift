@@ -116,9 +116,8 @@ extension CatalogClient: PersonalDataSource {
                         // relais, pas une remise. L'écriture reste en file.
                         throw ServerError.unexpected(status: 200, code: nil)
                     }
-                    guard id == nil || answer.0.id == id else {
-                        throw ServerError.unexpected(status: 200, code: nil)
-                    }
+                    guard let id else { return .created(playlistID: answer.0.id) }
+                    guard answer.0.id == id else { throw ServerError.unexpected(status: 200, code: nil) }
                 }
                 return .delivered
             }

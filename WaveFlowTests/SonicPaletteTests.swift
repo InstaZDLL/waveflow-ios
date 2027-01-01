@@ -88,6 +88,13 @@ struct SonicPaletteTests {
         #expect(SonicRGB.contrast(SonicPalette.dark.accent, SonicPalette.dark.accent) == 1)
     }
 
+    /// Le libellé blanc d'un balayage, sur son rouge comme sur l'accent.
+    @Test func swipeActionsCarryWhiteLabels() {
+        let white = SonicRGB(hex: 0xFFFFFF)
+        #expect(SonicRGB.contrast(white, SonicPalette.destructiveUnderWhite) >= 4.5)
+        #expect(SonicRGB.contrast(white, SonicPalette.light.accent) >= 4.5)
+    }
+
     /// Un voile de 8 % de blanc sur la page sombre : la couleur composée est
     /// celle que l'écran montre, à un octet près par canal.
     @Test func veilComposesOverItsBackground() {

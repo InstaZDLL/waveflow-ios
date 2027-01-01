@@ -353,9 +353,9 @@ struct ServerPlaylistEditingTests {
         #expect(store.state.view?.playlists?.map(\.songCount) == [2])
     }
 
-    /// Un geste remis pendant que la playlist se relit n'est pas dans la
-    /// réponse déjà partie : il reste posé jusqu'à la relève suivante, au lieu
-    /// de disparaître de l'écran entre les deux.
+    /// Un geste parti pendant que la playlist se relit : rien ne dit si la
+    /// réponse le porte. Elle est laissée, et la relève suivante relit la
+    /// playlist ; le titre n'a ni disparu de l'écran, ni paru deux fois.
     @Test func editDeliveredDuringTheRereadStaysShown() async throws {
         let server = InMemoryPersonalDataSource(holder: first)
         let source = LatePlaylistSource(server)
@@ -377,18 +377,132 @@ struct ServerPlaylistEditingTests {
         server.hold()
         source.release()
         await server.callsReceived(calls + 1)
-        #expect(try titles(store) == ["A", "C", "B"])
+        #expect(try titles(store) == ["A", "B"])
 
         server.releaseHeld()
         await settle(store)
         #expect(try titles(store) == ["A", "C", "B"])
     }
 
-    /// Un ajout encore en attente reste posé sur une playlist changée ailleurs.
+    /// La réponse l'a pris, et la remise n'est notée qu'après : même issue.
+    @Test func editAppliedBeforeTheRereadAnswersIsNotShownTwice() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = await opened([a], source, repository)
+        source.setPlaylist(id: summer, name: "Été", songs: [a, c], by: first)
+        let received = source.calls.count
+        source.hold()
+        store.refresh()
+        await source.callsReceived(received + 1)
+        source.releaseHeld()
+        source.hold()
+        await source.callsReceived(received + 2)
+        try #require(source.calls.last == .playlist(id: summer))
+
+        // Parti pendant que la lecture attend, et reçu avant qu'elle réponde.
+        store.addSong(b, toPlaylist: summer, as: first)
+        await source.callsReceived(received + 3)
+        let operationID = try #require(repository.stored(first.storageKey)?.writes.next?.operationID)
+        let write = try #require(PersonalWrite.playlist(editing: .add(summer, song: b)))
+        source.applyUnanswered(write, operationID: operationID, for: first)
+        // La réponse de la lecture, mais aucune relève de plus.
+        source.releaseHeld()
+        source.hold()
+        await source.callsReceived(received + 4)
+        #expect(try titles(store) == ["A", "B"])
+
+        source.releaseHeld()
+        await settle(store)
+        #expect(try titles(store) == ["A", "C", "B"])
+        #expect(repository.stored(first.storageKey)?.duePlaylists == [])
+    }
+
+    /// Ajouté au serveur, sa réponse perdue : le titre ne paraît qu'une fois
+    /// après une relève, et le retirer retire le bon, au lieu de vider la
+    /// playlist des deux.
+    @Test(arguments: [false, true])
+    func lostAnswerNeverDoublesTheSong(bySnapshot: Bool) async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = await opened([a], source, repository)
+        source.fail(.deliver, with: URLError(.networkConnectionLost))
+        store.addSong(b, toPlaylist: summer, as: first)
+        await settle(store)
+        let pending = try #require(repository.stored(first.storageKey)?.writes.next)
+        source.applyUnanswered(pending.write, operationID: pending.operationID, for: first)
+
+        let asked = source.calls.count
+        if bySnapshot { store.rereadPlaylists() } else { store.refresh() }
+        await settle(store)
+        // Sa réponse ne servirait à rien : elle n'est même pas demandée.
+        #expect(!source.calls.dropFirst(asked).contains(.playlist(id: summer)))
+        #expect(try await served(source) == ["A", "B"])
+        #expect(try titles(store) == ["A", "B"])
+        #expect(store.state.view?.playlists?.map(\.songCount) == [2])
+
+        // L'app relancée avant le renvoi : la playlist est toujours due.
+        let relaunched = self.store(source, repository)
+        source.fail(.deliver, with: URLError(.networkConnectionLost))
+        relaunched.update(account: first)
+        await settle(relaunched)
+        #expect(repository.stored(first.storageKey)?.duePlaylists == [summer])
+
+        #expect(relaunched.removeSong(at: 1, expecting: b.id, fromPlaylist: summer, as: first) == .accepted)
+        await settle(relaunched)
+        #expect(try await served(source) == ["A"])
+        #expect(try titles(relaunched) == ["A"])
+        #expect(repository.stored(first.storageKey)?.duePlaylists == [])
+    }
+
+    /// Une remise d'avant la relève reste posée si la playlist n'a pas été
+    /// relue : ses titres rangés ne la portent pas encore.
+    @Test func deliveredEditStaysOverAPlaylistLeftUnread() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = await opened([a], source, repository)
+        source.fail(.changes, with: URLError(.notConnectedToInternet))
+        store.addSong(b, toPlaylist: summer, as: first)
+        await settle(store)
+        source.fail(.deliver, with: URLError(.networkConnectionLost))
+        store.addSong(c, toPlaylist: summer, as: first)
+        await settle(store)
+
+        store.refresh()
+        await settle(store)
+        #expect(pending(repository) == 2)
+        #expect(try titles(store) == ["A", "B", "C"])
+
+        store.flushWrites()
+        await settle(store)
+        #expect(pending(repository) == 0)
+        #expect(try titles(store) == ["A", "B", "C"])
+    }
+
+    /// Ramenée par une première page, une playlist créée ici n'est plus « En
+    /// attente », même si la page suivante échoue.
+    @Test func createdPlaylistIsNotShownTwiceBetweenPages() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let store = await opened([a], source)
+        source.fail(.changes, with: URLError(.notConnectedToInternet))
+        store.createPlaylist(named: "Neuve", as: first)
+        await settle(store)
+        #expect(store.state.view?.pendingPlaylists.map(\.name) == ["Neuve"])
+        for index in 0...PersonalDataStore.pageSize {
+            source.recordListen(trackID: a.id, at: Date(timeIntervalSince1970: TimeInterval(index)), by: first)
+        }
+        source.fail(.changes, with: URLError(.notConnectedToInternet), after: 1)
+
+        store.refresh()
+        await settle(store)
+        #expect(store.state.view?.playlists?.filter { $0.name == "Neuve" }.count == 1)
+        #expect(store.state.view?.pendingPlaylists == [])
+    }
+
+    /// Un ajout jamais parti reste posé sur une playlist changée ailleurs.
     @Test func pendingEditStaysOverAChangedPlaylist() async throws {
         let source = InMemoryPersonalDataSource(holder: first)
         let store = await opened([a], source)
-        source.fail(.deliver, with: URLError(.notConnectedToInternet))
+        source.obtainingSession = { throw SessionUnavailable(underlying: URLError(.notConnectedToInternet)) }
         store.addSong(c, toPlaylist: summer, as: first)
         await settle(store)
 

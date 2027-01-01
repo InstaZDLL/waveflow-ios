@@ -356,7 +356,7 @@ struct SyncClientTests {
 
             let delivery = try await make(stub).deliver(write, operationID: operationID, for: account) { true }
 
-            #expect(delivery == .delivered, "\(path)")
+            #expect(delivery == (edit.playlistID == nil ? .created(playlistID: playlistID) : .delivered), "\(path)")
             let request = try #require(stub.served.first)
             #expect(request.method == method)
             #expect(request.url?.path() == path)

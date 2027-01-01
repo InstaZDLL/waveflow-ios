@@ -181,6 +181,19 @@ struct WriteQueueTests {
         #expect(decoded.writes == data.writes)
     }
 
+    /// Un enregistrement d'avant `duePlaylists` garde sa projection et son
+    /// curseur : sans quoi la mise à jour de l'app relirait tout.
+    @Test func recordWithoutDuePlaylistsIsStillRead() throws {
+        var data = PersonalAccountData(cursor: 7)
+        data.projection.apply(.ratingSet(album, stars: 2))
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(data)) as? [String: Any])
+        try #require(object.removeValue(forKey: "duePlaylists") != nil)
+
+        let decoded = try PersonalAccountData.decoded(from: JSONSerialization.data(withJSONObject: object))
+
+        #expect(decoded == data)
+    }
+
     /// Une file illisible ne se perd pas sans le dire : tout l'enregistrement
     /// lève, projection lisible ou non.
     @Test func unreadableQueueFailsTheWholeRecord() throws {

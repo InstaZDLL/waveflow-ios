@@ -230,6 +230,9 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
                     ),
                 )
             case .playlist(.create(let name, let song)):
+                // Ramenée par une page avant la fin de la relève : la vraie
+                // suffit.
+                if let id = pending.createdPlaylistID, playlists?.contains(where: { $0.id == id }) == true { continue }
                 pendingPlaylists.append(PendingServerPlaylist(
                     id: pending.id,
                     name: name,

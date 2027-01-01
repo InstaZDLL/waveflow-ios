@@ -119,7 +119,8 @@ Les valeurs et les contrastes sont ceux de la spec. Sur iOS :
   - les boutons pleins prennent `onAccent` (`sonicProminentButton()`) ;
   - les actions de balayage, dont iOS ne laisse pas choisir l'encre, prennent
     l'accent du clair dans les deux apparences (`sonicAccentUnderWhite`,
-    5,5:1).
+    5,5:1) ; celle qui retire sans le rôle destructif, un rouge plus sombre
+    que celui du système (`sonicDestructiveUnderWhite`, 5,6:1).
 
 ### Écarts relevés dans la spec
 

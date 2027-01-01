@@ -173,6 +173,11 @@ nonisolated struct PendingWrite: Codable, Hashable, Sendable, Identifiable {
     /// Reçue par le serveur : elle ne part plus, mais reste sur l'affichage
     /// jusqu'à la relève qui la ramène (D16).
     var isDelivered = false
+
+    /// La playlist que le serveur a créée en la recevant, si c'en est une :
+    /// de quoi ne plus la montrer « En attente » quand une page du journal l'a
+    /// déjà ramenée.
+    var createdPlaylistID: String?
 }
 
 /// La file d'écritures d'un compte (D14 à D21), sans stockage ni réseau.
@@ -201,9 +206,9 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     /// Met `write` en file avec un identifiant d'opération neuf (D15).
     ///
     /// Une écriture de même cible qui attend sans avoir jamais été essayée
-    /// sort de la file, si `write` [replacesEarlier] : toucher dix fois le cœur hors ligne laisse une
-    /// écriture, pas dix. Une écriture déjà essayée reste — le serveur a pu
-    /// l'appliquer —, et la nouvelle la suit (D17).
+    /// sort de la file, si `write` [replacesEarlier] : toucher dix fois le cœur
+    /// hors ligne laisse une écriture, pas dix. Une écriture déjà essayée
+    /// reste — le serveur a pu l'appliquer —, et la nouvelle la suit (D17).
     ///
     /// Au-delà de [capacity], les plus anciennes sortent, sauf une écriture
     /// essayée et pas encore remise (D21, comme `retirerAuDelaDe`
@@ -246,9 +251,10 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     }
 
     /// Le serveur l'a reçue : elle ne part plus, et reste affichée (D16).
-    mutating func markDelivered(_ id: Int64) {
+    mutating func markDelivered(_ id: Int64, creating playlistID: String? = nil) {
         guard let index = index(of: id) else { return }
         items[index].isDelivered = true
+        items[index].createdPlaylistID = playlistID
     }
 
     /// L'abandonne : elle quitte la file et l'affichage (D20).
@@ -279,8 +285,13 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
 
     /// Retire les écritures remises jusqu'au rang `id` compris : la relève
     /// qui les a ramenées les porte désormais dans la projection (D16).
-    mutating func removeDelivered(through id: Int64) {
-        items.removeAll { $0.isDelivered && $0.id <= id }
+    ///
+    /// Sauf celles des playlists `kept`, que cette relève n'a pas relues.
+    mutating func removeDelivered(through id: Int64, keeping kept: Set<String> = []) {
+        items.removeAll { item in
+            guard item.isDelivered, item.id <= id else { return false }
+            return item.write.playlistWrite?.playlistID.map { !kept.contains($0) } ?? true
+        }
     }
 
     /// Retire les écritures remises de la playlist `playlistID` jusqu'au rang
