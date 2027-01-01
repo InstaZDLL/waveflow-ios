@@ -491,7 +491,10 @@ final class PlaybackController {
             pendingSeekTarget = nil
             if resolving != nil {
                 resolvedStart = clamped
-            } else if showsPlayingNow {
+            } else if wantsToPlay {
+                // L'intention, pas l'écran, comme [retryFailedRemoteItem] : un
+                // item que son ticket périmé vient d'arrêter montre déjà la
+                // pause, et le retirer ici empêcherait aussi sa relance.
                 resolve(remote, at: clamped, autoplay: true)
             } else {
                 // En pause, rien ne presse : la reprise demandera le ticket
@@ -816,9 +819,12 @@ final class PlaybackController {
         player.play()
     }
 
-    /// Toute pause passe ici : bouton, écran verrouillé, minuterie, système,
-    /// arrêt en fin de file. Une fin de morceau qui attendait son tour
-    /// avancera la file sans rien lancer ([wantsToPlay]).
+    /// Toute pause passe ici : bouton, écran verrouillé, minuterie à son
+    /// réveil, système, arrêt en fin de file. Une fin de morceau qui attendait
+    /// son tour avancera la file sans rien lancer ([wantsToPlay]).
+    ///
+    /// Un lancement refusé par la minuterie ([launchUnlessDue]) n'y passe pas :
+    /// il baisse l'intention lui-même, et le morceau n'a encore rien joué.
     private func pausePlayback() {
         wantsToPlay = false
         // La pause garde la position atteinte d'une piste longue (D29) — pendant
@@ -940,11 +946,15 @@ final class PlaybackController {
     /// deux morceaux. Un appui sur le bouton y vise la musique qui joue : le
     /// prendre pour une reprise lancerait le morceau suivant malgré lui.
     ///
-    /// Deux moments, et eux seuls :
+    /// Trois moments, et eux seuls :
     /// - l'item neuf se charge encore. `play()` met le lecteur en attente,
     ///   puis il repasse par `.paused` le temps d'ouvrir le fichier — de 11 à
     ///   510 ms à chaque enchaînement, mesuré au simulateur (iOS 26.5 et
     ///   27.2) ;
+    /// - le même morceau repart (« répéter le morceau »). Son item est déjà
+    ///   prêt, à 0:00, et le même arrêt dure de 0 à 7 ms (mesuré au
+    ///   simulateur, iOS 27.2). Le lecteur y garde son taux, qu'une pause ou
+    ///   une fin de morceau ramène à 0 : c'est ce qui l'en distingue ;
     /// - l'item est à son terme, sa fin pas encore traitée. Dans les mêmes
     ///   mesures, l'arrêt du lecteur n'est jamais arrivé ici avant la fin,
     ///   mais rien ne promet cet ordre.
@@ -956,7 +966,9 @@ final class PlaybackController {
         guard resolving == nil, wantsToPlay, player.timeControlStatus == .paused else { return false }
         switch player.currentItem?.status {
         case .unknown: return true
-        case .readyToPlay: return duration > 0 && intendedPosition >= duration - Self.endMargin
+        case .readyToPlay:
+            if player.rate != 0 { return true }
+            return duration > 0 && intendedPosition >= duration - Self.endMargin
         default: return false
         }
     }

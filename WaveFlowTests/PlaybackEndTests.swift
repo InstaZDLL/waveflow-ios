@@ -368,6 +368,27 @@ final class PlaybackEndTests {
         #expect(sound.launches == 3)
     }
 
+    /// Le morceau répété repart : son item est déjà prêt, à 0:00, et le lecteur
+    /// repasse un instant par l'arrêt sans perdre son taux. L'appui est une
+    /// pause, le suivant une reprise.
+    @Test func pauseWhileARepeatedSongRestartsPauses() async throws {
+        let player = makeScriptedPlayer { ScriptedItem(at: $0, status: .readyToPlay) }
+        player.play([missing("a.m4a", duration: 60)], startIndex: 0)
+        try await soundStarts(player)
+        while player.repeatMode != .one { player.cycleRepeatMode() }
+        sound.reachesTheEnd()
+        #expect(sound.launches == 2)
+        try await soundStarts(player)
+        sound.dips()
+        try await waitUntil { !player.isPlaying }
+
+        player.togglePlayPause()
+        #expect(sound.launches == 2)
+
+        player.togglePlayPause()
+        #expect(sound.launches == 3)
+    }
+
     /// Un lecteur arrêté sans pause ailleurs qu'entre deux morceaux — au
     /// milieu d'un morceau, ou sur un fichier illisible — repart au premier
     /// appui.

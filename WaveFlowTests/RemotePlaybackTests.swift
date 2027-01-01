@@ -262,6 +262,30 @@ final class RemotePlaybackTests {
         #expect(player.currentItem?.currentTime().seconds == 42)
     }
 
+    /// Le même saut quand `AVPlayer` s'est arrêté de lui-même, sans pause : le
+    /// ticket périmé l'a coupé, et l'écran le montre déjà. Il redemande et
+    /// relance, au lieu de laisser la musique arrêtée.
+    @Test func reloadsOnASeekWithAStaleTicketAfterAnUnaskedStop() async throws {
+        let source = makeSource()
+        let sound = ScriptedPlayer()
+        let player = makePlayer(source, engine: sound)
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+        sound.soundStarts()
+        try await waitUntil { player.isPlaying }
+        sound.stops()
+        try await waitUntil { !player.isPlaying }
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.seek(to: 42)
+        await settle(player)
+
+        #expect(source.calls.count == 2)
+        #expect(player.currentItem != nil)
+        #expect(player.position == 42)
+        #expect(sound.launches == 2)
+    }
+
     /// La reprise après un saut en pause qui a laissé l'item périmé redemande
     /// un ticket, et repart de la cible du saut.
     @Test func resumesAtTheTargetAfterASeekThatDroppedTheStaleItem() async {

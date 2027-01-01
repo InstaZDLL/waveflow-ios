@@ -421,12 +421,20 @@ nonisolated final class ScriptedPlayer: AVPlayer {
 
     override var timeControlStatus: AVPlayer.TimeControlStatus { sound }
 
+    /// Le taux demandé : `play()` le lève, une pause ou un arrêt le ramène à 0.
+    private var asked: Float = 0
+    override var rate: Float {
+        get { asked }
+        set { asked = newValue }
+    }
+
     override func play() {
         launches += 1
+        asked = 1
         set(.waitingToPlayAtSpecifiedRate)
     }
 
-    override func pause() { set(.paused) }
+    override func pause() { stops() }
 
     override func addPeriodicTimeObserver(
         forInterval interval: CMTime,
@@ -445,7 +453,14 @@ nonisolated final class ScriptedPlayer: AVPlayer {
 
     /// Le lecteur s'arrête de lui-même, sans un mot : l'écran l'apprend avant
     /// toute fin de morceau.
-    func stops() { set(.paused) }
+    func stops() {
+        asked = 0
+        set(.paused)
+    }
+
+    /// Le creux d'une répétition : l'état repasse par l'arrêt un instant, le
+    /// taux demandé reste (mesuré sur le vrai lecteur).
+    func dips() { set(.paused) }
 
     /// L'item courant va au bout : `AVPlayer` s'arrête (`actionAtItemEnd`
     /// vaut `.pause`) et le signale.
@@ -463,7 +478,7 @@ nonisolated final class ScriptedPlayer: AVPlayer {
     /// principale : ce que le test fait ensuite, sans rendre la main, passe
     /// avant elle.
     func reachesTheEndWithItsSignalQueued() {
-        set(.paused)
+        stops()
         let item = currentItem
         OperationQueue.main.addOperation {
             NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
