@@ -43,6 +43,13 @@ protocol PersonalDataSource: AnyObject {
     ///   sans erreur : l'accusé ne part qu'au mieux.
     func acknowledge(cursor: Int64, for account: CatalogAccount, beforeSending: () -> Bool) async throws
 
+    /// `GET /api/v2/queue`, pour la seule révision de la file de lecture que le
+    /// serveur garde (PL29).
+    ///
+    /// - Returns: 0 s'il n'en garde aucune ; `nil` s'il en rend une sans
+    ///   révision, un serveur d'avant elle (PL34).
+    func playQueueRevision(for account: CatalogAccount) async throws -> Int64?
+
     /// Envoie `write` avec `operationID` dans `X-WaveFlow-Operation-Id` (D15),
     /// sans `X-WaveFlow-Device-Id` (D22).
     ///
@@ -85,7 +92,7 @@ nonisolated enum WriteDelivery: Equatable, Sendable {
 }
 
 /// L'instantané du serveur, réduit à ce que ce client garde : ni partages, ni
-/// file de lecture (PL7).
+/// file de lecture (PL7), qui se lit à part, pour la reprendre.
 nonisolated struct SyncSnapshot: Equatable, Sendable {
 
     let cursor: Int64

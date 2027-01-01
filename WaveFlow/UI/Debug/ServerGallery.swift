@@ -449,11 +449,19 @@ private enum GalleryCatalog {
         }
         let source = InMemoryCatalogSource(albums: albums, artists: artists, holder: account)
         if !ProcessInfo.processInfo.arguments.contains("noplaylists") { source.smartPlaylists = smartPlaylists }
+        if !ProcessInfo.processInfo.arguments.contains("noqueue") { source.leftQueue = leftQueue }
         return source
     }
 
     /// Les pistes d'un album d'essai, pour les playlists.
     static func songs(ofAlbum index: Int) -> [RemoteSong] { album(index, artistIndex: index % 70).songs }
+
+    /// La file laissée ailleurs, à 1:05 de son troisième titre ; `noqueue` n'en
+    /// laisse aucune.
+    private static var leftQueue: LeftQueue? {
+        let songs = songs(ofAlbum: 4)
+        return LeftQueue(songs: songs, currentID: songs[2].id, positionMs: 65_000, client: "Pixel 8")
+    }
 
     /// `smart:0` a des titres, `smart:1` n'en retient aucun, `smart:2` passe
     /// le budget du serveur et `smart:3` n'existe pas ([SlowSource]).
@@ -677,6 +685,11 @@ private final class SlowSource: CatalogSource {
         try await wait()
         if id == GalleryID.smartPlaylist(2) { throw ServerError.unavailable }
         return try await base.smartPlaylist(id: id, for: account)
+    }
+
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? {
+        try await wait()
+        return try await base.leftQueue(for: account)
     }
 
     func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {

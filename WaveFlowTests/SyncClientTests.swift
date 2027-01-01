@@ -489,6 +489,62 @@ struct SyncClientTests {
         }
         """.utf8)
 
+    // MARK: - La file de lecture
+
+    /// PL29, PL34 : pas de file, c'est la révision 0 ; une file sans révision,
+    /// un serveur d'avant elle ; une réponse illisible n'est ni l'une ni
+    /// l'autre.
+    @Test func readsTheQueueRevision() async throws {
+        func revision(_ body: String) async throws -> Int64? {
+            let stub = StubServer()
+            stub.respond(status: 200, body: Data(body.utf8))
+            let revision = try await make(stub).playQueueRevision(for: account)
+            #expect(stub.served.first?.url?.path() == "/api/v2/queue")
+            return revision
+        }
+
+        #expect(try await revision("null") == 0)
+        #expect(try await revision(#"{"revision": 12, "songs": []}"#) == 12)
+        #expect(try await revision(#"{"songs": []}"#) == nil)
+        await #expect(throws: DecodingError.self) { try await revision("<html>") }
+        await #expect(throws: DecodingError.self) { try await revision(#"{"revision": \(Int64.max)}"#) }
+    }
+
+    @Test func queueNamesTheRevisionItReplaces() async throws {
+        let stub = StubServer()
+        stub.respond(status: 412, body: Data(#"{"code": "queue_revision_moved"}"#.utf8))
+        let queue = try #require(PlayQueueWrite(trackIDs: [trackID], currentID: trackID, positionMs: 5, client: "iPhone"))
+
+        await #expect(throws: ServerError.queueRevisionMoved) {
+            try await make(stub).deliver(.playQueue(queue.replacing(revision: 3)), operationID: operationID, for: account) { true }
+        }
+
+        let request = try #require(stub.served.first)
+        #expect(request.method == "PUT")
+        #expect(request.url?.path() == "/api/v2/queue")
+        #expect(String(decoding: request.body ?? Data(), as: UTF8.self) == """
+            {"client":"iPhone","current":"\(trackID)","position_ms":5,"revision":3,"track_ids":["\(trackID)"]}
+            """)
+    }
+
+    @Test func readsTheQueueLeftElsewhere() async throws {
+        func queue(_ body: String) async throws -> LeftQueue? {
+            let stub = StubServer()
+            stub.respond(status: 200, body: Data(body.utf8))
+            return try await make(stub).leftQueue(for: account)
+        }
+
+        let left = try await queue("""
+            {"current": "\(trackID)", "position_ms": 65000, "changed_by": "Pixel 8", "updated_at": 1, "revision": 2,
+             "songs": [{"id": "\(trackID)", "title": "Jóga", "duration_ms": 300000}]}
+            """)
+        #expect(left?.songs.map(\.title) == ["Jóga"])
+        #expect(left?.client == "Pixel 8")
+        #expect(left?.startPosition == 65)
+        #expect(try await queue("null") == nil)
+        #expect(try await queue(#"{"current": null, "position_ms": 0, "changed_by": null, "updated_at": 1, "songs": []}"#) == nil)
+    }
+
     private func make(_ stub: StubServer, expiresAt: Date = Date(timeIntervalSince1970: 10_000)) -> CatalogClient {
         let session = stub.session
         let now = Date(timeIntervalSince1970: 0)

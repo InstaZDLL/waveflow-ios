@@ -225,3 +225,22 @@ extension JSONValue: Decodable {
         }
     }
 }
+
+/// `QueueItem`, réduite à sa révision : ses titres ne servent pas à l'envoi.
+nonisolated struct PlayQueueRevisionPayload: Decodable {
+
+    /// Absente d'un serveur d'avant elle.
+    let revision: Int64?
+
+    /// Hors bornes, la réponse est illisible : la nôtre nomme la révision
+    /// suivante une fois remise, et le serveur compte depuis 0.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try container.decodeIfPresent(Int64.self, forKey: .revision)
+        if let revision, !(0..<Int64.max).contains(revision) {
+            throw DecodingError.dataCorruptedError(forKey: .revision, in: container, debugDescription: "Révision hors bornes")
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case revision }
+}

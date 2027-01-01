@@ -6,18 +6,21 @@ import SwiftUI
 /// (PL16), et celles qui viennent d'être créées suivent, « En attente ».
 ///
 /// Des lignes de la liste du catalogue, pas une liste à elle, comme
-/// `FavoritesList`. Ce qu'elle montre est décidé par `ServerPlaylistRules` ;
+/// `FavoritesList`. En tête, la file laissée sur un autre appareil (PL22). Ce
+/// qu'elle montre est décidé par `ServerPlaylistRules` ;
 /// l'écran relance la relève et la lecture des intelligentes à son ouverture.
 struct ServerPlaylistsList: View {
 
     let gutter: CGFloat
 
     @Environment(CatalogStore.self) private var catalog
+    @Environment(PlaybackController.self) private var player
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRemoteRoute) private var openRoute
     @Environment(\.createServerPlaylist) private var createPlaylist
 
     var body: some View {
+        if let account = catalog.account, let queue = catalog.leftQueue.queue { queueRow(queue, under: account) }
         let editingAccount = ServerPlaylistRules.editingAccount(in: personalData.state, shownAccount: catalog.account)
         switch ServerPlaylistRules.list(
             state: personalData.state,
@@ -73,6 +76,22 @@ struct ServerPlaylistsList: View {
         case .playlists(let playlists):
             ForEach(playlists) { ownRow($0) }
         }
+    }
+
+    /// La toucher la reprend (PL23) : elle remplace celle du lecteur, comme tout
+    /// lancement. La pochette est celle du titre où elle en était.
+    private func queueRow(_ queue: LeftQueue, under account: CatalogAccount) -> some View {
+        RemoteArtwork(hash: queue.songs[queue.startIndex].artworkHash) { artwork in
+            CollectionRow(
+                picture: .artwork(artwork, seed: queue.songs[queue.startIndex].title),
+                title: ServerPlaylistRules.title(of: queue),
+                subtitle: trackCountLabel(queue.songs.count),
+            ) {
+                player.resume(queue, account: account)
+            }
+        }
+        .accessibilityHint("Reprend la lecture")
+        .sonicListRow(gutter: gutter)
     }
 
     /// La pochette est celle du premier titre, comme sur Android ; sans elle,

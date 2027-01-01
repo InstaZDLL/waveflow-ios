@@ -122,6 +122,14 @@ protocol CatalogSource: AnyObject {
     /// « n'existe plus », ce qu'un relais en panne ne sait pas.
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail
 
+    /// `GET /api/v2/queue` : la file que le serveur garde pour le compte, le
+    /// plus souvent laissée par un autre appareil (PL22) ; `nil` s'il n'en garde
+    /// pas, ou une file vide.
+    ///
+    /// `account`, la session et les redirections : comme
+    /// [lyrics(trackID:for:)].
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue?
+
     /// `POST /api/v2/shares` : crée un lien de partage, et rend son adresse,
     /// toujours **absolue** (PL20, PL21). Rejouée avec le même identifiant
     /// d'opération, la demande rend le même lien.

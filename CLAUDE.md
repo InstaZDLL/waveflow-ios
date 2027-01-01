@@ -33,11 +33,13 @@ des favoris, des notes, de « Reprendre » et de l'historique du serveur
 (`UI/Server/FavoriteCards.swift`), les règles des playlists du serveur
 (`UI/Server/ServerPlaylistRules.swift`) et ses playlists intelligentes
 (`UI/Server/SmartPlaylists.swift`, qui importe `Observation` lui-même), ses liens de partage
-(`UI/Server/ShareLinks.swift`, qui importe `Observation` lui-même), le cache
+(`UI/Server/ShareLinks.swift`, qui importe `Observation` lui-même), la file laissée ailleurs
+(`UI/Server/LeftQueueOffer.swift`, qui importe `Observation` lui-même), le cache
 disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
 `Server/SharedLoads.swift`), le résolveur des tickets de flux du lecteur
 (`Playback/StreamResolver.swift`), le suivi des signets au lecteur
-(`Playback/PlayerBookmarks.swift`, ses seuils dans `Model/BookmarkRules.swift`), et le socle des données personnelles du serveur
+(`Playback/PlayerBookmarks.swift`, ses seuils dans `Model/BookmarkRules.swift`), l'envoi de sa file
+(`Playback/PlayerQueueReports.swift`), et le socle des données personnelles du serveur
 (`Data/PersonalDataRepository.swift`, `Data/PersonalDataStore.swift`, qui importe `Observation`
 lui-même, `Data/InMemoryPersonalDataSource.swift`, `Server/SyncPayload.swift` ; ses types sont dans
 `Model/`), avec l'enregistrement de la session et ses fermetures pour effacer
@@ -79,8 +81,9 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift \
   WaveFlow/UI/Server/PersonalRules.swift WaveFlow/UI/Server/FavoriteCards.swift \
   WaveFlow/UI/Server/ServerPlaylistRules.swift WaveFlow/UI/Server/SmartPlaylists.swift \
-  WaveFlow/UI/Server/ShareLinks.swift \
+  WaveFlow/UI/Server/ShareLinks.swift WaveFlow/UI/Server/LeftQueueOffer.swift \
   WaveFlow/Playback/StreamResolver.swift WaveFlow/Playback/PlayerBookmarks.swift \
+  WaveFlow/Playback/PlayerQueueReports.swift \
   WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
   WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift \
   WaveFlow/Server/SessionRecord.swift WaveFlow/Server/ServerAddress.swift \
@@ -506,7 +509,8 @@ portant `not_found` la retire ; toute autre erreur arrête la relève sans rien 
 projection dont `playlists` vaut `nil` n'en a jamais reçu, ou les tient d'avant leurs pochettes (sous
 un autre nom de champ), et reprend un instantané : c'est le rattrapage des comptes synchronisés avant
 elles (PL6), et tout lot qui garderait une sorte de plus
-— partages et file de lecture sont ignorés, le curseur avance sans eux — devra faire de même.
+— les partages et la file de lecture du journal sont ignorés, le curseur avance sans eux — devra faire
+de même.
 La pastille **Playlists** (`ServerPlaylistsList`) montre celles du compte, puis ses **intelligentes**
 (`SmartPlaylists`, tenu par `CatalogStore` : en mémoire, liste relue à chaque ouverture de la
 pastille, page évaluée par le serveur à chaque ouverture). La page d'une playlist du compte lit ses
@@ -534,6 +538,19 @@ au changement de compte comme en quittant l'écran du serveur. L'adresse rendue 
 d'un autre hôte, au contraire d'un ticket : l'app la donne, elle ne l'ouvre pas. La feuille d'iOS est
 présentée par UIKit (`shareLinkHost`, une fois par pile), jamais logée dans une `.sheet`, où sa
 première ouverture tombait du haut de l'écran.
+**La file de lecture** (PL22 à PL37) passe d'un appareil à l'autre. Le lecteur envoie la sienne
+(`PlayerQueueReports`, écrit sur le modèle de `PlayerBookmarks`) quand une piste commence, à la pause et
+en quittant l'application, jamais sur une minuterie ni un saut, et seulement si quelque chose a bougé
+depuis le dernier envoi ; par la file d'écritures, cible `queue`, la suivante remplaçant celle jamais
+partie. `PersonalDataStore` y pose la **révision** qu'elle remplace : celle que le compte garde
+(`PersonalAccountData.playQueueRevision`), sinon celle lue au serveur juste avant ; posée avec la marque
+« essayée », elle ne change plus, un rejeu devant avoir le même corps. Remise, elle quitte la file dans la
+sauvegarde qui avance la révision, sans réveiller de relève. Un `412 queue_revision_moved` retire toutes
+les files en attente et oublie la révision : celle de l'autre appareil reste. Une file qui se vide n'efface
+rien au serveur : sur iOS, seul un compte quitté la vide. La pastille Playlists propose en tête la file
+que garde le serveur (`LeftQueueOffer`, tenu par `CatalogStore`, relue à chaque ouverture) ;
+`PlaybackController.resume(_:account:)` la reprend, sa position par `seek(to:)`, et un signet ne
+l'emporte que dans les 5 premières secondes.
 
 **Les écoutes envoyées au serveur** suivent N1 à N18 d'Android
 (`../waveflow-android/docs/ecoutes-vers-le-serveur.md`), N17 remplacée ;
@@ -682,7 +699,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-cinq suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-huit suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -740,7 +757,11 @@ page d'une playlist : illisible ou jamais reçue n'est pas vide, disparue sans �
 et place d'un titre lâché, feuille d'ajout) et
 `SmartPlaylistsTests` (liste et page relues à chaque ouverture, jamais sous une autre page ni un
 autre compte), `ShareLinksTests` (un lien par geste, le même à « Réessayer », 400 titres au plus,
-jamais donné sous un autre compte, adresse toujours absolue), avec
+jamais donné sous un autre compte, adresse toujours absolue), `PlayQueueSyncTests` (la file envoyée
+et sa révision : lue une fois puis tenue, rejeu au même corps, `412` qui laisse celle d'un autre
+appareil, serveur sans révision), `PlayerQueueReportsTests` (ce que le lecteur envoie, et rien tant que
+rien ne bouge) et `LeftQueueOfferTests` (la file laissée ailleurs, relue à chaque ouverture, et d'où elle
+reprend), avec
 `SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour
 effacer ajoutée avec la session fermée, retirée par la reconnexion au compte et par
 l'effacement, gardée par un renouvellement et une déconnexion simple, reprise arrêtée au
@@ -773,7 +794,7 @@ tardif qui met en pause, échéance lue dès qu'elle est atteinte, attente annul
 minuterie, textes), et `SillageRulesTests` (la pastille entre les durées ou dessous, selon le
 morceau et la taille de texte).
 
-Vingt-cinq exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Vingt-six exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -795,6 +816,8 @@ postées par le test —, effacement au terme, répétition depuis le début (la
 reprise et non à la pause, retour en arrière (saut, « précédent ») et rien sur un saut en avant
 ni en pause avant la reprise, répétition et morceau suivant, écoute partie au serveur seul, file
 orpheline sans signal même revenue à son compte et dont l'écoute reste au compte de la file),
+`RemoteQueueTests` (AVFoundation, la file envoyée au changement de piste, à la pause, en quittant
+l'application et au bout, et celle d'un autre appareil reprise à sa position ou au signet),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
 dossier), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USLT`/`SYLT` en ID3
 v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fichiers fabriqués
@@ -819,7 +842,7 @@ annule le test, et l'attente l'écoute ; aucun délai dans le helper.
 
 Le chargeur de ressources qui ne répond jamais (`NeverLoading`) appartient à chaque test, et
 les suites qui s'en servent (`PlaybackEndTests`, `RemotePlaybackTests`, `RemoteBookmarkTests`,
-`RemoteScrobbleTests`, `SleepTimerPlaybackTests`) sont des classes qui le lâchent dans leur `deinit` : il annule alors les
+`RemoteScrobbleTests`, `RemoteQueueTests`, `SleepTimerPlaybackTests`) sont des classes qui le lâchent dans leur `deinit` : il annule alors les
 demandes qu'il retenait. Une demande restée sans réponse bloque un fil d'AVFoundation même après
 la fin du test et la libération de l'item ; ces fils sont pris sur ceux que le système accorde
 au processus (64), les mêmes que ceux de Swift Testing, et une fois épuisés, tout le processus

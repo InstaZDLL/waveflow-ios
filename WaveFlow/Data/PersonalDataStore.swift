@@ -94,6 +94,11 @@ final class PersonalDataStore {
     /// elles y sont entrées.
     @ObservationIgnored private var refusedSinceReading: [String: Set<String>] = [:]
 
+    /// Les comptes dont le serveur ne compte pas les révisions de la file de
+    /// lecture (PL34). Jusqu'à la fin du processus : l'apprendre demande de lire
+    /// toute la file, titres compris, et un serveur se met à jour.
+    @ObservationIgnored private var unversionedPlayQueues: Set<String> = []
+
     /// Les titres rangés des playlists du compte ouvert que sa file modifie,
     /// sans ces modifications : chaque affichage les rejoue, et les relire de
     /// la base à chaque cœur touché décoderait des mégaoctets.
@@ -532,6 +537,16 @@ final class PersonalDataStore {
         return enqueue(write, under: account.storageKey)
     }
 
+    /// Envoie la file du lecteur, à la place de celle que le serveur garde
+    /// (PL24), sous `account` et aux conditions de
+    /// [setBookmark(trackID:at:as:epoch:)]. Hors ligne, elle remplace celle qui
+    /// attend encore.
+    @discardableResult
+    func sendPlayQueue(_ queue: PlayQueueWrite, as account: CatalogAccount, epoch: Int) -> Bool {
+        guard epoch == self.epoch(of: account) else { return false }
+        return enqueue(.playQueue(queue), under: account.storageKey)
+    }
+
     /// Le signet de la piste sous `account`, tel que l'affichage le montre ;
     /// `nil` sans signet, ou si `account` n'est pas le compte ouvert.
     func bookmark(trackID: String, under account: CatalogAccount) -> ServerBookmark? {
@@ -614,7 +629,9 @@ final class PersonalDataStore {
     /// Remet les écritures du compte ouvert, la plus ancienne d'abord, jusqu'à
     /// vider sa file ou au premier échec (D19) ; puis réveille la relève si
     /// l'une d'elles a été remise (D10) — même si la marque de la remise a
-    /// échoué ensuite —, ou si une playlist est à relire (PL11).
+    /// échoué ensuite —, ou si une playlist est à relire (PL11). Une file de
+    /// lecture n'en réveille aucune : rien ne la ramènerait à l'affichage, et il
+    /// en part une à chaque morceau.
     private func flushRound() async -> FlushOutcome {
         var wakesRefresh = false
         defer { if wakesRefresh { refresh() } }
@@ -632,16 +649,18 @@ final class PersonalDataStore {
             // elle-même n'a plus à partir (D8 bis).
             let epoch = epochs[key, default: 0]
             var markRefused = false
+            var write = pending.write
             let delivery: WriteDelivery
             do {
-                delivery = try await source.deliver(pending.write, operationID: pending.operationID, for: account) {
+                write = try await prepared(pending, holding: data.playQueueRevision, for: account)
+                delivery = try await source.deliver(write, operationID: pending.operationID, for: account) {
                     guard self.epochs[key, default: 0] == epoch else { return false }
                     // Juste avant l'envoi, la session obtenue : le serveur a
                     // pu l'appliquer même sans réponse, elle ne se remplace
                     // plus (D17). Remplacée ou retirée depuis sa lecture, elle
                     // ne part pas.
                     do {
-                        return try self.modify(key) { $0.writes.markTried(pending.id) }
+                        return try self.modify(key) { $0.writes.markTried(pending.id, sending: write) }
                     } catch {
                         markRefused = true
                         return false
@@ -667,6 +686,16 @@ final class PersonalDataStore {
                     wakesRefresh = noteAbandoned(pending.write, for: key) || wakesRefresh
                     retryDelay = Self.minRetryDelay
                     continue
+                case .overtaken:
+                    // PL33 : celles qui la suivent ont été décidées sur la même
+                    // file, qui n'est plus là. Celle de l'autre appareil reste,
+                    // et la prochaine relira la révision.
+                    guard (try? modify(key, { (data: inout PersonalAccountData) -> Void in
+                        data.writes.removePlayQueues()
+                        data.playQueueRevision = nil
+                    })) != nil else { return .failed }
+                    retryDelay = Self.minRetryDelay
+                    continue
                 case .conflict:
                     wakesRefresh = count(pending, for: key) { $0.renewOperation(pending.id) } || wakesRefresh
                     return .failed
@@ -678,6 +707,15 @@ final class PersonalDataStore {
 
             guard epochs[key, default: 0] == epoch else { continue }
             switch delivery {
+            case .delivered where write.playQueue != nil:
+                retryDelay = Self.minRetryDelay
+                // PL32, d'un bloc : si la sauvegarde échoue, elle repart telle
+                // quelle, et le serveur la reconnaît. Sans révision nommée, le
+                // serveur a avancé depuis on ne sait où.
+                guard (try? modify(key, { (data: inout PersonalAccountData) -> Void in
+                    data.writes.remove(pending.id)
+                    data.playQueueRevision = write.playQueue?.revision.map { $0 + 1 }
+                })) != nil else { return .failed }
             case .delivered, .created:
                 wakesRefresh = true
                 retryDelay = Self.minRetryDelay
@@ -695,6 +733,24 @@ final class PersonalDataStore {
                 if markRefused { return .failed }
             }
         }
+    }
+
+    /// Ce qui part pour `pending` : une file de lecture jamais essayée prend ici
+    /// la révision qu'elle remplace — celle que cet appareil tient, sinon celle
+    /// que le serveur rend à l'instant (PL29, PL31). Toute autre écriture part
+    /// telle quelle.
+    private func prepared(
+        _ pending: PendingWrite,
+        holding revision: Int64?,
+        for account: CatalogAccount,
+    ) async throws -> PersonalWrite {
+        guard !pending.wasTried, let queue = pending.write.playQueue else { return pending.write }
+        if let revision { return .playQueue(queue.replacing(revision: revision)) }
+        let key = account.storageKey
+        guard !unversionedPlayQueues.contains(key) else { return pending.write }
+        let current = try await source.playQueueRevision(for: account)
+        if current == nil { unversionedPlayQueues.insert(key) }
+        return .playQueue(queue.replacing(revision: current))
     }
 
     /// Compte un échec de `pending`, par `failure`, qui dit s'il était le
@@ -732,6 +788,10 @@ final class PersonalDataStore {
         /// Elle sort de la file.
         case abandoned
 
+        /// Une file de lecture décidée sur celle qu'un autre appareil a
+        /// remplacée : elle sort, et celles d'après avec elle.
+        case overtaken
+
         /// Un nouvel identifiant d'opération, et un essai compté.
         case conflict
 
@@ -750,6 +810,7 @@ final class PersonalDataStore {
         case is CancellationError: .blocked
         case ServerError.unauthorized, ServerError.forbidden: .blocked
         case ServerError.notFound, ServerError.validation: .abandoned
+        case ServerError.queueRevisionMoved where write.playQueue != nil: .overtaken
         // Jamais sur le 409 seul : `cursor_expired` n'a rien à faire ici, et
         // tombe avec les échecs comptés.
         case ServerError.operationConflict: .conflict

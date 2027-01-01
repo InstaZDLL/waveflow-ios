@@ -125,11 +125,13 @@ private struct CatalogHome: View {
             .onChange(of: view, initial: true) { _, view in
                 if view == .playlists || view == .favorites { personalData.refresh() }
             }
-            // Les intelligentes se lisent à part, à chaque ouverture de leur
-            // pastille (PL17) ; et sous un nouveau compte, qui les a oubliées
-            // pendant qu'elle est ouverte.
+            // Les intelligentes et la file laissée ailleurs se lisent à part, à
+            // chaque ouverture de leur pastille (PL17, PL22) ; et sous un nouveau
+            // compte, qui les a oubliées pendant qu'elle est ouverte.
             .onChange(of: SmartListOpening(view: view, account: catalog.account), initial: true) {
-                if view == .playlists { catalog.smartPlaylists.refresh() }
+                guard view == .playlists else { return }
+                catalog.smartPlaylists.refresh()
+                catalog.leftQueue.refresh()
             }
     }
 

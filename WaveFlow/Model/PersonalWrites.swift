@@ -2,7 +2,7 @@ import Foundation
 
 /// Une écriture vers le serveur, telle que l'utilisateur l'a faite : un
 /// favori posé ou retiré, une note, un signet posé ou effacé (D14), un geste
-/// sur une playlist (PL9).
+/// sur une playlist (PL9), la file de lecture (PL24).
 ///
 /// L'intention plutôt que la requête : la file garde ce que l'utilisateur a
 /// voulu, et [request] en tire le chemin et le corps au moment de partir.
@@ -24,6 +24,9 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
 
     /// Par [playlist(editing:)], qui refuse ce que le serveur refuserait.
     case playlist(PlaylistWrite)
+
+    /// La file du lecteur, qui remplace celle du serveur.
+    case playQueue(PlayQueueWrite)
 
     /// Pose (`true`) ou retire un favori ; `nil` pour un identifiant que le
     /// serveur ne prendrait pas.
@@ -71,6 +74,7 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
         case .setRating(let entity, _): "rating:\(entity.kind.rawValue):\(entity.id)"
         case .setBookmark(let trackID, _): "bookmark:\(trackID)"
         case .playlist(let write): write.target
+        case .playQueue: "queue"
         }
     }
 
@@ -79,7 +83,7 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
     /// (PL9).
     var replacesEarlier: Bool {
         switch self {
-        case .setFavorite, .setRating, .setBookmark: true
+        case .setFavorite, .setRating, .setBookmark, .playQueue: true
         case .playlist(let write): write.replacesEarlier
         }
     }
@@ -107,6 +111,8 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
         case .setBookmark(let trackID, nil):
             WriteRequest(method: "DELETE", path: "bookmarks/\(trackID)", body: nil)
         case .playlist(let write):
+            write.request
+        case .playQueue(let write):
             write.request
         }
     }
@@ -156,7 +162,8 @@ nonisolated struct PendingWrite: Codable, Hashable, Sendable, Identifiable {
     /// d'abord (D19), et la relève retire les remises jusqu'à un rang (D16).
     let id: Int64
 
-    let write: PersonalWrite
+    /// Ne change plus une fois essayée ([WriteQueue.markTried(_:sending:)]).
+    fileprivate(set) var write: PersonalWrite
 
     /// Tiré à l'entrée en file et envoyé à chaque essai : une écriture reçue
     /// sans que la réponse revienne ne s'applique pas deux fois (D15).
@@ -242,11 +249,14 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
 
     /// La marque « essayée », posée juste avant l'envoi (D17).
     ///
+    /// - Parameter write: ce qui part, si c'est plus que ce qui attendait : la
+    ///   file de lecture, avec la révision qu'elle remplace (PL31).
     /// - Returns: `false` si elle a quitté la file — remplacée, abandonnée,
     ///   effacée avec son compte : elle ne part pas.
-    mutating func markTried(_ id: Int64) -> Bool {
+    mutating func markTried(_ id: Int64, sending write: PersonalWrite? = nil) -> Bool {
         guard let index = index(of: id) else { return false }
         items[index].wasTried = true
+        if let write { items[index].write = write }
         return true
     }
 
@@ -260,6 +270,12 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     /// L'abandonne : elle quitte la file et l'affichage (D20).
     mutating func remove(_ id: Int64) {
         items.removeAll { $0.id == id }
+    }
+
+    /// Retire toutes les files de lecture : un autre appareil a remplacé
+    /// celle sur laquelle elles ont été décidées (PL33).
+    mutating func removePlayQueues() {
+        items.removeAll { $0.write.playQueue != nil }
     }
 
     /// Un 409 `conflict` : un nouvel identifiant, et un essai compté (D20).

@@ -15,7 +15,7 @@ Le socle — projection, relève, file d'écritures — est celui de
 | K2, écouter : liste, page, playlists intelligentes | PL1, PL2, PL17, PL18, et la lecture de PL14 | fait |
 | K3, modifier : écritures, superposition, ajout | PL8 à PL16 | fait |
 | K4, partager | PL19 à PL21, et le bouton « Partager le lien » de PL14 | fait |
-| K5, la file de lecture laissée ailleurs, et sa révision | PL22 à PL27, PL29 à PL37 | à faire |
+| K5, la file de lecture laissée ailleurs, et sa révision | PL22 à PL27, PL29 à PL37 | fait |
 
 Trois choix du mainteneur, le 1er janvier 2027 :
 
@@ -193,8 +193,47 @@ instantané.
 - **Un titre disparu se dit** (`404` portant `not_found`) ; le `404` d'un
   relais reste un échec ordinaire.
 
+## Ce qu'iOS adapte pour la file de lecture
+
+- **Rien n'efface la file au serveur.** Le vidage de PL25 et PL30 vient, sur
+  Android, des titres retirés un à un de la file. iOS n'a pas ce geste : la
+  file ne s'y vide que quand son compte est quitté (session fermée, autre
+  compte). Envoyer ce vidage effacerait, à la reconnexion, ce que les autres
+  appareils ont à reprendre. Le jour où un geste videra la file, PL25 et PL30
+  seront à porter avec lui.
+- **Rien ne repart si rien n'a bougé.** L'arrêt du service d'Android est ici le
+  passage en arrière-plan et la fin de l'application. Le premier est fréquent :
+  une app en pause depuis le matin, rouverte puis quittée, remettrait sa vieille
+  file à la place de celle jouée ailleurs entre-temps. La révision ne l'évite
+  qu'une fois, puisqu'un `412` la fait oublier (PL33). La pause et la sortie
+  n'envoient donc que ce qui a changé depuis le dernier envoi ; une piste qui
+  commence part toujours.
+- **Une file remise quitte la file d'écritures aussitôt**, dans la sauvegarde
+  qui avance la révision (PL32). Android la garde « remise » jusqu'à la relève
+  que la remise réveille ; rien ne la ramènerait à l'affichage, et il en part une
+  à chaque morceau : iOS ne réveille pas de relève pour elle.
+- **La révision vit dans l'enregistrement du compte**, avec la file
+  d'écritures, et non dans une table à part (PL36, PL37) : c'est la même
+  sauvegarde, et l'effacement du compte l'emporte.
+- **Une file reprise à son signet part à la position du signet**, celle où la
+  piste commence vraiment.
+- **Au bout de la file, le dernier titre part à 0:00**, comme l'écran le
+  montre ; il se reprendrait sinon à sa dernière seconde.
+- **Le nom de l'appareil est « iPhone »** : iOS ne donne plus le nom choisi par
+  l'utilisateur sans une autorisation d'Apple. Deux iPhone ne se distinguent
+  donc pas.
+
+Mesuré sur un Mac M2, en release, pour une file de 10 000 titres, le plafond du
+serveur : 390 Ko dans l'enregistrement du compte tant qu'elle attend, et 4 ms
+sur le main actor pour la mettre en file, hors écriture de la base. Mesure faite
+à la main, hors du dépôt ; un iPhone n'a pas été mesuré.
+
 ## Ce qui n'est pas éprouvé
 
+- **La file entre deux vrais appareils** : ni l'envoi, ni le `412`, ni la
+  reprise n'ont été essayés contre un vrai serveur.
+- **L'envoi quand iOS suspend l'application** aussitôt en arrière-plan : la file
+  est sur disque, et part au retour si la requête n'a pas eu le temps.
 - **La feuille de partage**, qu'aucun test n'atteint : son ouverture, le lien
   oublié pendant qu'elle se prépare et celui qui en remplace un autre ont été
   essayés au simulateur seulement (iOS 27.2). L'oubli en quittant l'écran du

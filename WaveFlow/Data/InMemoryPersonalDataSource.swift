@@ -45,6 +45,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         case changes(after: Int64, limit: Int)
         case playlist(id: String)
         case acknowledge(cursor: Int64)
+        case playQueueRevision
         case deliver(target: String, operationID: UUID)
     }
 
@@ -61,6 +62,10 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     /// Les pistes que les playlists gardent sans les montrer : fichier disparu,
     /// bibliothèque dont le compte n'est pas membre.
     var hiddenTrackIDs: Set<String> = []
+
+    /// Faux : un serveur d'avant la révision de la file de lecture. Il ne la
+    /// rend pas, et ignore celle qu'on lui nomme.
+    var hasPlayQueueRevisions = true
 
     /// Les curseurs sous ce plancher ont été purgés : `changes` depuis l'un
     /// d'eux répond `.cursorExpired`. Le serveur d'aujourd'hui ne purge pas,
@@ -89,7 +94,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
 
     /// Les sortes d'appels, pour [fail(_:with:)].
     enum CallKind: Hashable, Sendable {
-        case snapshot, changes, playlist, acknowledge, deliver
+        case snapshot, changes, playlist, acknowledge, playQueueRevision, deliver
     }
 
     /// Les accusés reçus, par compte.
@@ -171,6 +176,12 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         acknowledgements[account, default: []].append(cursor)
     }
 
+    func playQueueRevision(for account: CatalogAccount) async throws -> Int64? {
+        try await answer(.playQueueRevision, kind: .playQueueRevision, for: account)
+        guard let queue = states[account]?.playQueue else { return 0 }
+        return hasPlayQueueRevisions ? queue.revision : nil
+    }
+
     func deliver(
         _ write: PersonalWrite,
         operationID: UUID,
@@ -235,6 +246,17 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             action: submission ? "append" : "upsert",
             payload: ["track_id": .string(trackID), "submission": .bool(submission), "played_at": .integer(at)],
         )
+    }
+
+    /// Laisse une file de lecture sous `account`, sans nommer de révision : le
+    /// serveur la prend toujours.
+    func setPlayQueue(_ queue: PlayQueueWrite, by account: CatalogAccount) {
+        try? apply(.playQueue(queue), operationID: UUID(), for: account)
+    }
+
+    /// La file de lecture que le serveur garde pour `account`, et sa révision.
+    func playQueue(of account: CatalogAccount) -> (queue: PlayQueueWrite, revision: Int64)? {
+        states[account]?.playQueue
     }
 
     /// Crée ou modifie la playlist `id` sous `account` : son événement donne
@@ -359,6 +381,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         var history: [Listen] = []
         var bookmarks: [Bookmark] = []
         var playlists: [Playlist] = []
+        var playQueue: (queue: PlayQueueWrite, revision: Int64)?
         /// L'intention de chaque opération appliquée, et la playlist qu'elle a
         /// touchée.
         var operations: [UUID: (intent: String, playlistID: String?)] = [:]
@@ -503,6 +526,28 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             try ensureKnown(trackID)
             state.bookmarks.removeAll { $0.trackID == trackID }
             record(account, entityType: "bookmark", entityID: trackID, action: "delete", payload: ["track_id": .string(trackID)])
+        case .playQueue(let queue):
+            let revision = state.playQueue?.revision ?? 0
+            // Avant les pistes, comme le serveur ; un refus ne retient pas
+            // l'opération.
+            if hasPlayQueueRevisions, let replaced = queue.revision, replaced != revision {
+                throw ServerError.queueRevisionMoved
+            }
+            try queue.trackIDs.forEach(ensureKnown)
+            state.playQueue = (queue, revision + 1)
+            record(
+                account,
+                entityType: "queue",
+                entityID: account.username,
+                action: "upsert",
+                payload: [
+                    "track_ids": .array(queue.trackIDs.map(JSONValue.string)),
+                    "current": .string(queue.currentID),
+                    "position_ms": .integer(queue.positionMs),
+                    "client": queue.client.map(JSONValue.string) ?? .null,
+                    "revision": .integer(revision + 1),
+                ],
+            )
         case .playlist:
             break
         }

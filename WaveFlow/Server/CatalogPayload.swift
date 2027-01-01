@@ -280,3 +280,24 @@ nonisolated struct SmartPlaylistPayload: Decodable, Sendable {
         case songCount = "song_count"
     }
 }
+
+/// `QueueItem` : la file de lecture gardée pour le compte. Le serveur répond
+/// `null` s'il n'en a jamais reçu.
+nonisolated struct PlayQueuePayload: Decodable, Sendable {
+
+    /// Une des pistes de `songs`, ou `null`.
+    let current: String?
+    let positionMs: Int64
+    let changedBy: String?
+    let songs: [SongPayload]
+
+    var queue: LeftQueue? {
+        LeftQueue(songs: songs.map(\.song), currentID: current, positionMs: positionMs, client: changedBy)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case current, songs
+        case positionMs = "position_ms"
+        case changedBy = "changed_by"
+    }
+}

@@ -694,6 +694,8 @@ private final class StubbornSearchSource: CatalogSource {
         throw ServerError.notFound
     }
 
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? { nil }
+
     func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
         throw ServerError.notFound
     }
@@ -797,6 +799,8 @@ private final class ScriptedPagesSource: CatalogSource {
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
         throw ServerError.notFound
     }
+
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? { nil }
 
     func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
         throw ServerError.notFound

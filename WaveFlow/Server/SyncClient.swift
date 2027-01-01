@@ -81,6 +81,20 @@ extension CatalogClient: PersonalDataSource {
         }
     }
 
+    func playQueueRevision(for account: CatalogAccount) async throws -> Int64? {
+        try guarded(account)
+        let (payload, _): (PlayQueueRevisionPayload?, ServerAddress) = try await call(
+            "GET",
+            "queue",
+            heldBy: account,
+            // Les échecs se lisent comme ceux de l'envoi qui suit : une session
+            // indisponible ou un relais ne comptent pas d'essai (PL31).
+            request: OutgoingRequest(separatesSessionFailures: true, refusesRedirects: true),
+        )
+        guard let payload else { return 0 }
+        return payload.revision
+    }
+
     func deliver(
         _ write: PersonalWrite,
         operationID: UUID,

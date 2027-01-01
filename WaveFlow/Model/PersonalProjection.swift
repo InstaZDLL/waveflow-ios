@@ -246,6 +246,9 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
             case .playlist(.add), .playlist(.remove), .playlist(.move):
                 // Dans l'ordre de la file, par [WriteQueue.songs(_:ofPlaylist:)].
                 break
+            case .playQueue:
+                // Rien ne la montre : elle n'est lue que pour la reprendre.
+                break
             }
         }
         let edited = writes.editedPlaylistIDs

@@ -53,6 +53,10 @@ private final class LatePlaylistSource: PersonalDataSource {
         try await server.acknowledge(cursor: cursor, for: account, beforeSending: beforeSending)
     }
 
+    func playQueueRevision(for account: CatalogAccount) async throws -> Int64? {
+        try await server.playQueueRevision(for: account)
+    }
+
     func deliver(
         _ write: PersonalWrite,
         operationID: UUID,

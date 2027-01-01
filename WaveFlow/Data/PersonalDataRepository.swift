@@ -24,6 +24,11 @@ nonisolated struct PersonalAccountData: Codable, Equatable, Sendable {
     /// curseur, qui avance sans elles : oubliées, rien ne les ramènerait.
     var duePlaylists: Set<String> = []
 
+    /// La révision de la file de lecture que cet appareil a laissée au serveur
+    /// (PL29) ; `nil` s'il n'en sait rien. Rangée avec la file d'écritures :
+    /// une remise retire l'une et avance l'autre d'un bloc (PL32, PL36).
+    var playQueueRevision: Int64?
+
     init(cursor: Int64? = nil, projection: PersonalProjection = PersonalProjection(), writes: WriteQueue = WriteQueue()) {
         self.cursor = cursor
         self.projection = projection
@@ -37,6 +42,7 @@ nonisolated struct PersonalAccountData: Codable, Equatable, Sendable {
         projection = try container.decode(PersonalProjection.self, forKey: .projection)
         writes = try container.decode(WriteQueue.self, forKey: .writes)
         duePlaylists = try container.decodeIfPresent(Set<String>.self, forKey: .duePlaylists) ?? []
+        playQueueRevision = try container.decodeIfPresent(Int64.self, forKey: .playQueueRevision)
     }
 
     /// Rend due la playlist de `write`, un geste abandonné : elle n'est plus
@@ -62,12 +68,15 @@ nonisolated struct PersonalAccountData: Codable, Equatable, Sendable {
             return try decoder.decode(PersonalAccountData.self, from: payload)
         } catch {
             let queue = try decoder.decode(QueueOnly.self, from: payload)
-            return PersonalAccountData(writes: queue.writes)
+            var data = PersonalAccountData(writes: queue.writes)
+            data.playQueueRevision = queue.playQueueRevision
+            return data
         }
     }
 
     private struct QueueOnly: Decodable {
         let writes: WriteQueue
+        let playQueueRevision: Int64?
     }
 }
 
