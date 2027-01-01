@@ -16,7 +16,8 @@ extension View {
 }
 
 /// Le bouton de la barre d'une page d'album ou de playlist ; une attente à sa
-/// place tant que le serveur crée un lien, celui d'un titre de la page compris.
+/// place tant qu'un lien se crée et que sa feuille se prépare, celui d'un titre
+/// de la page compris.
 struct ShareLinkButton: View {
 
     let songs: [RemoteSong]
@@ -59,7 +60,7 @@ private struct ShareLinkHost: ViewModifier {
                 Text(failure.message)
             }
             .background {
-                ShareSheet(link: shares.link, onFinish: shares.closeLink)
+                ShareSheet(link: shares.link, onAppear: shares.sheetAppeared, onFinish: shares.closeLink)
                     .accessibilityHidden(true)
             }
             // De retour aux onglets de l'appareil, la feuille n'a plus d'écran,
@@ -79,11 +80,13 @@ private struct ShareLinkHost: ViewModifier {
 private struct ShareSheet: UIViewControllerRepresentable {
 
     let link: SharedLink?
+    let onAppear: (SharedLink) -> Void
     let onFinish: (SharedLink) -> Void
 
     final class Coordinator {
         var sheet: UIActivityViewController?
         var shown: SharedLink?
+        var onAppear: (SharedLink) -> Void = { _ in }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -99,6 +102,7 @@ private struct ShareSheet: UIViewControllerRepresentable {
         let coordinator = context.coordinator
         guard link != coordinator.shown else { return }
         coordinator.shown = link
+        coordinator.onAppear = onAppear
         Self.close(coordinator.sheet)
         coordinator.sheet = nil
         guard let link else { return }
@@ -150,7 +154,10 @@ private struct ShareSheet: UIViewControllerRepresentable {
             // premier partage, et ne la dit présentée qu'ensuite : rien ne
             // pouvait la fermer. Son lien oublié ou remplacé entre-temps, elle
             // laisse la place à la suivante, que sa venue a pu faire ignorer.
-            guard coordinator.sheet !== sheet else { return }
+            guard coordinator.sheet !== sheet else {
+                if let link = coordinator.shown { coordinator.onAppear(link) }
+                return
+            }
             sheet.presentingViewController?.dismiss(animated: true) {
                 if let next = coordinator.sheet { present(next, from: host, coordinator) }
             }

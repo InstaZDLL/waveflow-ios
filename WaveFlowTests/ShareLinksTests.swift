@@ -34,7 +34,6 @@ struct ShareLinksTests {
         #expect(shares.isCreating)
         await shares.task?.value
 
-        #expect(!shares.isCreating)
         #expect(shares.link == SharedLink(url: URL(string: "https://music.exemple.com/share/lien-1")!, name: "Été"))
         #expect(shares.failure == nil)
         let request = try #require(requests(source).first)
@@ -73,6 +72,7 @@ struct ShareLinksTests {
             canRetry: true,
         ))
         #expect(shares.link == nil)
+        #expect(!shares.isCreating)
 
         // L'alerte se ferme avant l'action de son bouton.
         source.failure = nil
@@ -85,6 +85,8 @@ struct ShareLinksTests {
         #expect(shares.link?.name == "Été")
         #expect(Set(requests(source).map(\.operationID)).count == 1)
 
+        // Feuille fermée, le même partage est un nouveau geste.
+        if let link = shares.link { shares.closeLink(link) }
         shares.share([a], named: "Été", as: first)
         await shares.task?.value
         #expect(Set(requests(source).map(\.operationID)).count == 2)
@@ -125,6 +127,39 @@ struct ShareLinksTests {
 
         #expect(requests(source).map(\.trackIDs) == [["a", "b"], ["a"]])
         #expect(shares.link?.name == "A")
+    }
+
+    /// Le lien prêt, sa feuille se prépare encore, des secondes au premier
+    /// partage : le même appui n'en fait pas un second, et l'attente se voit
+    /// jusqu'à ce qu'elle paraisse.
+    @Test func repeatedTapBeforeTheSheetMakesOneLink() async throws {
+        let (shares, source) = opened()
+        shares.share([a, b], named: "Été", as: first)
+        await shares.task?.value
+        let link = try #require(shares.link)
+        #expect(shares.isCreating)
+
+        shares.share([a, b], named: "Été", as: first)
+        await shares.task?.value
+        #expect(requests(source).count == 1)
+        #expect(shares.link == link)
+
+        // La venue tardive d'une autre feuille ne finit pas cette attente.
+        shares.sheetAppeared(for: SharedLink(url: link.url.appending(path: "autre"), name: "Autre"))
+        #expect(shares.isCreating)
+        shares.sheetAppeared(for: link)
+        #expect(!shares.isCreating)
+        #expect(shares.link == link)
+    }
+
+    /// Une feuille fermée sans s'être dite à l'écran finit aussi l'attente.
+    @Test func closedSheetEndsTheWait() async throws {
+        let (shares, _) = opened()
+        shares.share(a, as: first)
+        await shares.task?.value
+
+        shares.closeLink(try #require(shares.link))
+        #expect(!shares.isCreating)
     }
 
     /// Un lien demandé ou prêt sous un compte ne se donne pas sous un autre.

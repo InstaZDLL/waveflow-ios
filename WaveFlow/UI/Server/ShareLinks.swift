@@ -32,10 +32,12 @@ final class ShareLinks {
 
     private(set) var failure: ShareFailure?
 
-    /// Vrai tant que le serveur crée un lien.
+    /// Vrai tant que le serveur crée un lien, puis qu'iOS en prépare la feuille.
     var isCreating: Bool { creating != nil }
 
-    /// La demande en vol, et celle que « Réessayer » reprend.
+    /// La demande en cours, gardée jusqu'à ce que sa feuille paraisse : iOS met
+    /// des secondes à préparer la première, et un second appui ferait entre-temps
+    /// un second lien public. Puis celle que « Réessayer » reprend.
     private var creating: Demand?
     @ObservationIgnored private var failed: Demand?
 
@@ -104,10 +106,18 @@ final class ShareLinks {
         create(failed)
     }
 
+    /// La feuille de `shown` est à l'écran : l'attente est finie, sauf si un
+    /// autre partage a commencé depuis.
+    func sheetAppeared(for shown: SharedLink) {
+        if link == shown { creating = nil }
+    }
+
     /// La feuille de `closed` s'est fermée. Un autre lien a pu arriver depuis,
     /// dont la feuille doit s'ouvrir.
     func closeLink(_ closed: SharedLink) {
-        if link == closed { link = nil }
+        guard link == closed else { return }
+        link = nil
+        creating = nil
     }
 
     /// L'alerte s'est fermée. « Réessayer » la ferme aussi, et rien ne dit
@@ -125,15 +135,15 @@ final class ShareLinks {
                 outcome = .failure(error)
             }
             guard !Task.isCancelled, let self else { return }
-            self.creating = nil
             switch outcome {
             case .success(let url):
                 self.link = SharedLink(url: url, name: demand.name)
             // La connexion n'est plus celle du compte : il va changer ici
             // aussi, et personne n'a rien refusé.
             case .failure(is CancellationError):
-                break
+                self.creating = nil
             case .failure(let error):
+                self.creating = nil
                 self.failed = demand
                 self.failure = Self.failure(for: error)
             }

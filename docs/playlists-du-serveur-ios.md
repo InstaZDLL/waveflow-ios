@@ -174,9 +174,12 @@ instantané.
 - **Le lien s'ouvre dans la feuille de partage** (PL19), sous le nom de ce
   qu'il partage, titre seul compris ; la description envoyée au serveur, elle,
   reste celle d'Android. « Copier » y est toujours.
-- **Un seul partage à la fois**, et un second appui sur le même pendant
-  l'attente n'en crée pas un autre. Un autre partage remplace le premier : le
+- **Un seul partage à la fois**, et un second appui sur le même avant que sa
+  feuille paraisse n'en crée pas un autre. Un autre partage remplace le premier : le
   lien du premier, s'il est né au serveur, n'est donné à personne.
+- **Une playlist intelligente ne se partage pas en entier**, comme sur Android,
+  dont la page n'a que Lire et Aléatoire (PL17). Chacun de ses titres se partage
+  depuis son menu.
 - **Quitter l'écran du serveur abandonne la demande**, comme changer de compte
   (PL21) : la feuille s'ouvrirait sinon sur la bibliothèque de l'appareil, ou
   d'elle-même au retour.
