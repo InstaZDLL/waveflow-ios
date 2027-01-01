@@ -259,8 +259,9 @@ private struct PersonalToolbar: ViewModifier {
 // MARK: - Les lignes de piste
 
 /// Une ligne de piste du serveur, avec son menu : « Ajouter aux favoris » ou
-/// « Retirer des favoris », et « Noter… » (D24, D25). Pas de cœur sur la
-/// ligne. Sans vue prête du compte montré, pas de menu du tout — un menu vide
+/// « Retirer des favoris », « Noter… » (D24, D25) et « Ajouter à une
+/// playlist… » (PL15), précédés sur la page d'une playlist de ce qu'on y fait
+/// du titre ([playlistActions]). Pas de cœur sur la ligne. Sans vue prête du compte montré, pas de menu du tout — un menu vide
 /// promettrait des gestes qu'il n'a pas.
 struct RemoteTrackRow: View {
 
@@ -273,10 +274,13 @@ struct RemoteTrackRow: View {
     var isCurrent = false
     var artwork: (url: URL?, seed: String)?
     var action: (() -> Void)?
+    /// Ce que la page d'une playlist modifiable fait de ce titre (PL14).
+    var playlistActions: PlaylistEntryActions?
 
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRating) private var openRating
     @Environment(\.favoriteRefused) private var favoriteRefused
+    @Environment(\.pickServerPlaylist) private var pickPlaylist
 
     var body: some View {
         let entity = ServerEntity(.track, id: song.id)
@@ -289,11 +293,29 @@ struct RemoteTrackRow: View {
                 artwork: artwork,
                 action: action,
             ) {
+                if let playlistActions {
+                    if let moveUp = playlistActions.moveUp {
+                        Button("Monter", systemImage: "arrow.up", action: moveUp)
+                    }
+                    if let moveDown = playlistActions.moveDown {
+                        Button("Descendre", systemImage: "arrow.down", action: moveDown)
+                    }
+                    Button(
+                        "Retirer de la playlist…",
+                        systemImage: "minus.circle",
+                        role: .destructive,
+                        action: playlistActions.remove,
+                    )
+                    Divider()
+                }
                 Button(marks.favoriteActionLabel, systemImage: marks.isFavorite ? "heart.slash" : "heart") {
                     if !personalData.toggleFavorite(entity, as: marks.account) { favoriteRefused(()) }
                 }
                 Button("Noter…", systemImage: "star") {
                     openRating(RatingTarget(entity: entity, title: song.title, account: marks.account))
+                }
+                Button("Ajouter à une playlist…", systemImage: "text.badge.plus") {
+                    pickPlaylist(PlaylistPickTarget(song: song, account: marks.account))
                 }
             }
         } else {

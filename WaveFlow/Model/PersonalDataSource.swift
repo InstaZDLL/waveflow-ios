@@ -72,8 +72,9 @@ extension PersonalDataSource {
 /// Ce qu'est devenue une écriture envoyée.
 nonisolated enum WriteDelivery: Equatable, Sendable {
 
-    /// Le serveur en a confirmé la remise : `204`, la seule réponse de ses
-    /// routes d'écriture. Tout autre `2xx` lève `ServerError.unexpected`.
+    /// Le serveur en a confirmé la remise, par la réponse qu'attend l'écriture
+    /// ([WriteAnswer]) : un `204`, ou la playlist modifiée. Tout autre `2xx`
+    /// lève `ServerError.unexpected`.
     case delivered
 
     /// Retirée de la file avant de partir : rien n'a été envoyé.

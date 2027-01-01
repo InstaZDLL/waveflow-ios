@@ -18,8 +18,9 @@ nonisolated enum ServerPlaylistsBody: Equatable, Sendable {
     /// Ni playlist du compte, ni intelligente.
     case empty
 
-    /// Les playlists du compte, puis les intelligentes sous leur intitulé.
-    case lists(OwnPlaylists, smart: [ServerSmartPlaylist])
+    /// Celles créées ici et pas encore ramenées (PL13), les playlists du
+    /// compte, puis les intelligentes sous leur intitulé.
+    case lists(OwnPlaylists, pending: [PendingServerPlaylist] = [], smart: [ServerSmartPlaylist])
 }
 
 /// Les playlists du compte, à leur place dans la liste. À part des
@@ -55,6 +56,37 @@ nonisolated enum ServerPlaylistPage: Equatable, Sendable {
     case ready(ServerPlaylist, [RemoteSong])
 }
 
+/// Un titre d'une playlist, à sa place. Son identité le suit quand la liste
+/// bouge : la position seule ferait changer le contenu des lignes sous le
+/// doigt, l'identifiant seul se répéterait avec un doublon. C'est donc son
+/// rang parmi ses doubles.
+nonisolated struct PlaylistEntry: Hashable, Sendable, Identifiable {
+
+    struct ID: Hashable, Sendable {
+        let trackID: String
+        let occurrence: Int
+    }
+
+    let id: ID
+    let position: Int
+    let song: RemoteSong
+}
+
+/// Ce que montre la feuille « Ajouter à une playlist » (PL15).
+nonisolated enum PlaylistPicker: Equatable, Sendable {
+
+    /// Les playlists où ajouter ; `nil` tant que le serveur n'en a donné
+    /// aucune : en créer une reste possible.
+    case shown([ServerPlaylist]?)
+
+    /// Le temps d'un chargement, elle se cache, et revient avec lui.
+    case hidden
+
+    /// Session fermée ou autre compte : elle se ferme pour de bon, comme
+    /// « Noter… ».
+    case closed
+}
+
 nonisolated enum ServerPlaylistRules {
 
     // MARK: - La pastille
@@ -77,6 +109,7 @@ nonisolated enum ServerPlaylistRules {
     ) -> ServerPlaylistsBody {
         guard let shownAccount else { return state == .loading ? .loading : .signedOut }
         let own: OwnPlaylists
+        var pending: [PendingServerPlaylist] = []
         switch state {
         case .signedOut: return .signedOut
         case .loading: own = .loading
@@ -84,13 +117,14 @@ nonisolated enum ServerPlaylistRules {
         case .ready(let view):
             if view.account != shownAccount {
                 own = .loading
-            } else if let playlists = view.playlists {
-                own = .playlists(playlists)
             } else {
-                own = isRefreshing ? .loading : .neverReceived
+                pending = view.pendingPlaylists
+                own = view.playlists.map(OwnPlaylists.playlists) ?? (isRefreshing ? .loading : .neverReceived)
             }
         }
-        if case .playlists(let smart) = smart, !smart.isEmpty { return .lists(own, smart: smart) }
+        if case .playlists(let smart) = smart, !smart.isEmpty { return .lists(own, pending: pending, smart: smart) }
+        // Une création en attente dit déjà que le compte n'est pas vide.
+        if !pending.isEmpty { return .lists(own, pending: pending, smart: []) }
         if own == .loading { return .loading }
         guard own == .playlists([]) else { return .lists(own, smart: []) }
         // « Aucune » demande les deux réponses : les intelligentes
@@ -102,10 +136,60 @@ nonisolated enum ServerPlaylistRules {
         }
     }
 
+    /// Le compte sous lequel créer ou modifier une playlist : celui que l'écran
+    /// montre, sa vue prête ; `nil` sinon, et rien ne s'offre.
+    static func editingAccount(in state: PersonalDataState, shownAccount: CatalogAccount?) -> CatalogAccount? {
+        guard let shownAccount, state.view?.account == shownAccount else { return nil }
+        return shownAccount
+    }
+
+    /// « En attente · 1 titre » : créée ici, le serveur ne l'a pas encore
+    /// rendue.
+    static func subtitle(of playlist: PendingServerPlaylist) -> String {
+        "En attente · \(trackCountLabel(playlist.songCount))"
+    }
+
     /// « Intelligente · 12 titres », ou « Intelligente » tant que le serveur
     /// ne l'a pas évaluée pour ce compte.
     static func subtitle(of playlist: ServerSmartPlaylist) -> String {
         ["Intelligente", playlist.songCount.map(trackCountLabel)].compactMap(\.self).joined(separator: " · ")
+    }
+
+    // MARK: - Modifier
+
+    /// La feuille d'ajout ouverte sous `account`, devant `state`.
+    static func picker(openedUnder account: CatalogAccount, in state: PersonalDataState) -> PlaylistPicker {
+        switch state {
+        case .signedOut: .closed
+        case .loading, .unreadable: .hidden
+        case .ready(let view): view.account == account ? .shown(view.playlists) : .closed
+        }
+    }
+
+    /// Les lignes d'une playlist, chacune avec son identité.
+    static func entries(_ songs: [RemoteSong]) -> [PlaylistEntry] {
+        var seen: [String: Int] = [:]
+        return songs.enumerated().map { position, song in
+            let occurrence = seen[song.id, default: 0]
+            seen[song.id] = occurrence + 1
+            return PlaylistEntry(id: .init(trackID: song.id, occurrence: occurrence), position: position, song: song)
+        }
+    }
+
+    /// Où s'affichera la ligne `from` lâchée devant la ligne `offset`, comme le
+    /// donne `onMove` : il compte avant le retrait, le serveur après.
+    static func destination(movingFrom from: Int, toOffset offset: Int) -> Int {
+        offset > from ? offset - 1 : offset
+    }
+
+    /// Ce que dit un geste qui n'a rien écrit ; `nil` s'il a été pris.
+    static func message(for result: PlaylistEditResult) -> String? {
+        switch result {
+        case .accepted: nil
+        case .changed: "La playlist vient de changer. Vérifie-la, puis recommence."
+        case .invalidName: "Ce nom est trop long : \(PersonalWrite.maxPlaylistNameLength) caractères au plus."
+        case .refused: "La modification n'a pas pu être enregistrée."
+        }
     }
 
     // MARK: - Les pages

@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// Les titres se lisent à l'ouverture, puis seulement quand ils ont pu changer
 /// (`PersonalDataStore.playlistSongsRevision`) : une relève qui ramène la
-/// playlist modifiée ailleurs la met à jour sous les yeux.
+/// playlist modifiée ailleurs la met à jour sous les yeux, un geste d'ici
+/// aussi.
 struct ServerPlaylistScreen: View {
 
     let playlistId: String
@@ -41,12 +42,13 @@ struct ServerPlaylistScreen: View {
                 )
                 .navigationTitle("Playlist")
             case .ready(let playlist, let songs):
-                PlaylistSongsPage(
-                    name: playlist.name,
-                    subtitle: nil,
+                EditablePlaylistPage(
+                    playlist: playlist,
                     songs: songs,
-                    emptyTitle: "Playlist vide.",
-                    emptyDetail: "Ajoute-lui des titres depuis le serveur.",
+                    account: ServerPlaylistRules.editingAccount(in: personalData.state, shownAccount: catalog.account),
+                    // Relus sans attendre `onChange` : une ligne lâchée
+                    // reviendrait à sa place le temps d'une image.
+                    songsEdited: { self.songs = read() },
                 )
             }
         }
@@ -72,6 +74,130 @@ struct ServerPlaylistScreen: View {
         let account: CatalogAccount?
         let revision: Int
     }
+}
+
+/// La page d'une playlist du compte, prête, et ce qui la modifie (PL14) :
+/// « Renommer » et « Supprimer » dans sa barre, « Monter », « Descendre » et
+/// « Retirer » dans le menu d'un titre, et le glisser d'iOS sous « Modifier »,
+/// comme une playlist de l'appareil.
+///
+/// Ses dialogues vivent avec elle : partie avec une relève, la playlist les
+/// emporte, et revenue, elle ne les rouvre pas sur une position dépassée.
+private struct EditablePlaylistPage: View {
+
+    let playlist: ServerPlaylist
+    let songs: [RemoteSong]
+    /// Le compte sous lequel modifier ; `nil`, la page se lit seulement.
+    let account: CatalogAccount?
+    let songsEdited: () -> Void
+
+    @Environment(PersonalDataStore.self) private var personalData
+    @Environment(\.playlistEditFailed) private var editFailed
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isRenaming = false
+    @State private var newName = ""
+    @State private var isDeleting = false
+    /// Le titre que « Retirer… » a désigné. La position ne suffit pas : la
+    /// liste peut changer pendant que la confirmation est ouverte, et le store
+    /// refuse alors plutôt que d'en retirer un autre.
+    @State private var removing: PlaylistEntry?
+
+    var body: some View {
+        PlaylistSongsPage(
+            name: playlist.name,
+            subtitle: nil,
+            songs: songs,
+            emptyTitle: "Playlist vide.",
+            emptyDetail: "Ajoute-lui des titres depuis leur menu, dans le catalogue.",
+            editing: account.map { account in
+                PlaylistEditing(
+                    move: { entry, destination in move(entry, to: destination, as: account) },
+                    remove: { removing = $0 },
+                )
+            },
+        )
+        .toolbar {
+            if account != nil {
+                // iOS ne réordonne une liste qu'en mode édition. Gardé même
+                // pour un titre seul : retirer l'avant-dernier pendant
+                // l'édition emporterait sinon le bouton qui la termine.
+                if !songs.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) { EditButton() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Options de la playlist", systemImage: "ellipsis.circle") {
+                        Button("Renommer", systemImage: "pencil") {
+                            newName = playlist.name
+                            isRenaming = true
+                        }
+                        Button("Supprimer", systemImage: "trash", role: .destructive) { isDeleting = true }
+                    }
+                }
+            }
+        }
+        .playlistNameAlert(
+            "Renommer la playlist",
+            confirmLabel: "Renommer",
+            isPresented: $isRenaming,
+            name: $newName,
+            onConfirm: { name in
+                guard let account else { return }
+                editFailed(personalData.renamePlaylist(playlist.id, to: name, as: account))
+            },
+        )
+        // Des alertes : iOS 26 accroche un `confirmationDialog` à la vue qui le
+        // porte, et sa bulle désignerait ici la pochette, pas le titre visé.
+        .alert("Supprimer « \(playlist.name) » ?", isPresented: $isDeleting) {
+            Button("Annuler", role: .cancel) {}
+            Button("Supprimer", role: .destructive) {
+                guard let account else { return }
+                let result = personalData.deletePlaylist(playlist.id, as: account)
+                // On quitte tout de suite : rester dirait « plus là ».
+                if result == .accepted { dismiss() } else { editFailed(result) }
+            }
+        } message: {
+            Text("Elle disparaîtra du serveur et de tous tes appareils. Les morceaux, eux, restent.")
+        }
+        .alert(
+            "Retirer « \(removing?.song.title ?? "") » de « \(playlist.name) » ?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing,
+        ) { entry in
+            Button("Annuler", role: .cancel) {}
+            Button("Retirer", role: .destructive) {
+                guard let account else { return }
+                finish(personalData.removeSong(
+                    at: entry.position,
+                    expecting: entry.song.id,
+                    fromPlaylist: playlist.id,
+                    as: account,
+                ))
+            }
+        }
+    }
+
+    private func move(_ entry: PlaylistEntry, to destination: Int, as account: CatalogAccount) {
+        finish(personalData.moveSong(
+            from: entry.position,
+            to: destination,
+            expecting: entry.song.id,
+            inPlaylist: playlist.id,
+            as: account,
+        ))
+    }
+
+    private func finish(_ result: PlaylistEditResult) {
+        songsEdited()
+        editFailed(result)
+    }
+}
+
+/// Ce que la page d'une playlist fait de ses titres ; absent d'une
+/// intelligente, que ses règles remplissent (PL18).
+private struct PlaylistEditing {
+    let move: (_ entry: PlaylistEntry, _ destination: Int) -> Void
+    let remove: (PlaylistEntry) -> Void
 }
 
 /// La page d'une playlist intelligente (PL17) : évaluée par le serveur à
@@ -127,6 +253,7 @@ private struct PlaylistSongsPage: View {
     let songs: [RemoteSong]
     let emptyTitle: String
     let emptyDetail: String
+    var editing: PlaylistEditing?
 
     @Environment(CatalogStore.self) private var catalog
     @Environment(PlaybackController.self) private var player
@@ -156,9 +283,11 @@ private struct PlaylistSongsPage: View {
                     .padding(.horizontal, gutter)
                     .sonicListBlock()
             } else {
-                // La position fait l'identité : un titre peut y être deux fois,
-                // et le toucher lance celui-là, pas le premier de ses doubles.
-                ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
+                // Un titre peut y être deux fois : le toucher lance celui-là,
+                // pas le premier de ses doubles.
+                let entries = ServerPlaylistRules.entries(songs)
+                ForEach(entries) { entry in
+                    let song = entry.song
                     RemoteArtwork(hash: song.artworkHash) { artwork in
                         RemoteTrackRow(
                             song: song,
@@ -167,13 +296,36 @@ private struct PlaylistSongsPage: View {
                             isCurrent: player.currentTrack?.isRemote(song.id, under: account) == true,
                             artwork: (url: artwork, seed: song.album?.nonBlank ?? song.title),
                             action: account.map { account in
-                                { player.play(songs, startIndex: index, account: account) }
+                                { player.play(songs, startIndex: entry.position, account: account) }
                             },
+                            playlistActions: editing.map { actions(of: entry, by: $0) },
                         )
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if let editing {
+                            // Sans le rôle destructif : il ferait partir la
+                            // ligne avant la confirmation.
+                            Button("Retirer", systemImage: "minus") { editing.remove(entry) }
+                                .tint(.red)
+                        }
                     }
                     .sonicListRow(gutter: gutter)
                 }
+                .onMove(perform: editing.map { editing in
+                    { source, offset in
+                        guard let from = source.first, source.count == 1 else { return }
+                        editing.move(entries[from], ServerPlaylistRules.destination(movingFrom: from, toOffset: offset))
+                    }
+                })
             }
         }
+    }
+
+    private func actions(of entry: PlaylistEntry, by editing: PlaylistEditing) -> PlaylistEntryActions {
+        PlaylistEntryActions(
+            moveUp: entry.position > 0 ? { editing.move(entry, entry.position - 1) } : nil,
+            moveDown: entry.position < songs.count - 1 ? { editing.move(entry, entry.position + 1) } : nil,
+            remove: { editing.remove(entry) },
+        )
     }
 }

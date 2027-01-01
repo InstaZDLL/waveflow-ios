@@ -93,17 +93,33 @@ extension CatalogClient: PersonalDataSource {
             return try await withoutActuallyEscaping(beforeSending) { beforeSending in
                 // Sans `X-WaveFlow-Device-Id` (D22) : un appareil révoqué ferait
                 // répondre 422 à toutes les écritures, pour toujours.
-                let _: (NoContent, ServerAddress) = try await call(
-                    request.method,
-                    request.path,
-                    heldBy: account,
-                    request: OutgoingRequest(
-                        body: request.body.map { Data($0.utf8) },
-                        headers: ["X-WaveFlow-Operation-Id": operationID.uuidString.lowercased()],
-                        beforeSending: beforeSending,
-                        separatesSessionFailures: true,
-                    ),
+                let outgoing = OutgoingRequest(
+                    body: request.body.map { Data($0.utf8) },
+                    headers: ["X-WaveFlow-Operation-Id": operationID.uuidString.lowercased()],
+                    beforeSending: beforeSending,
+                    separatesSessionFailures: true,
                 )
+                switch request.answer {
+                case .noContent:
+                    let _: (NoContent, ServerAddress) = try await call(
+                        request.method,
+                        request.path,
+                        heldBy: account,
+                        request: outgoing,
+                    )
+                case .playlist(let id):
+                    let answer: (WrittenPlaylist, ServerAddress)
+                    do {
+                        answer = try await call(request.method, request.path, heldBy: account, request: outgoing)
+                    } catch is DecodingError {
+                        // Un 2xx qui ne décrit aucune playlist : la page d'un
+                        // relais, pas une remise. L'écriture reste en file.
+                        throw ServerError.unexpected(status: 200, code: nil)
+                    }
+                    guard id == nil || answer.0.id == id else {
+                        throw ServerError.unexpected(status: 200, code: nil)
+                    }
+                }
                 return .delivered
             }
         } catch is OutgoingRequest.Withdrawn {
@@ -195,6 +211,12 @@ nonisolated struct OutgoingRequest {
     /// Le serveur a accepté la requête, mais sa réponse passe
     /// `maxResponseBytes` : elle n'a pas été lue.
     struct ResponseTooLarge: Error {}
+}
+
+/// La playlist que rend une écriture sur elle (PL9), dont seul l'identifiant
+/// est lu : ses titres viennent par la relève, que la remise réveille.
+nonisolated private struct WrittenPlaylist: Decodable {
+    let id: String
 }
 
 /// Une réponse sans corps, que rien ne décode : le 204 et lui seul.

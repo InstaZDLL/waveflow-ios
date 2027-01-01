@@ -37,7 +37,7 @@ import SwiftUI
 /// `artist-0`…`artist-69`, `guest-Zéphyr`), `account` (la page du compte), `end` (la grille suivie jusqu'à sa fin),
 /// `remote:<id>` (l'album lancé comme par son bouton « Lire » : une file du
 /// serveur, son ticket demandé au chargement), `nowplaying` (le lecteur plein
-/// écran ouvert sur cette file), `rate` (« Noter… » sur `album-4`),
+/// écran ouvert sur cette file), `rate` (« Noter… » sur `album-4`), `pick` (« Ajouter à une playlist »),
 /// `erasefail` (le vrai `ServerScreen`, voir `GalleryErasure`).
 ///
 ///     xcrun simctl launch --terminate-running-process <udid> app.waveflow.WaveFlow -SonicGallery server album:album-4 playing
@@ -173,6 +173,15 @@ extension ServerGalleryPage {
         )
     }
 
+    /// `pick` : « Ajouter à une playlist » ouvert pour un titre déjà dans
+    /// « Route de nuit ».
+    static var requestedPlaylistPick: PlaylistPickTarget? {
+        guard SonicGallery.isRequested, ProcessInfo.processInfo.arguments.contains("pick"),
+              let song = GalleryCatalog.songs(ofAlbum: 4).first
+        else { return nil }
+        return PlaylistPickTarget(song: song, account: GalleryCatalog.account)
+    }
+
     /// Ouvre ce que demandent les mots qui suivent la page.
     private func openRequested() {
         let server = GalleryCatalog.account.server
@@ -260,7 +269,9 @@ private enum GalleryID {
 /// `writefail` (la file ne prend rien, comme sur la base de repli : le cœur et
 /// la note refusés se disent), `noplaylists` (aucune playlist, intelligentes
 /// comprises), `playlistsnever` (la relève échoue : aucune n'a été donnée),
-/// `songslost` (les titres rangés ne se lisent plus, jusqu'à « Réessayer »).
+/// `songslost` (les titres rangés ne se lisent plus, jusqu'à « Réessayer »),
+/// `offline` (les écritures ne partent pas : une playlist créée reste « En
+/// attente »).
 private enum GalleryPersonalData {
 
     private static let repository = InMemoryPersonalDataRepository()
@@ -324,6 +335,9 @@ private enum GalleryPersonalData {
             }
         }
         if arguments.contains("playlistsnever") { source.failure = URLError(.notConnectedToInternet) }
+        if arguments.contains("offline") {
+            source.obtainingSession = { throw SessionUnavailable(underlying: URLError(.notConnectedToInternet)) }
+        }
         if arguments.contains("unreadable") { repository.readFailure = CocoaError(.fileReadCorruptFile) }
         if GalleryErasure.isRequested { repository.eraseFailure = CocoaError(.fileWriteNoPermission) }
         if arguments.contains("writefail") { repository.keepsWrites = false }

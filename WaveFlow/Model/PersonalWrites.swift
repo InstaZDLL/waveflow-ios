@@ -1,7 +1,8 @@
 import Foundation
 
 /// Une écriture vers le serveur, telle que l'utilisateur l'a faite : un
-/// favori posé ou retiré, une note, un signet posé ou effacé (D14).
+/// favori posé ou retiré, une note, un signet posé ou effacé (D14), un geste
+/// sur une playlist (PL9).
 ///
 /// L'intention plutôt que la requête : la file garde ce que l'utilisateur a
 /// voulu, et [request] en tire le chemin et le corps au moment de partir.
@@ -20,6 +21,9 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
 
     /// `nil` efface le signet.
     case setBookmark(trackID: String, positionMs: Int64?)
+
+    /// Par [playlist(editing:)], qui refuse ce que le serveur refuserait.
+    case playlist(PlaylistWrite)
 
     /// Pose (`true`) ou retire un favori ; `nil` pour un identifiant que le
     /// serveur ne prendrait pas.
@@ -66,6 +70,17 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
         case .setFavorite(let entity, _): "favorite:\(entity.kind.rawValue):\(entity.id)"
         case .setRating(let entity, _): "rating:\(entity.kind.rawValue):\(entity.id)"
         case .setBookmark(let trackID, _): "bookmark:\(trackID)"
+        case .playlist(let write): write.target
+        }
+    }
+
+    /// Vrai : elle prend la place de l'écriture de même cible jamais partie
+    /// (D17). Faux pour un geste sur une playlist qui s'ajoute au précédent
+    /// (PL9).
+    var replacesEarlier: Bool {
+        switch self {
+        case .setFavorite, .setRating, .setBookmark: true
+        case .playlist(let write): write.replacesEarlier
         }
     }
 
@@ -91,12 +106,14 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
             WriteRequest(method: "PUT", path: "bookmarks/\(trackID)", body: #"{"position_ms":\#(positionMs)}"#)
         case .setBookmark(let trackID, nil):
             WriteRequest(method: "DELETE", path: "bookmarks/\(trackID)", body: nil)
+        case .playlist(let write):
+            write.request
         }
     }
 
     /// Le serveur n'émet que des UUID ; tout autre identifiant répondrait 404
     /// ou 422 à chaque essai — et un `/` désignerait une autre route.
-    private static func isServerID(_ id: String) -> Bool {
+    static func isServerID(_ id: String) -> Bool {
         UUID(uuidString: id) != nil
     }
 }
@@ -106,6 +123,29 @@ nonisolated struct WriteRequest: Hashable, Sendable {
     let method: String
     let path: String
     let body: String?
+
+    /// Ce que le serveur répond quand il l'a appliquée.
+    let answer: WriteAnswer
+
+    init(method: String, path: String, body: String?, answer: WriteAnswer = .noContent) {
+        self.method = method
+        self.path = path
+        self.body = body
+        self.answer = answer
+    }
+}
+
+/// La réponse qui vaut remise. Aucune autre ne la vaut, même un `2xx` : la page
+/// qu'un relais sert à l'adresse même de l'écriture ne dit pas que le serveur
+/// l'a reçue.
+nonisolated enum WriteAnswer: Hashable, Sendable {
+
+    /// Le `204`, sans corps.
+    case noContent
+
+    /// La playlist telle que l'écriture l'a laissée (`201` à la création,
+    /// `200` ensuite) : celle d'identifiant `id`, ou une neuve (`nil`).
+    case playlist(id: String?)
 }
 
 /// Une écriture en file, avec ce qu'il faut pour la remettre une fois et une
@@ -176,7 +216,9 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     /// d'elle.
     @discardableResult
     mutating func enqueue(_ write: PersonalWrite, operationID: UUID = UUID()) -> PendingWrite {
-        items.removeAll { $0.write.target == write.target && !$0.wasTried && !$0.isDelivered }
+        if write.replacesEarlier {
+            items.removeAll { $0.write.target == write.target && !$0.wasTried && !$0.isDelivered }
+        }
         let pending = PendingWrite(id: nextID, write: write, operationID: operationID)
         nextID += 1
         items.append(pending)
@@ -239,6 +281,13 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     /// qui les a ramenées les porte désormais dans la projection (D16).
     mutating func removeDelivered(through id: Int64) {
         items.removeAll { $0.isDelivered && $0.id <= id }
+    }
+
+    /// Retire les écritures remises de la playlist `playlistID` jusqu'au rang
+    /// `id` compris : relue depuis, elle les porte déjà, et les rejouer
+    /// par-dessus retirerait ou ajouterait deux fois (PL13).
+    mutating func removeDelivered(through id: Int64, ofPlaylist playlistID: String) {
+        items.removeAll { $0.isDelivered && $0.id <= id && $0.write.playlistWrite?.playlistID == playlistID }
     }
 
     private func index(of id: Int64) -> Int? { items.firstIndex { $0.id == id } }

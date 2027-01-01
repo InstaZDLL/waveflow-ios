@@ -264,7 +264,7 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 | `UI/Settings/` | la page Réglages (`SettingsScreen`) et le choix du thème (`ThemeChoice.swift`, Foundation, harnais Linux) |
 | `UI/Library/` | l'onglet Bibliothèque ; `CategorySelector` (dans `Pills.swift`), `CollectionRow`, `LibraryTrackRow` ; les règles de tri et de compte (`LibraryRules.swift`, Foundation, harnais Linux) |
 | `UI/Browse/` | la page d'un album, d'un artiste, d'une playlist (`CollectionPage`), ses routes (`BrowseRoute`, `BrowseStack`) et les règles du repli (`CollectionRules.swift`, Foundation, harnais Linux) |
-| `UI/Server/` | l'écran Serveur : la connexion (`ServerScreen`), le catalogue distant (`ServerCatalogScreen`, `RemoteRoute`), les pages d'album et d'artiste du serveur (`RemotePages.swift`), celles de ses playlists (`ServerPlaylistPages.swift`), le store du catalogue (`CatalogStore.swift`) et ses règles (`CatalogRules.swift`), tous deux Foundation et `Observation`, harnais Linux |
+| `UI/Server/` | l'écran Serveur : la connexion (`ServerScreen`), le catalogue distant (`ServerCatalogScreen`, `RemoteRoute`), les pages d'album et d'artiste du serveur (`RemotePages.swift`), celles de ses playlists (`ServerPlaylistPages.swift`) et ce qui les modifie (`ServerPlaylistEditing.swift`), le store du catalogue (`CatalogStore.swift`) et ses règles (`CatalogRules.swift`), tous deux Foundation et `Observation`, harnais Linux |
 | `UI/Debug/ServerGallery.swift` | les pages `server…` de la galerie (Debug seulement) |
 | `UI/Player/` | le lecteur plein écran, la nappe (`Atmosphere.swift`), les paroles (`LyricsPane`, et leurs règles `LyricsRules.swift` et `LyricsFeed.swift`, Foundation et `Observation`, harnais Linux) et le menu de la minuterie (`SleepTimerMenu`) |
 
@@ -326,7 +326,8 @@ grille ; `serverempty` n'a rien. Des mots ajoutés après la page ouvrent un
 état : `artists` (la pastille Artistes), `playlists` (la pastille Playlists ;
 avec `noplaylists`, `playlistsnever` ou `unreadable`, ses états vides),
 `playlist:<n>` et `smart:<n>` (leurs pages, 0 à 3 ; `songslost` pour des
-titres illisibles), `search:<requête>`,
+titres illisibles), `pick` (« Ajouter à une playlist »), `offline` (rien ne
+part : une playlist créée reste « En attente »), `search:<requête>`,
 `album:<id>` et `artist:<id>` (`album-4`, `artist-1`, `guest-Zéphyr` pour
 un artiste sans album), `account`, `playing` (une file de la page
 `player`, pour voir le mini-lecteur côté serveur) et `end` : la grille

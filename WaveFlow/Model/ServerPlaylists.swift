@@ -51,6 +51,23 @@ nonisolated struct ServerPlaylist: Codable, Hashable, Sendable, Identifiable {
     /// plutôt que lue dans les titres : il faudrait en décoder des milliers
     /// pour dessiner une vignette.
     let artworkHash: String?
+
+    /// La même, sous le nom `name` et avec `songs` pour titres : ce qu'une
+    /// liste montre d'une playlist que des écritures en attente changent
+    /// (PL13). Sa date reste celle du serveur, et donc sa place dans la liste.
+    func showing(name: String, songs: [RemoteSong]?) -> ServerPlaylist {
+        ServerPlaylist(
+            id: id,
+            name: name,
+            comment: comment,
+            isPublic: isPublic,
+            updatedAt: updatedAt,
+            songCount: songs?.count ?? songCount,
+            duration: songs.map { $0.reduce(0) { $0 + $1.duration } } ?? duration,
+            coverVersion: coverVersion,
+            artworkHash: songs.map { $0.first?.artworkHash } ?? artworkHash,
+        )
+    }
 }
 
 /// Une playlist du serveur et ses titres, telle qu'il la rend.

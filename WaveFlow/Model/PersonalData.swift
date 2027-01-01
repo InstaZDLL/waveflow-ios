@@ -103,7 +103,12 @@ nonisolated struct PersonalDataView: Equatable, Sendable {
     /// Les playlists du compte, la plus récemment modifiée d'abord (PL2).
     /// `nil` tant qu'aucun instantané ne les a données : « pas encore lues »
     /// n'est pas « aucune ».
+    /// Les écritures en attente y sont déjà (PL13).
     let playlists: [ServerPlaylist]?
+
+    /// Les playlists créées sur l'appareil et pas encore ramenées, la plus
+    /// récente d'abord (PL13).
+    let pendingPlaylists: [PendingServerPlaylist]
 
     private let favoriteSet: Set<ServerEntity>
 
@@ -114,6 +119,7 @@ nonisolated struct PersonalDataView: Equatable, Sendable {
         bookmarks: [ServerBookmark] = [],
         history: [ServerListen] = [],
         playlists: [ServerPlaylist]? = nil,
+        pendingPlaylists: [PendingServerPlaylist] = [],
     ) {
         self.account = account
         self.favorites = favorites
@@ -121,6 +127,7 @@ nonisolated struct PersonalDataView: Equatable, Sendable {
         self.bookmarks = bookmarks
         self.history = history
         self.playlists = playlists
+        self.pendingPlaylists = pendingPlaylists
         self.favoriteSet = Set(favorites.map(\.entity))
     }
 
