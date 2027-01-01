@@ -131,8 +131,7 @@ private struct CatalogHome: View {
             // compte, qui les a oubliées pendant qu'elle est ouverte.
             .onChange(of: SmartListOpening(view: view, account: catalog.account), initial: true) {
                 guard view == .playlists else { return }
-                catalog.smartPlaylists.refresh()
-                catalog.leftQueue.refresh()
+                catalog.refreshPlaylistExtras()
             }
             // La file aussi au retour de l'arrière-plan : un autre appareil a pu
             // jouer entre-temps, et celle d'avant la remplacerait au serveur.

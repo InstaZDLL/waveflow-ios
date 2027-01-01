@@ -87,6 +87,16 @@ final class CatalogStore {
         self.makeSource = makeSource
     }
 
+    // MARK: - Pastille Playlists
+
+    /// Ce que la pastille Playlists lit à part de la relève : les intelligentes
+    /// (PL17) et la file laissée ailleurs (PL22). D'un seul appel, pour que son
+    /// ouverture et « Réessayer » n'en oublient aucune.
+    func refreshPlaylistExtras() {
+        smartPlaylists.refresh()
+        leftQueue.refresh()
+    }
+
     // MARK: - Compte
 
     /// Le compte de la session courante, ou `nil` sans session.
