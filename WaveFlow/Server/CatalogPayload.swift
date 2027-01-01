@@ -226,6 +226,42 @@ nonisolated struct StreamTicketPayload: Decodable, Sendable {
     }
 }
 
+/// `CreateShareRequest`, sans échéance ni nombre de visites : Android n'en
+/// pose pas.
+nonisolated struct ShareBody: Encodable, Sendable {
+
+    let trackIDs: [String]
+    let description: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case trackIDs = "track_ids"
+        case description
+    }
+}
+
+/// `ShareResponse`, dont seule l'adresse est lue.
+nonisolated struct SharePayload: Decodable, Sendable {
+
+    /// Absolue si le serveur connaît son adresse publique, un chemin sinon ;
+    /// absente s'il n'en a aucune à donner.
+    let url: String?
+
+    /// Le lien à donner (PL21). Une adresse absolue est celle que
+    /// l'administrateur a choisie, souvent un autre nom que celui par lequel
+    /// l'app se connecte : au contraire d'un ticket de flux, elle se garde
+    /// telle quelle, et l'app ne l'ouvre pas.
+    func link(origin: URL) throws -> URL {
+        guard let url else { throw ShareError.noPublicAddress }
+        if url.hasPrefix("/"), !url.hasPrefix("//"), let resolved = URL(string: url, relativeTo: origin) {
+            return resolved.absoluteURL
+        }
+        guard let absolute = URL(string: url), ["http", "https"].contains(absolute.scheme?.lowercased()),
+              absolute.host()?.isEmpty == false
+        else { throw ShareError.noPublicAddress }
+        return absolute
+    }
+}
+
 /// `SmartPlaylistItem`, sans ses règles : ce client ne les modifie pas (PL18).
 /// `songs` n'est là qu'à la lecture d'une seule playlist.
 nonisolated struct SmartPlaylistPayload: Decodable, Sendable {

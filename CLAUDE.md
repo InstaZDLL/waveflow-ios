@@ -32,7 +32,8 @@ des favoris, des notes, de « Reprendre » et de l'historique du serveur
 (`UI/Server/PersonalRules.swift`), les fiches des favoris
 (`UI/Server/FavoriteCards.swift`), les règles des playlists du serveur
 (`UI/Server/ServerPlaylistRules.swift`) et ses playlists intelligentes
-(`UI/Server/SmartPlaylists.swift`, qui importe `Observation` lui-même), le cache
+(`UI/Server/SmartPlaylists.swift`, qui importe `Observation` lui-même), ses liens de partage
+(`UI/Server/ShareLinks.swift`, qui importe `Observation` lui-même), le cache
 disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
 `Server/SharedLoads.swift`), le résolveur des tickets de flux du lecteur
 (`Playback/StreamResolver.swift`), le suivi des signets au lecteur
@@ -78,6 +79,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift \
   WaveFlow/UI/Server/PersonalRules.swift WaveFlow/UI/Server/FavoriteCards.swift \
   WaveFlow/UI/Server/ServerPlaylistRules.swift WaveFlow/UI/Server/SmartPlaylists.swift \
+  WaveFlow/UI/Server/ShareLinks.swift \
   WaveFlow/Playback/StreamResolver.swift WaveFlow/Playback/PlayerBookmarks.swift \
   WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
   WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift \
@@ -494,7 +496,7 @@ jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file
 
 **Les playlists du serveur** suivent PL1 à PL37 d'Android
 (`../waveflow-android/docs/playlists-du-serveur.md`) ; `docs/playlists-du-serveur-ios.md` dit ce
-qu'iOS adapte et où en sont les lots : elles se lisent, s'écoutent et se modifient, sans encore se partager. La liste
+qu'iOS adapte et où en sont les lots : elles se lisent, s'écoutent, se modifient et se partagent. La liste
 (`ServerPlaylist`) est dans la projection du compte, les **titres** dans un enregistrement par
 playlist (`PersonalPlaylistRecord`), écrits dans la même sauvegarde — jamais dans celui du compte,
 récrit à chaque cœur touché. Un changement `playlist` du journal fait **relire la playlist**
@@ -524,6 +526,14 @@ abandonné, le journal ne disant rien d'un fichier disparu, sont dues à une rel
 Feuille d'ajout, nom et alerte d'un refus sont tenus une fois par pile (`serverPlaylistHost`). Des titres rangés
 illisibles se redemandent par `rereadPlaylists()`, un instantané dû jusqu'à ce qu'il soit
 écrit ou que l'app se ferme.
+« **Partager le lien** » (PL19 à PL21 : un titre du serveur, un album ou une playlist, 400 titres au
+plus) ne passe **pas** par la file d'écritures : l'adresse n'est que dans la réponse. `ShareLinks`,
+tenu par `CatalogStore`, crée le lien en direct (`CatalogSource.share(_:for:)`,
+`Server/ShareClient.swift`) sous un identifiant d'opération que « Réessayer » reprend, et oublie tout
+au changement de compte comme en quittant l'écran du serveur. L'adresse rendue peut être absolue et
+d'un autre hôte, au contraire d'un ticket : l'app la donne, elle ne l'ouvre pas. La feuille d'iOS est
+présentée par UIKit (`shareLinkHost`, une fois par pile), jamais logée dans une `.sheet`, où sa
+première ouverture tombait du haut de l'écran.
 
 **Les écoutes envoyées au serveur** suivent N1 à N18 d'Android
 (`../waveflow-android/docs/ecoutes-vers-le-serveur.md`), N17 remplacée ;
@@ -672,7 +682,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-quatre suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-cinq suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -729,7 +739,8 @@ remis, jamais sur un autre titre, refus qui fait relire, jamais appliqués deux 
 page d'une playlist : illisible ou jamais reçue n'est pas vide, disparue sans « Réessayer », lignes
 et place d'un titre lâché, feuille d'ajout) et
 `SmartPlaylistsTests` (liste et page relues à chaque ouverture, jamais sous une autre page ni un
-autre compte), avec
+autre compte), `ShareLinksTests` (un lien par geste, le même à « Réessayer », 400 titres au plus,
+jamais donné sous un autre compte, adresse toujours absolue), avec
 `SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour
 effacer ajoutée avec la session fermée, retirée par la reconnexion au compte et par
 l'effacement, gardée par un renouvellement et une déconnexion simple, reprise arrêtée au

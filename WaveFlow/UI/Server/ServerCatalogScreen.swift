@@ -72,6 +72,7 @@ struct ServerCatalogScreen: View {
         .environment(\.openRemoteRoute, RouteAction { path.append($0) })
         .ratingSheetHost()
         .serverPlaylistHost()
+        .shareLinkHost()
     }
 }
 

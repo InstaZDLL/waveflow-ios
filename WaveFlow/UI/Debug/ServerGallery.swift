@@ -615,6 +615,7 @@ private final class SlowSource: CatalogSource {
 
     private let base: InMemoryCatalogSource
     private var failingAlbumOffsets: Set<Int>
+    private var sharesAttempted = 0
 
     init(base: InMemoryCatalogSource, failingAlbumOffsets: Set<Int>) {
         self.base = base
@@ -676,6 +677,22 @@ private final class SlowSource: CatalogSource {
         try await wait()
         if id == GalleryID.smartPlaylist(2) { throw ServerError.unavailable }
         return try await base.smartPlaylist(id: id, for: account)
+    }
+
+    func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
+        let arguments = ProcessInfo.processInfo.arguments
+        // `shareslow` : de quoi ouvrir le lecteur ou un menu pendant l'attente.
+        if arguments.contains("shareslow") { try await Task.sleep(for: .seconds(8)) }
+        // `sharefail` : le premier partage échoue, et « Réessayer » reçoit sa
+        // réponse pendant que l'alerte se ferme encore ; `sharenever` : il
+        // échoue à chaque fois, aussi vite.
+        if arguments.contains("sharefail") || arguments.contains("sharenever") {
+            defer { sharesAttempted += 1 }
+            if sharesAttempted == 0 || arguments.contains("sharenever") { throw ServerError.unavailable }
+        } else {
+            try await wait()
+        }
+        return try await base.share(share, for: account)
     }
 
     private func wait() async throws {

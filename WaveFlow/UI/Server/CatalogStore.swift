@@ -53,6 +53,10 @@ final class CatalogStore {
     /// `PersonalDataStore`.
     let smartPlaylists = SmartPlaylists()
 
+    /// « Partager le lien » (PL19) : le lien en cours, et la feuille qu'il
+    /// ouvre.
+    let shares = ShareLinks()
+
     @ObservationIgnored private let makeSource: (CatalogAccount) -> any CatalogSource
     @ObservationIgnored private let typingPause: () async throws -> Void
     @ObservationIgnored private var source: (any CatalogSource)?
@@ -104,6 +108,7 @@ final class CatalogStore {
         source = next.map(makeSource)
         cards.update(account: next, source: source)
         smartPlaylists.update(account: next, source: source)
+        shares.update(account: next, source: source)
         // Sur le même serveur, la requête reste dans le champ — c'est ce que
         // l'utilisateur a tapé pour lui —, mais ses résultats venaient de
         // l'autre compte : elle repart, sous celui-ci.
