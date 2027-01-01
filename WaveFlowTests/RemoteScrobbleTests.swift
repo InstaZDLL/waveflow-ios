@@ -508,8 +508,9 @@ nonisolated final class ScriptedPlayer: AVPlayer {
     }
 }
 
-/// Un item dont le test tient l'état : prêt ou en échec, sans fichier à
-/// charger. Son URL ne mène nulle part.
+/// Un item dont le test tient l'état : prêt ou en échec, sans attendre de
+/// chargement. Son asset est celui d'un fichier absent, ou d'un [NeverLoading]
+/// pour un morceau du serveur : `AVPlayer` le demande tout de même.
 nonisolated final class ScriptedItem: AVPlayerItem {
 
     private var scripted = AVPlayerItem.Status.readyToPlay
@@ -517,7 +518,11 @@ nonisolated final class ScriptedItem: AVPlayerItem {
     override var status: AVPlayerItem.Status { scripted }
 
     convenience init(at url: URL, status: AVPlayerItem.Status) {
-        self.init(url: url)
+        self.init(asset: AVURLAsset(url: url), status: status)
+    }
+
+    convenience init(asset: AVAsset, status: AVPlayerItem.Status) {
+        self.init(asset: asset, automaticallyLoadedAssetKeys: nil)
         scripted = status
     }
 

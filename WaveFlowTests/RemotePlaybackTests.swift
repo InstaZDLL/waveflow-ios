@@ -270,7 +270,9 @@ final class RemotePlaybackTests {
         let sound = ScriptedPlayer()
         // Prêt : à l'arrêt, un item qui se charge encore compte comme un
         // enchaînement, et l'écran montrerait toujours la lecture.
-        let player = makePlayer(source, engine: sound) { ScriptedItem(at: $0, status: .readyToPlay) }
+        let player = makePlayer(source, engine: sound) { [loading] url in
+            loading.scriptedItem(for: url, status: .readyToPlay)
+        }
         player.play(album.songs, startIndex: 0, account: Self.account)
         await settle(player)
         sound.soundStarts()
@@ -372,7 +374,7 @@ final class RemotePlaybackTests {
         var heard: ScriptedItem?
         let player = makePlayer(source, engine: sound) { [loading] url in
             guard heard == nil else { return loading.item(for: url) }
-            let item = ScriptedItem(at: url, status: .readyToPlay)
+            let item = loading.scriptedItem(for: url, status: .readyToPlay)
             heard = item
             return item
         }
@@ -746,12 +748,20 @@ nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, @
 
     /// Le délégué d'un `AVAssetResourceLoader` est faible : la suite garde
     /// celui-ci jusqu'à la fin du test.
-    func item(for url: URL) -> AVPlayerItem {
+    func item(for url: URL) -> AVPlayerItem { AVPlayerItem(asset: asset(for: url)) }
+
+    /// Le même item, dont le test tient l'état : l'URL d'un ticket n'est
+    /// jamais demandée au réseau.
+    func scriptedItem(for url: URL, status: AVPlayerItem.Status) -> ScriptedItem {
+        ScriptedItem(asset: asset(for: url), status: status)
+    }
+
+    private func asset(for url: URL) -> AVURLAsset {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         parts.scheme = "waveflow-test-hold"
         let asset = AVURLAsset(url: parts.url!)
         asset.resourceLoader.setDelegate(self, queue: queue)
-        return AVPlayerItem(asset: asset)
+        return asset
     }
 
     /// Fait échouer chaque demande gardée, et celles qui arriveraient encore :
