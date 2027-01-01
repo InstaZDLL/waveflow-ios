@@ -487,9 +487,20 @@ file ne compte pas l'essai.
 Chaque compte a **un enregistrement** (curseur, projection et file en un bloc : une sauvegarde
 est la transaction) dans sa propre base, `Application Support/PersonalData/PersonalData.store`,
 jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file refuse toute
-écriture tant que l'exclusion ne se pose pas. Les playlists, partages et file du serveur sont
-ignorés et le curseur avance sans eux : le lot qui gardera les playlists devra effacer les
-curseurs (PL6 d'Android).
+écriture tant que l'exclusion ne se pose pas.
+
+**Les playlists du serveur** suivent PL1 à PL37 d'Android
+(`../waveflow-android/docs/playlists-du-serveur.md`) ; `docs/playlists-du-serveur-ios.md` dit ce
+qu'iOS adapte et où en sont les lots. Seul le socle est fait, sans écran : la liste
+(`ServerPlaylist`) est dans la projection du compte, les **titres** dans un enregistrement par
+playlist (`PersonalPlaylistRecord`), écrits dans la même sauvegarde — jamais dans celui du compte,
+récrit à chaque cœur touché. Un changement `playlist` du journal fait **relire la playlist**
+(`GET /playlists/{id}`) avant d'écrire la page : le corps du journal donne la liste gardée, pistes
+invisibles comprises, dont les positions ne sont pas celles que le serveur comprend. Seul un 404
+portant `not_found` la retire ; toute autre erreur arrête la relève sans rien écrire. Une
+projection dont `playlists` vaut `nil` n'en a jamais reçu, et reprend un instantané : c'est le
+rattrapage des comptes synchronisés avant elles (PL6), et tout lot qui garderait une sorte de plus
+— partages et file de lecture sont ignorés, le curseur avance sans eux — devra faire de même.
 
 **Les écoutes envoyées au serveur** suivent N1 à N18 d'Android
 (`../waveflow-android/docs/ecoutes-vers-le-serveur.md`), N17 remplacée ;
@@ -638,7 +649,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Cinquante-six suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -685,7 +696,9 @@ partir, le chargement annulé avec la dernière). Celles des données personnell
 `PersonalProjectionTests` (instantané, lecture de chaque changement du journal, file posée
 par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, essais comptés,
 plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
-`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque), avec
+`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque),
+`ServerPlaylistSyncTests` (playlists de l'instantané et du journal, relues une fois par page,
+rattrapage des comptes d'avant elles, titres gardés sous leur seul compte), avec
 `SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour
 effacer ajoutée avec la session fermée, retirée par la reconnexion au compte et par
 l'effacement, gardée par un renouvellement et une déconnexion simple, reprise arrêtée au

@@ -27,6 +27,14 @@ protocol PersonalDataSource: AnyObject {
     /// `GET /api/v2/sync/changes?after=&limit=` : une page du journal (D3).
     func changes(after cursor: Int64, limit: Int, for account: CatalogAccount) async throws -> SyncChangesPage
 
+    /// `GET /api/v2/playlists/{id}` : la playlist telle que le serveur
+    /// l'affiche, ses titres dans l'ordre (PL5).
+    ///
+    /// Lève `.notFound` quand **le serveur** dit qu'elle n'est plus au compte,
+    /// et seulement alors : la relève la retire de la projection. Le 404 d'un
+    /// relais, ou celui d'un renouvellement de session, lève autre chose.
+    func playlist(id: String, for account: CatalogAccount) async throws -> ServerPlaylistDetail
+
     /// `PUT /api/v2/sync/ack`, avec l'appareil de la session (D13).
     ///
     /// - Parameter beforeSending: appelé juste avant chaque envoi — le rejeu
@@ -72,8 +80,8 @@ nonisolated enum WriteDelivery: Equatable, Sendable {
     case withdrawn
 }
 
-/// L'instantané du serveur, réduit à ce que ce client garde (D9) : ni
-/// playlists, ni partages, ni file.
+/// L'instantané du serveur, réduit à ce que ce client garde : ni partages, ni
+/// file de lecture (PL7).
 nonisolated struct SyncSnapshot: Equatable, Sendable {
 
     let cursor: Int64
@@ -81,6 +89,9 @@ nonisolated struct SyncSnapshot: Equatable, Sendable {
     let ratings: [Rating]
     let history: [Listen]
     let bookmarks: [Bookmark]
+
+    /// Les playlists du compte seul, leurs titres avec elles (PL4).
+    let playlists: [ServerPlaylistDetail]
 
     /// `entity_type` reste brut : une sorte inconnue s'ignore à la
     /// projection, elle ne rend pas l'instantané illisible (D4).
@@ -118,12 +129,14 @@ nonisolated struct SyncSnapshot: Equatable, Sendable {
         ratings: [Rating] = [],
         history: [Listen] = [],
         bookmarks: [Bookmark] = [],
+        playlists: [ServerPlaylistDetail] = [],
     ) {
         self.cursor = cursor
         self.favorites = favorites
         self.ratings = ratings
         self.history = history
         self.bookmarks = bookmarks
+        self.playlists = playlists
     }
 }
 

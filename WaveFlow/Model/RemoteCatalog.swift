@@ -75,7 +75,11 @@ nonisolated struct RemoteArtist: Identifiable, Hashable, Sendable {
 }
 
 /// Un morceau du serveur.
-nonisolated struct RemoteSong: Identifiable, Hashable, Sendable {
+///
+/// `Codable` pour les titres des playlists du serveur, gardés sur l'appareil
+/// (PL3) : un champ ajouté ici doit être facultatif, sinon les titres déjà
+/// rangés ne se liraient plus.
+nonisolated struct RemoteSong: Identifiable, Codable, Hashable, Sendable {
 
     let id: String
 

@@ -24,6 +24,14 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
     /// Le plus récemment posé d'abord, un par piste (D8).
     private(set) var bookmarks: [ServerBookmark] = []
 
+    /// Les playlists du compte, la plus récemment modifiée d'abord (PL2) ;
+    /// leurs titres sont rangés à part (`PersonalDataRepository`).
+    ///
+    /// `nil` tant qu'aucun instantané ne les a données : c'est aussi ce que
+    /// dit une projection écrite avant elles, dont le curseur a avancé sans
+    /// elles. La relève reprend alors un instantané (PL6).
+    private(set) var playlists: [ServerPlaylist]?
+
     init() {}
 
     /// La projection qu'un instantané remplace d'un tenant (D2) : ce que ce
@@ -61,6 +69,7 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
             ))
         }
         bookmarks = Self.stableSorted(bookmarks) { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+        playlists = snapshot.playlists.map(\.playlist).sorted(by: Self.areInDisplayOrder)
     }
 
     // MARK: - Le journal
@@ -74,11 +83,21 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
         case listened(ServerListen)
         case bookmarkSet(trackID: String, positionMs: Int64, comment: String?, at: Date)
         case bookmarkRemoved(trackID: String)
+
+        /// La playlist telle que le serveur la rend une fois relue (PL5).
+        case playlistSet(ServerPlaylist)
+        case playlistRemoved(id: String)
     }
 
     /// Ce que dit un changement brut à ce client (D4).
     enum Reading: Equatable, Sendable {
         case change(Change)
+
+        /// La playlist `id` a changé : elle est à relire au serveur (PL5). Le
+        /// corps du journal donne la liste **gardée**, pistes invisibles
+        /// comprises et sans fiche : ses positions ne sont pas celles de la
+        /// liste affichée, que comprennent les écritures.
+        case playlistChanged(id: String)
 
         /// Un type, une action ou une sorte que ce client ne garde pas : le
         /// curseur avance sans lui.
@@ -97,9 +116,10 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
         case "rating": readRating(raw)
         case "scrobble": readListen(raw)
         case "bookmark": readBookmark(raw)
-        // Playlists, partages et file s'ignorent (D9). Un lot qui gardera les
-        // playlists devra effacer les curseurs pour reprendre un instantané :
-        // celles qui passent ici ne reviendront jamais par le journal (PL6).
+        case "playlist": readPlaylist(raw)
+        // Partages et file de lecture s'ignorent (PL7). Un lot qui les
+        // garderait devra faire reprendre un instantané : ce qui passe ici ne
+        // reviendra jamais par le journal (PL6).
         default: .ignored
         }
     }
@@ -140,6 +160,13 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
             )
         case .bookmarkRemoved(let trackID):
             bookmarks.removeAll { $0.trackID == trackID }
+        case .playlistSet(let playlist):
+            var others = (playlists ?? []).filter { $0.id != playlist.id }
+            let index = others.firstIndex { Self.areInDisplayOrder(playlist, $0) } ?? others.endIndex
+            others.insert(playlist, at: index)
+            playlists = others
+        case .playlistRemoved(let id):
+            playlists?.removeAll { $0.id == id }
         }
     }
 
@@ -190,10 +217,17 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
             ratings: ratings,
             bookmarks: pendingBookmarks + bookmarks.filter { !bookmarkTargets.contains($0.trackID) },
             history: history,
+            playlists: playlists,
         )
     }
 
     // MARK: - Interne
+
+    /// La plus récemment modifiée d'abord, puis par identifiant : l'ordre du
+    /// serveur (`ORDER BY updated_at DESC, id`).
+    private static func areInDisplayOrder(_ lhs: ServerPlaylist, _ rhs: ServerPlaylist) -> Bool {
+        lhs.updatedAt != rhs.updatedAt ? lhs.updatedAt > rhs.updatedAt : lhs.id < rhs.id
+    }
 
     /// Range `listen` à sa place, la plus récente d'abord, et borne
     /// l'historique (D7). La même écoute reçue deux fois ne fait qu'une
@@ -270,6 +304,16 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
             ))
         default:
             return .ignored
+        }
+    }
+
+    /// Seul compte l'identifiant de l'entité : le corps, même illisible, ne
+    /// décide de rien (PL5).
+    private static func readPlaylist(_ raw: RawSyncChange) -> Reading {
+        switch raw.action {
+        case "upsert": .playlistChanged(id: raw.entityID)
+        case "delete": .change(.playlistRemoved(id: raw.entityID))
+        default: .ignored
         }
     }
 

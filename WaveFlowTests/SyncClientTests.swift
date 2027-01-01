@@ -62,6 +62,95 @@ struct SyncClientTests {
         }
     }
 
+    // MARK: - Playlists
+
+    private let playlistID = "22222222-2222-4333-8444-555555555555"
+
+    private func playlistBody(id: String) -> Data {
+        Data("""
+            {"id": "\(id)", "owner_id": "o", "owner_username": "listener", "name": "Été", "comment": null,
+             "public": false, "created_at": 1, "updated_at": 2000, "cover_version": null,
+             "songs": [{"id": "\(trackID)", "title": "Jóga", "duration_ms": 1000}]}
+            """.utf8)
+    }
+
+    @Test func readsOnePlaylist() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: playlistBody(id: playlistID))
+
+        let detail = try await make(stub).playlist(id: playlistID, for: account)
+
+        #expect(detail.playlist.name == "Été")
+        #expect(detail.playlist.updatedAt == Date(timeIntervalSince1970: 2))
+        #expect(detail.songs.map(\.id) == [trackID])
+        let request = try #require(stub.served.first)
+        #expect(request.method == "GET")
+        #expect(request.url?.path() == "/api/v2/playlists/\(playlistID)")
+    }
+
+    /// PL5 : un 404 retire la playlist de l'appareil. Seul celui du serveur,
+    /// qui se nomme, le dit ; celui d'un relais fait échouer la relève.
+    @Test func onlyTheServersOwnNotFoundMeansAbsent() async throws {
+        let server = StubServer()
+        server.respond(status: 404, body: Data(#"{"code": "not_found"}"#.utf8))
+        await #expect(throws: ServerError.notFound) {
+            try await make(server).playlist(id: playlistID, for: account)
+        }
+
+        let relay = StubServer()
+        relay.respond(status: 404, body: Data("<html>Introuvable</html>".utf8))
+        await #expect(throws: ServerError.unexpected(status: 404, code: nil)) {
+            try await make(relay).playlist(id: playlistID, for: account)
+        }
+    }
+
+    /// Le 404 d'`auth/refresh`, même nommé, n'est pas celui de la playlist.
+    @Test func renewalNotFoundIsNotAnAbsentPlaylist() async throws {
+        let stub = StubServer()
+        stub.respond(status: 404, body: Data(#"{"code": "not_found"}"#.utf8))
+
+        await #expect(throws: SessionUnavailable.self) {
+            try await make(stub, expiresAt: .distantPast).playlist(id: playlistID, for: account)
+        }
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"])
+    }
+
+    /// Une redirection n'est pas suivie : le serveur répond aussi `not_found`
+    /// pour un chemin qu'il ne connaît pas.
+    @Test func redirectedPlaylistIsNotAbsent() async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/playlists/\(playlistID)", to: URL(string: "https://ailleurs.example.com/perdu")!)
+        stub.respond(status: 404, body: Data(#"{"code": "not_found"}"#.utf8))
+
+        await #expect(throws: ServerError.redirected) {
+            try await make(stub).playlist(id: playlistID, for: account)
+        }
+        #expect(stub.served.isEmpty)
+    }
+
+    /// La réponse d'une autre playlist ne se range pas à la place de celle
+    /// demandée.
+    @Test func anotherPlaylistsAnswerIsRefused() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: playlistBody(id: trackID))
+
+        await #expect(throws: ServerError.unexpected(status: 200, code: nil)) {
+            try await make(stub).playlist(id: playlistID, for: account)
+        }
+    }
+
+    /// Le même identifiant dans une autre casse non plus : la liste et les
+    /// titres se rangeraient sous deux clés.
+    @Test func sameIdentifierInAnotherCaseIsRefused() async throws {
+        let asked = "abcdefab-2222-4333-8444-555555555555"
+        let stub = StubServer()
+        stub.respond(status: 200, body: playlistBody(id: asked.uppercased()))
+
+        await #expect(throws: ServerError.unexpected(status: 200, code: nil)) {
+            try await make(stub).playlist(id: asked, for: account)
+        }
+    }
+
     // MARK: - Accusé de réception
 
     /// L'appareil est celui de la session qui envoie : le serveur refuse

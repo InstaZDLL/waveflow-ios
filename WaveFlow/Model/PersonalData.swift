@@ -9,11 +9,12 @@ import Foundation
 // SwiftData, ni noms de champs du contrat — la lecture du JSON vit côté
 // `Server/`, le stockage côté `Data/`.
 //
-// Playlists, partages et file du serveur ne sont pas gardés (D9). Un futur
-// lot qui gardera les playlists devra **effacer les curseurs** de tous les
-// comptes pour reprendre un instantané : ce lot fait avancer le curseur sans
-// elles, et les changements déjà passés ne reviendraient jamais par le
-// journal (le piège qu'Android a payé, PL6).
+// Les playlists du compte sont gardées avec elles (`ServerPlaylists.swift`) ;
+// ses partages et sa file de lecture ne le sont pas (PL7). Un lot qui garderait
+// une sorte de plus devra faire **reprendre un instantané** à chaque compte,
+// comme `PersonalDataStore` le fait pour les playlists : le curseur a avancé
+// sans elle, et ses changements passés ne reviendraient jamais par le journal
+// (PL6).
 
 /// Les sortes d'entités du serveur qu'un favori ou une note peuvent viser
 /// (D23). Une piste de l'appareil n'en est pas : elle n'a pas d'identifiant
@@ -99,6 +100,11 @@ nonisolated struct PersonalDataView: Equatable, Sendable {
     /// [PersonalProjection.historyLimit]. L'écran en montre moins (D28).
     let history: [ServerListen]
 
+    /// Les playlists du compte, la plus récemment modifiée d'abord (PL2).
+    /// `nil` tant qu'aucun instantané ne les a données : « pas encore lues »
+    /// n'est pas « aucune ».
+    let playlists: [ServerPlaylist]?
+
     private let favoriteSet: Set<ServerEntity>
 
     init(
@@ -107,12 +113,14 @@ nonisolated struct PersonalDataView: Equatable, Sendable {
         ratings: [ServerEntity: Int] = [:],
         bookmarks: [ServerBookmark] = [],
         history: [ServerListen] = [],
+        playlists: [ServerPlaylist]? = nil,
     ) {
         self.account = account
         self.favorites = favorites
         self.ratings = ratings
         self.bookmarks = bookmarks
         self.history = history
+        self.playlists = playlists
         self.favoriteSet = Set(favorites.map(\.entity))
     }
 

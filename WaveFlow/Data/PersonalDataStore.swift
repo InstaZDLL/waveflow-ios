@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Les données personnelles du compte connecté — favoris, notes, historique
-/// et signets —, pour les écrans et le lecteur : ce qu'ils montrent
+/// Les données personnelles du compte connecté — favoris, notes, historique,
+/// signets et playlists —, pour les écrans et le lecteur : ce qu'ils montrent
 /// ([state]) et ce qu'ils écrivent, mis en file sous le compte qui l'a fait.
 ///
 /// Construit une fois par `WaveFlowApp`, posé dans l'environnement, et tenu
@@ -162,7 +162,10 @@ final class PersonalDataStore {
         // Avant toute lecture : ce que le serveur avait reçu jusque-là, cette
         // relève le ramène (D16).
         let deliveredThrough = start.writes.lastDeliveredID
-        var cursor = start.cursor
+        // PL6 : une projection d'avant les playlists a fait avancer son curseur
+        // sans elles, et leurs changements ne reviendront pas par le journal.
+        // Elle reprend un instantané, et reste affichée jusqu'à lui.
+        var cursor = start.projection.playlists == nil ? nil : start.cursor
         var lastWritten: Int64?
         var snapshotTaken = false
 
@@ -175,7 +178,7 @@ final class PersonalDataStore {
                     guard !snapshotTaken else { break pages }
                     snapshotTaken = true
                     let snapshot = try await source.snapshot(for: account)
-                    let written = try write(key, epoch: epoch) { data in
+                    let written = try write(key, epoch: epoch, playlistSongs: .all(snapshot.playlists)) { data in
                         data.cursor = snapshot.cursor
                         data.projection = PersonalProjection(snapshot: snapshot)
                         if let deliveredThrough { data.writes.removeDelivered(through: deliveredThrough) }
@@ -198,10 +201,22 @@ final class PersonalDataStore {
                 }
 
                 var changes: [PersonalProjection.Change] = []
+                // Chaque playlist ne se relit qu'une fois par page : relue,
+                // elle porte déjà ses changements suivants (PL5). Supprimée
+                // ensuite, elle n'est plus à relire.
+                var changedPlaylists: [String] = []
+                var playlistSongs = PlaylistSongsChange.none
                 var unreadable = false
                 for raw in page.changes {
                     switch PersonalProjection.read(raw) {
-                    case .change(let change): changes.append(change)
+                    case .change(let change):
+                        changes.append(change)
+                        if case .playlistRemoved(let id) = change {
+                            changedPlaylists.removeAll { $0 == id }
+                            playlistSongs.removed.insert(id)
+                        }
+                    case .playlistChanged(let id):
+                        if !changedPlaylists.contains(id) { changedPlaylists.append(id) }
                     case .ignored: break
                     case .unreadable: unreadable = true
                     }
@@ -216,7 +231,22 @@ final class PersonalDataStore {
                 // encore, relirait la même page sans fin.
                 if page.hasMore, page.nextCursor <= after { break pages }
 
-                let written = try write(key, epoch: epoch) { data in
+                // PL5 : relues avant d'écrire la page. Un échec autre qu'une
+                // absence arrête la relève sans rien écrire : la suivante
+                // reprend à cette page.
+                for id in changedPlaylists {
+                    do {
+                        let detail = try await source.playlist(id: id, for: account)
+                        changes.append(.playlistSet(detail.playlist))
+                        playlistSongs.removed.remove(id)
+                        playlistSongs.stored[id] = detail.songs
+                    } catch ServerError.notFound {
+                        changes.append(.playlistRemoved(id: id))
+                        playlistSongs.removed.insert(id)
+                    }
+                }
+
+                let written = try write(key, epoch: epoch, playlistSongs: playlistSongs) { data in
                     data.projection.apply(changes)
                     data.cursor = page.nextCursor
                     // Les écritures remises quittent l'affichage avec la
@@ -252,6 +282,19 @@ final class PersonalDataStore {
                 self.epochs[key, default: 0] == epoch
             }
         }
+    }
+
+    // MARK: - Playlists
+
+    /// Les titres gardés de la playlist `id` de `account`, dans l'ordre
+    /// affiché par le serveur (PL3) : ils se lisent hors ligne.
+    ///
+    /// - Returns: `nil` si `account` n'est pas le compte ouvert, ou si rien
+    ///   n'est rangé pour cette playlist.
+    /// - Throws: une base illisible.
+    func songs(ofPlaylist id: String, under account: CatalogAccount) throws -> [RemoteSong]? {
+        guard account == self.account else { return nil }
+        return try repository.playlistSongs(id, for: account.storageKey)
     }
 
     // MARK: - Écritures
@@ -563,11 +606,16 @@ final class PersonalDataStore {
     /// n'a pas été effacé depuis `epoch` (D6).
     ///
     /// - Returns: `false` si la réponse est jetée.
-    private func write(_ key: String, epoch: Int, _ change: (inout PersonalAccountData) -> Void) throws -> Bool {
+    private func write(
+        _ key: String,
+        epoch: Int,
+        playlistSongs: PlaylistSongsChange,
+        _ change: (inout PersonalAccountData) -> Void,
+    ) throws -> Bool {
         guard epochs[key, default: 0] == epoch else { return false }
         var data = try stored(key)
         change(&data)
-        try commit(data, for: key)
+        try commit(data, playlistSongs: playlistSongs, for: key)
         return true
     }
 
@@ -585,8 +633,12 @@ final class PersonalDataStore {
     }
 
     /// Sauvegarde `data`, puis le montre s'il est au compte ouvert.
-    private func commit(_ data: PersonalAccountData, for key: String) throws {
-        try repository.save(data, for: key)
+    private func commit(
+        _ data: PersonalAccountData,
+        playlistSongs: PlaylistSongsChange = .none,
+        for key: String,
+    ) throws {
+        try repository.save(data, playlistSongs: playlistSongs, for: key)
         guard let account, key == account.storageKey else { return }
         current = data
         state = .ready(data.projection.view(for: account, with: data.writes))
