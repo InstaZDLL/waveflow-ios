@@ -50,13 +50,19 @@ nonisolated struct PersonalAccountData: Codable, Equatable, Sendable {
 }
 
 /// Le stockage des données personnelles, un enregistrement par compte, rangé
-/// sous [CatalogAccount.storageKey].
+/// sous [CatalogAccount.storageKey], et les titres de ses playlists à côté,
+/// un enregistrement par playlist (PL3).
+///
+/// À côté, et non dans l'enregistrement du compte : il se récrit en entier à
+/// chaque cœur touché, et les titres de quelques grandes playlists pèsent
+/// des mégaoctets. Une même sauvegarde écrit les deux, ou rien.
 ///
 /// Synchrone et sur le main actor, comme `PersonalDataStore` qui le tient :
 /// lire l'époque d'un compte puis écrire sa page, sans suspension entre les
-/// deux, tient le verrou d'Android (D6, D8 bis) sans verrou. Les volumes
-/// sont bornés — 500 écoutes, 1 000 écritures, quelques milliers de favoris
-/// au plus — et s'écrivent en quelques millisecondes.
+/// deux, tient le verrou d'Android (D6, D8 bis) sans verrou. Les volumes de
+/// l'enregistrement du compte sont bornés — 500 écoutes, 1 000 écritures,
+/// quelques milliers de favoris au plus — et s'écrivent en quelques
+/// millisecondes.
 ///
 /// Implémenté par `SwiftDataPersonalDataRepository` (une base à part,
 /// `PersonalData.store`) et `InMemoryPersonalDataRepository` (aperçus,
@@ -69,10 +75,18 @@ protocol PersonalDataRepository: AnyObject {
     /// - Throws: une base illisible.
     func load(_ key: String) throws -> PersonalAccountData
 
-    /// Remplace d'un bloc ce que le compte garde : tout s'écrit, ou rien.
-    func save(_ data: PersonalAccountData, for key: String) throws
+    /// Remplace d'un bloc ce que le compte garde, et change les titres de ses
+    /// playlists avec : tout s'écrit, ou rien.
+    func save(_ data: PersonalAccountData, playlistSongs: PlaylistSongsChange, for key: String) throws
 
-    /// Retire tout ce que le compte garde, et lui seul (D8 bis).
+    /// Les titres rangés de la playlist `id` du compte, dans l'ordre ; `nil`
+    /// si rien n'est rangé pour elle.
+    ///
+    /// - Throws: une base ou un enregistrement illisible.
+    func playlistSongs(_ id: String, for key: String) throws -> [RemoteSong]?
+
+    /// Retire tout ce que le compte garde, titres de ses playlists compris, et
+    /// lui seul (D8 bis) : tout, ou rien.
     func erase(_ key: String) throws
 
     /// Vrai quand une écriture peut entrer en file : ce qui est rangé ici ne
@@ -92,6 +106,11 @@ protocol PersonalDataRepository: AnyObject {
 
 extension PersonalDataRepository {
     var keepsDataDurably: Bool { true }
+
+    /// Une sauvegarde qui ne touche pas aux titres des playlists.
+    func save(_ data: PersonalAccountData, for key: String) throws {
+        try save(data, playlistSongs: .none, for: key)
+    }
 }
 
 /// Les données personnelles tenues en mémoire, qui se comportent comme la
@@ -100,6 +119,9 @@ extension PersonalDataRepository {
 final class InMemoryPersonalDataRepository: PersonalDataRepository {
 
     private var records: [String: PersonalAccountData]
+
+    /// Les titres des playlists, par compte puis par playlist.
+    private var songs: [String: [String: [RemoteSong]]] = [:]
 
     /// Quand elle est posée, chaque lecture la lève : une base illisible.
     var readFailure: (any Error)?
@@ -125,10 +147,19 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
         return records[key] ?? .empty
     }
 
-    func save(_ data: PersonalAccountData, for key: String) throws {
+    func save(_ data: PersonalAccountData, playlistSongs change: PlaylistSongsChange, for key: String) throws {
         if let writeFailure { throw writeFailure }
         records[key] = data
+        var kept = change.replacesAll ? [:] : songs[key] ?? [:]
+        kept.merge(change.stored) { _, new in new }
+        change.removed.forEach { kept[$0] = nil }
+        songs[key] = kept
         saveCount += 1
+    }
+
+    func playlistSongs(_ id: String, for key: String) throws -> [RemoteSong]? {
+        if let readFailure { throw readFailure }
+        return songs[key]?[id]
     }
 
     /// Quand elle est posée, chaque effacement la lève, sans rien changer :
@@ -138,6 +169,7 @@ final class InMemoryPersonalDataRepository: PersonalDataRepository {
     func erase(_ key: String) throws {
         if let writeFailure = writeFailure ?? eraseFailure { throw writeFailure }
         records[key] = nil
+        songs[key] = nil
     }
 
     func canKeepWrites() -> Bool { keepsWrites }

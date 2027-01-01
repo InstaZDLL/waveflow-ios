@@ -196,7 +196,9 @@ au lancement suivant, garderait ses données et sa file. La relève y écrit pou
 l'affichage, mais **n'accuse rien** : l'accusé dit au serveur ce que
 l'appareil a écrit pour de bon (D13), et cette base se perd avec le processus.
 
-Pas de migration (D30) : la base est neuve, son schéma n'a qu'une entité.
+Pas de migration (D30) : la base était neuve. Les titres des playlists y ont
+ajouté une table depuis, que SwiftData crée à l'ouverture
+([`playlists-du-serveur-ios.md`](playlists-du-serveur-ios.md)).
 
 ### Pas d'appareil sur les écritures (D22)
 
@@ -491,10 +493,11 @@ jamais de signet.
 ### Ce qui reste à Android ou à plus tard
 
 - **Les fiches (D27)** : H2, avec la lecture du catalogue.
-- **Les playlists du serveur** : ce lot les ignore, comme les partages et la
-  file du serveur (D9), et fait avancer le curseur sans elles. Un futur lot qui
-  les garderait devra donc **effacer les curseurs** de tous les comptes, comme
-  la migration PL6 d'Android, pour que chaque compte reprenne un instantané.
+- **Les playlists du serveur** : ce lot les ignorait (D9) ; elles sont gardées
+  depuis, avec le rattrapage que cela demandait
+  ([`playlists-du-serveur-ios.md`](playlists-du-serveur-ios.md)). Les partages
+  et la file du serveur restent ignorés, et le curseur avance sans eux : un
+  lot qui les garderait devra faire reprendre un instantané à chaque compte.
   L'avertissement est aussi en tête de `Model/PersonalData.swift`.
 
 ## Ce qui n'est pas éprouvé

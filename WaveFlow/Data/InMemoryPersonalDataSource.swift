@@ -23,6 +23,8 @@ import Foundation
 ///   l'entité**, comme le serveur ; une entité inconnue de [knownIDs] :
 ///   `.notFound` ; un retrait de signet absent réussit ;
 /// - les corps des événements du journal, champ pour champ ;
+/// - les playlists : relues sans leurs pistes cachées ([hiddenTrackIDs]), que
+///   leur événement donne pourtant, et `.notFound` pour une absente ;
 /// - le compte : rien ne part pour un compte qui n'est pas son [holder] —
 ///   `CancellationError`, sans appel noté, puisque le client réel n'envoie
 ///   rien —, ni ne revient s'il cesse de l'être pendant que l'appel attend.
@@ -36,6 +38,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     enum Call: Hashable, Sendable {
         case snapshot
         case changes(after: Int64, limit: Int)
+        case playlist(id: String)
         case acknowledge(cursor: Int64)
         case deliver(target: String, operationID: UUID)
     }
@@ -49,6 +52,10 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     /// Les identifiants que le serveur connaît, `nil` pour tous : une
     /// écriture sur un autre répond `.notFound`.
     var knownIDs: Set<String>?
+
+    /// Les pistes que les playlists gardent sans les montrer : fichier disparu,
+    /// bibliothèque dont le compte n'est pas membre.
+    var hiddenTrackIDs: Set<String> = []
 
     /// Les curseurs sous ce plancher ont été purgés : `changes` depuis l'un
     /// d'eux répond `.cursorExpired`. Le serveur d'aujourd'hui ne purge pas,
@@ -77,7 +84,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
 
     /// Les sortes d'appels, pour [fail(_:with:)].
     enum CallKind: Hashable, Sendable {
-        case snapshot, changes, acknowledge, deliver
+        case snapshot, changes, playlist, acknowledge, deliver
     }
 
     /// Les accusés reçus, par compte.
@@ -123,7 +130,16 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             bookmarks: state.bookmarks.map {
                 .init(trackID: $0.trackID, positionMs: $0.positionMs, comment: $0.comment, updatedAtMs: $0.at)
             },
+            playlists: state.playlists
+                .sorted { $0.at != $1.at ? $0.at > $1.at : $0.id < $1.id }
+                .map(shown),
         )
+    }
+
+    func playlist(id: String, for account: CatalogAccount) async throws -> ServerPlaylistDetail {
+        try await answer(.playlist(id: id), kind: .playlist, for: account)
+        guard let playlist = states[account]?.playlists.first(where: { $0.id == id }) else { throw ServerError.notFound }
+        return shown(playlist)
     }
 
     func changes(after: Int64, limit: Int, for account: CatalogAccount) async throws -> SyncChangesPage {
@@ -208,6 +224,42 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         )
     }
 
+    /// Crée ou modifie la playlist `id` sous `account` : son événement donne
+    /// la liste gardée, pistes cachées comprises, comme celui du serveur.
+    func setPlaylist(
+        id: String,
+        name: String,
+        comment: String? = nil,
+        isPublic: Bool = false,
+        songs: [RemoteSong],
+        by account: CatalogAccount,
+    ) {
+        var state = states[account] ?? AccountState()
+        state.playlists.removeAll { $0.id == id }
+        state.playlists.append(Playlist(
+            id: id,
+            name: name,
+            comment: comment,
+            isPublic: isPublic,
+            songs: songs,
+            at: Self.milliseconds(now()),
+        ))
+        states[account] = state
+        record(
+            account,
+            entityType: "playlist",
+            entityID: id,
+            action: "upsert",
+            payload: ["id": .string(id), "name": .string(name), "track_ids": .array(songs.map { .string($0.id) })],
+        )
+    }
+
+    /// Supprime la playlist `id` sous `account`.
+    func deletePlaylist(id: String, by account: CatalogAccount) {
+        states[account]?.playlists.removeAll { $0.id == id }
+        record(account, entityType: "playlist", entityID: id, action: "delete", payload: [:])
+    }
+
     /// Ajoute au journal un événement brut, tel quel : un type inconnu, un
     /// corps illisible.
     func appendRawEvent(_ change: RawSyncChange, by account: CatalogAccount) {
@@ -269,11 +321,21 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         let at: Int64
     }
 
+    private struct Playlist {
+        let id: String
+        let name: String
+        let comment: String?
+        let isPublic: Bool
+        let songs: [RemoteSong]
+        let at: Int64
+    }
+
     private struct AccountState {
         var favorites: [Favorite] = []
         var ratings: [ServerEntity: Int] = [:]
         var history: [Listen] = []
         var bookmarks: [Bookmark] = []
+        var playlists: [Playlist] = []
         /// L'intention de chaque opération appliquée.
         var operations: [UUID: String] = [:]
     }
@@ -312,6 +374,24 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             return
         }
         if let failure { throw failure }
+    }
+
+    /// La playlist telle que le serveur l'affiche : sans ses pistes cachées.
+    private func shown(_ playlist: Playlist) -> ServerPlaylistDetail {
+        let songs = playlist.songs.filter { !hiddenTrackIDs.contains($0.id) }
+        return ServerPlaylistDetail(
+            playlist: ServerPlaylist(
+                id: playlist.id,
+                name: playlist.name,
+                comment: playlist.comment,
+                isPublic: playlist.isPublic,
+                updatedAt: Date(timeIntervalSince1970: TimeInterval(playlist.at) / 1000),
+                songCount: songs.count,
+                duration: songs.reduce(0) { $0 + $1.duration },
+                coverVersion: nil,
+            ),
+            songs: songs,
+        )
     }
 
     private func ensureHeld(by account: CatalogAccount) throws {

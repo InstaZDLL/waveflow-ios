@@ -78,13 +78,93 @@ struct SwiftDataPersonalDataRepositoryTests {
 
     @Test func erasesThatAccountOnly() throws {
         let repository = try repository()
-        try repository.save(try sample(cursor: 1), for: listener)
-        try repository.save(try sample(cursor: 2), for: other)
+        let songs = PlaylistSongsChange(stored: ["été": [RemoteCatalogFixture.song("a")]])
+        try repository.save(try sample(cursor: 1), playlistSongs: songs, for: listener)
+        try repository.save(try sample(cursor: 2), playlistSongs: songs, for: other)
 
         try repository.erase(listener)
 
         #expect(try repository.load(listener) == .empty)
+        #expect(try repository.playlistSongs("été", for: listener) == nil)
         #expect(try repository.load(other).cursor == 2)
+        #expect(try repository.playlistSongs("été", for: other)?.map(\.id) == ["a"])
+    }
+
+    // MARK: - Titres des playlists
+
+    /// PL4, PL5 : un changement ne touche que les playlists qu'il nomme, un
+    /// remplacement retire les autres, et chaque playlist garde un seul
+    /// enregistrement.
+    @Test func storesReplacesAndRemovesPlaylistSongs() throws {
+        let container = try PersonalDatabase.makeInMemoryContainer()
+        let repository = SwiftDataPersonalDataRepository(
+            container: container,
+            backupExclusion: BackupExclusion(directory: FileManager.default.temporaryDirectory),
+        )
+        let (a, b) = (RemoteCatalogFixture.song("a", album: "Album", track: 3), RemoteCatalogFixture.song("b"))
+        func save(_ change: PlaylistSongsChange) throws {
+            try repository.save(try sample(cursor: 1), playlistSongs: change, for: listener)
+        }
+        func count() throws -> Int {
+            try ModelContext(container).fetchCount(FetchDescriptor<PersonalPlaylistRecord>())
+        }
+
+        try save(PlaylistSongsChange(stored: ["été": [a, b, a], "hiver": [b]]))
+        #expect(try repository.playlistSongs("été", for: listener) == [a, b, a])
+        #expect(try repository.playlistSongs("été", for: other) == nil)
+
+        try save(PlaylistSongsChange(stored: ["été": [b]]))
+        try save(.none)
+        #expect(try repository.playlistSongs("été", for: listener) == [b])
+        #expect(try repository.playlistSongs("hiver", for: listener) == [b])
+        #expect(try count() == 2)
+
+        try save(PlaylistSongsChange(removed: ["hiver", "jamais vue"]))
+        #expect(try repository.playlistSongs("hiver", for: listener) == nil)
+        #expect(try count() == 1)
+
+        try save(PlaylistSongsChange(stored: ["hiver": [a]]))
+        try save(PlaylistSongsChange(replacesAll: true, stored: ["été": [a], "automne": []]))
+        #expect(try repository.playlistSongs("été", for: listener) == [a])
+        #expect(try repository.playlistSongs("automne", for: listener) == [])
+        #expect(try repository.playlistSongs("hiver", for: listener) == nil)
+        #expect(try count() == 2)
+    }
+
+    /// Une base écrite avant les playlists gagne leur table à l'ouverture, et
+    /// garde son enregistrement : ni écartée, ni vidée de sa file d'écritures.
+    @Test func storeFromBeforePlaylistsKeepsItsQueue() throws {
+        try withDirectory { directory in
+            let data = try sample(cursor: 7)
+            var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(data)) as? [String: Any])
+            var projection = try #require(object["projection"] as? [String: Any])
+            #expect(projection.removeValue(forKey: "playlists") != nil)
+            object["projection"] = projection
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            do {
+                let old = try ModelContainer(
+                    for: Schema([PersonalAccountRecord.self]),
+                    configurations: ModelConfiguration(url: directory.appending(path: "PersonalData.store")),
+                )
+                let context = ModelContext(old)
+                context.insert(PersonalAccountRecord(key: listener, payload: try JSONSerialization.data(withJSONObject: object)))
+                try context.save()
+            }
+
+            let repository = PersonalDatabase.open(in: directory)
+
+            #expect(repository is SwiftDataPersonalDataRepository)
+            let loaded = try repository.load(listener)
+            #expect(loaded.writes == data.writes)
+            #expect(loaded.cursor == 7)
+            #expect(loaded.projection.ratings == data.projection.ratings)
+            #expect(loaded.projection.playlists == nil)
+            try repository.save(data, playlistSongs: PlaylistSongsChange(stored: ["été": []]), for: listener)
+            #expect(try PersonalDatabase.open(in: directory).playlistSongs("été", for: listener) == [])
+            let aside = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+                .filter { $0.hasPrefix("Damaged-") }
+            #expect(aside.isEmpty)
+        }
     }
 
     /// Un enregistrement qui ne se décode plus du tout lève : le store le dit

@@ -25,6 +25,32 @@ final class PersonalAccountRecord {
     }
 }
 
+/// Les titres d'une playlist du serveur, un enregistrement par playlist et par
+/// compte ([RemoteSong] encodés, dans l'ordre affiché).
+///
+/// À part de [PersonalAccountRecord], qui se récrit à chaque cœur touché : une
+/// playlist tient jusqu'à 10 000 titres (PL3). Ce que la liste en montre (nom,
+/// compte, durée) est dans la projection du compte.
+@Model
+final class PersonalPlaylistRecord {
+
+    #Unique<PersonalPlaylistRecord>([\.account, \.playlistID])
+
+    /// [CatalogAccount.storageKey].
+    var account: String
+
+    var playlistID: String
+
+    /// Les titres, encodés en JSON.
+    var songs: Data
+
+    init(account: String, playlistID: String, songs: Data) {
+        self.account = account
+        self.playlistID = playlistID
+        self.songs = songs
+    }
+}
+
 /// Les données personnelles dans leur propre base, `PersonalData.store`.
 ///
 /// À part de `Playlists.store` ([LocalDatabase]) : la projection n'est
@@ -52,14 +78,17 @@ final class SwiftDataPersonalDataRepository: PersonalDataRepository {
         return try PersonalAccountData.decoded(from: record.payload)
     }
 
-    func save(_ data: PersonalAccountData, for key: String) throws {
-        let payload = try JSONEncoder().encode(data)
+    func save(_ data: PersonalAccountData, playlistSongs change: PlaylistSongsChange, for key: String) throws {
+        let encoder = JSONEncoder()
+        let payload = try encoder.encode(data)
+        let songs = try change.stored.mapValues { try encoder.encode($0) }
         do {
             if let record = try record(key) {
                 record.payload = payload
             } else {
                 context.insert(PersonalAccountRecord(key: key, payload: payload))
             }
+            try store(songs, change, for: key)
             try context.save()
         } catch {
             // Rien ne reste en attente dans le contexte : la sauvegarde
@@ -69,9 +98,18 @@ final class SwiftDataPersonalDataRepository: PersonalDataRepository {
         }
     }
 
+    func playlistSongs(_ id: String, for key: String) throws -> [RemoteSong]? {
+        try playlistRecord(id, for: key).map { try JSONDecoder().decode([RemoteSong].self, from: $0.songs) }
+    }
+
+    /// Un enregistrement après l'autre plutôt que `delete(model:where:)`, une
+    /// requête par table : les deux tables partent dans la même sauvegarde. Un
+    /// compte rouvert sur son curseur, ses titres partis sans lui, ne les
+    /// reverrait jamais par le journal.
     func erase(_ key: String) throws {
         do {
-            try context.delete(model: PersonalAccountRecord.self, where: #Predicate { $0.key == key })
+            if let record = try record(key) { context.delete(record) }
+            for record in try playlistRecords(of: key) { context.delete(record) }
             try context.save()
         } catch {
             context.rollback()
@@ -81,6 +119,44 @@ final class SwiftDataPersonalDataRepository: PersonalDataRepository {
 
     func canKeepWrites() -> Bool {
         backupExclusion.ensure()
+    }
+
+    /// Range `songs`, les titres encodés de `change`, sans sauvegarder.
+    private func store(_ songs: [String: Data], _ change: PlaylistSongsChange, for key: String) throws {
+        var remaining = songs
+        if change.replacesAll {
+            for record in try playlistRecords(of: key) {
+                if let data = remaining.removeValue(forKey: record.playlistID) {
+                    record.songs = data
+                } else {
+                    context.delete(record)
+                }
+            }
+        } else {
+            for (id, data) in songs {
+                guard let record = try playlistRecord(id, for: key) else { continue }
+                record.songs = data
+                remaining[id] = nil
+            }
+            for id in change.removed {
+                if let record = try playlistRecord(id, for: key) { context.delete(record) }
+            }
+        }
+        for (id, data) in remaining {
+            context.insert(PersonalPlaylistRecord(account: key, playlistID: id, songs: data))
+        }
+    }
+
+    private func playlistRecords(of key: String) throws -> [PersonalPlaylistRecord] {
+        try context.fetch(FetchDescriptor<PersonalPlaylistRecord>(predicate: #Predicate { $0.account == key }))
+    }
+
+    private func playlistRecord(_ id: String, for key: String) throws -> PersonalPlaylistRecord? {
+        var descriptor = FetchDescriptor<PersonalPlaylistRecord>(
+            predicate: #Predicate { $0.account == key && $0.playlistID == id },
+        )
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
     }
 
     private func record(_ key: String) throws -> PersonalAccountRecord? {
@@ -138,7 +214,10 @@ enum PersonalDatabase {
 
     private static let storeName = "PersonalData.store"
 
-    static var schema: Schema { Schema([PersonalAccountRecord.self]) }
+    /// [PersonalPlaylistRecord] est venu après : une base d'avant gagne sa
+    /// table à l'ouverture, par la migration légère de SwiftData, et garde
+    /// ses enregistrements — la file d'écritures comprise.
+    static var schema: Schema { Schema([PersonalAccountRecord.self, PersonalPlaylistRecord.self]) }
 
     /// La base sur disque ; à défaut, une base neuve, l'ancienne écartée ; à
     /// défaut, une base en mémoire, le temps du lancement.

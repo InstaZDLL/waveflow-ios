@@ -4,8 +4,8 @@ import Foundation
 // du domaine (`Model/PersonalDataSource.swift`). Sans réseau : ils se lisent
 // et s'éprouvent sous Linux, comme `CatalogPayload.swift`.
 //
-/// `SyncSnapshot` côté serveur. Playlists, partages et file ne sont pas lus
-/// (D9) : un champ absent ou d'une forme inattendue n'y fait pas échouer
+/// `SyncSnapshot` côté serveur. Partages et file de lecture ne sont pas lus
+/// (PL7) : un champ absent ou d'une forme inattendue n'y fait pas échouer
 /// l'instantané.
 nonisolated struct SnapshotPayload: Decodable, Sendable {
 
@@ -14,6 +14,7 @@ nonisolated struct SnapshotPayload: Decodable, Sendable {
     let ratings: [Rating]
     let history: [Listen]
     let bookmarks: [Bookmark]
+    let playlists: [PlaylistPayload]
 
     struct Favorite: Decodable, Sendable {
         let entityType: String
@@ -72,7 +73,7 @@ nonisolated struct SnapshotPayload: Decodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case cursor, favorites, ratings, history, bookmarks
+        case cursor, favorites, ratings, history, bookmarks, playlists
     }
 
     init(from decoder: any Decoder) throws {
@@ -82,6 +83,7 @@ nonisolated struct SnapshotPayload: Decodable, Sendable {
         ratings = try container.decodeIfPresent([Rating].self, forKey: .ratings) ?? []
         history = try container.decodeIfPresent([Listen].self, forKey: .history) ?? []
         bookmarks = try container.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
+        playlists = try container.decodeIfPresent([PlaylistPayload].self, forKey: .playlists) ?? []
     }
 
     var snapshot: SyncSnapshot {
@@ -93,7 +95,45 @@ nonisolated struct SnapshotPayload: Decodable, Sendable {
             bookmarks: bookmarks.map {
                 .init(trackID: $0.song.id, positionMs: $0.positionMs, comment: $0.comment, updatedAtMs: $0.updatedAt)
             },
+            playlists: playlists.map(\.detail),
         )
+    }
+}
+
+/// `PlaylistItem` : dans l'instantané et à `GET /playlists/{id}`.
+nonisolated struct PlaylistPayload: Decodable, Sendable {
+
+    let id: String
+    let name: String
+    let comment: String?
+    let isPublic: Bool
+    let updatedAt: Int64
+
+    /// Absent d'un serveur d'avant les pochettes de playlist.
+    let coverVersion: String?
+    let songs: [SongPayload]
+
+    var detail: ServerPlaylistDetail {
+        ServerPlaylistDetail(
+            playlist: ServerPlaylist(
+                id: id,
+                name: name,
+                comment: comment,
+                isPublic: isPublic,
+                updatedAt: Date(timeIntervalSince1970: TimeInterval(updatedAt) / 1000),
+                songCount: songs.count,
+                duration: songs.reduce(0) { $0 + TimeInterval($1.durationMs) / 1000 },
+                coverVersion: coverVersion,
+            ),
+            songs: songs.map(\.song),
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, comment, songs
+        case isPublic = "public"
+        case updatedAt = "updated_at"
+        case coverVersion = "cover_version"
     }
 }
 

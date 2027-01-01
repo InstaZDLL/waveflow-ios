@@ -11,13 +11,19 @@ struct SyncPayloadTests {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
-    /// Un instantané complet : playlists, partages et file ne sont pas lus ;
-    /// d'un signet, seul l'identifiant de sa piste est gardé.
+    /// Un instantané complet : partages et file ne sont pas lus ; d'un signet, seul l'identifiant de sa piste est gardé.
     @Test func readsASnapshot() throws {
         let snapshot = try decode(SnapshotPayload.self, """
         {
           "cursor": 42,
-          "playlists": [{"id": "p", "name": "Été", "songs": []}],
+          "playlists": [{
+            "id": "p", "owner_id": "o", "owner_username": "nayeon", "name": "Été", "comment": null,
+            "public": true, "created_at": 1, "updated_at": 1700000002500, "cover_version": "c1",
+            "songs": [
+              {"id": "t2", "title": "Jóga", "album_id": "a1", "duration_ms": 300500, "suffix": "flac"},
+              {"id": "t2", "title": "Jóga", "album_id": "a1", "duration_ms": 300500, "suffix": "flac"}
+            ]
+          }],
           "favorites": [{"entity_type": "album", "entity_id": "a1", "starred_at": 1700000000123}],
           "ratings": [{"entity_type": "track", "entity_id": "t1", "rating": 4, "updated_at": 1700000000000}],
           "queue": null,
@@ -30,13 +36,47 @@ struct SyncPayloadTests {
         }
         """).snapshot
 
+        let joga = RemoteSong(
+            id: "t2",
+            title: "Jóga",
+            artist: nil,
+            artistId: nil,
+            album: nil,
+            albumId: "a1",
+            year: nil,
+            trackNumber: nil,
+            discNumber: nil,
+            durationMs: 300_500,
+            artworkHash: nil,
+        )
         #expect(snapshot == SyncSnapshot(
             cursor: 42,
             favorites: [.init(entityType: "album", entityID: "a1", starredAtMs: 1_700_000_000_123)],
             ratings: [.init(entityType: "track", entityID: "t1", rating: 4)],
             history: [.init(trackID: "t1", submission: true, playedAtMs: 1_700_000_001_000)],
             bookmarks: [.init(trackID: "t2", positionMs: 95_000, comment: nil, updatedAtMs: 2)],
+            playlists: [ServerPlaylistDetail(
+                playlist: ServerPlaylist(
+                    id: "p",
+                    name: "Été",
+                    comment: nil,
+                    isPublic: true,
+                    updatedAt: Date(timeIntervalSince1970: 1_700_000_002.5),
+                    songCount: 2,
+                    duration: 601,
+                    coverVersion: "c1",
+                ),
+                songs: [joga, joga],
+            )],
         ))
+    }
+
+    /// Une playlist sans ses titres n'est pas une playlist vide : la lire
+    /// ainsi viderait celle de l'appareil.
+    @Test func playlistWithoutSongsFieldIsUnreadable() {
+        #expect(throws: DecodingError.self) {
+            try decode(PlaylistPayload.self, #"{"id": "p", "name": "Été", "public": false, "updated_at": 1}"#)
+        }
     }
 
     /// Un instantané sans curseur ne dit pas d'où reprendre : illisible.

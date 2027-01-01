@@ -35,6 +35,24 @@ extension CatalogClient: PersonalDataSource {
         return payload.page
     }
 
+    func playlist(id: String, for account: CatalogAccount) async throws -> ServerPlaylistDetail {
+        try guarded(account)
+        let (payload, _): (PlaylistPayload, ServerAddress) = try await call(
+            "GET",
+            "playlists/\(try Self.segment(id))",
+            heldBy: account,
+            // Un 404 retire la playlist de l'appareil : il doit venir du
+            // serveur, pas d'un relais ni d'`auth/refresh`.
+            request: OutgoingRequest(separatesSessionFailures: true, requiresNamedNotFound: true),
+        )
+        // La réponse d'une autre playlist se rangerait à sa place, et celle
+        // demandée resterait telle qu'avant, son changement passé.
+        guard payload.id.caseInsensitiveCompare(id) == .orderedSame else {
+            throw ServerError.unexpected(status: 200, code: nil)
+        }
+        return payload.detail
+    }
+
     func acknowledge(cursor: Int64, for account: CatalogAccount, beforeSending: () -> Bool) async throws {
         // L'appareil de la session du compte, celle qui enverra : `heldBy` le
         // garantit. Le serveur refuse (422) un appareil qui n'est pas au

@@ -102,14 +102,22 @@ struct PersonalProjectionTests {
         #expect(PersonalProjection.read(negative) == .unreadable)
     }
 
-    /// D9 : playlists, partages et file s'ignorent ; une action inconnue d'un
+    /// PL5 : une playlist changée est à relire, quel que soit son corps ;
+    /// supprimée, elle sort.
+    @Test func readsPlaylistChangesByTheirIdentifierAlone() {
+        #expect(PersonalProjection.read(change("playlist", "upsert", id: "p1", [:])) == .playlistChanged(id: "p1"))
+        #expect(PersonalProjection.read(change("playlist", "delete", id: "p1", [:])) == .change(.playlistRemoved(id: "p1")))
+    }
+
+    /// PL7 : partages et file de lecture s'ignorent ; une action inconnue d'un
     /// type connu aussi.
     @Test func ignoresWhatThisClientDoesNotKeep() {
-        for type in ["playlist", "share", "queue", "podcast"] {
+        for type in ["share", "queue", "podcast"] {
             #expect(PersonalProjection.read(change(type, "upsert", [:])) == .ignored)
         }
         #expect(PersonalProjection.read(change("favorite", "merge", [:])) == .ignored)
         #expect(PersonalProjection.read(change("bookmark", "merge", [:])) == .ignored)
+        #expect(PersonalProjection.read(change("playlist", "merge", [:])) == .ignored)
     }
 
     /// D4 : recevoir deux fois la même page ne change rien.
