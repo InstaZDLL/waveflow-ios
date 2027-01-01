@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import WaveFlow
 
-/// Un serveur dont la lecture d'une playlist met du temps à revenir : la
-/// réponse est celle du moment où il l'a faite.
+/// Un serveur dont la lecture d'une playlist, ou l'instantané, met du temps à
+/// revenir : la réponse est celle du moment où il l'a faite.
 private final class LatePlaylistSource: PersonalDataSource {
 
     private let server: InMemoryPersonalDataSource
@@ -15,14 +15,17 @@ private final class LatePlaylistSource: PersonalDataSource {
 
     func playlist(id: String, for account: CatalogAccount) async throws -> ServerPlaylistDetail {
         let answer = try await server.playlist(id: id, for: account)
-        if holdsAnswers {
-            await withCheckedContinuation {
-                held = $0
-                waiter?.resume()
-                waiter = nil
-            }
-        }
+        await holdIfAsked()
         return answer
+    }
+
+    private func holdIfAsked() async {
+        guard holdsAnswers else { return }
+        await withCheckedContinuation {
+            held = $0
+            waiter?.resume()
+            waiter = nil
+        }
     }
 
     /// Attend qu'une réponse soit retenue.
@@ -37,7 +40,9 @@ private final class LatePlaylistSource: PersonalDataSource {
     }
 
     func snapshot(for account: CatalogAccount) async throws -> SyncSnapshot {
-        try await server.snapshot(for: account)
+        let answer = try await server.snapshot(for: account)
+        await holdIfAsked()
+        return answer
     }
 
     func changes(after cursor: Int64, limit: Int, for account: CatalogAccount) async throws -> SyncChangesPage {
@@ -253,6 +258,43 @@ struct ServerPlaylistEditingTests {
         store.refresh()
         await settle(store)
         #expect(source.calls.filter { $0 == .playlist(id: summer) }.count == reads)
+    }
+
+    /// Un fichier disparaît pendant qu'une lecture revient, et le geste qui le
+    /// vise est refusé avant elle : la lecture montre encore l'ancienne liste,
+    /// et la playlist reste due, qu'elle vienne d'un instantané ou d'une
+    /// relecture déjà due.
+    @Test(arguments: [false, true])
+    func refusalDuringALateAnswerIsStillOwed(bySnapshot: Bool) async throws {
+        let server = InMemoryPersonalDataSource(holder: first)
+        let late = LatePlaylistSource(server)
+        let repository = InMemoryPersonalDataRepository()
+        server.setPlaylist(id: summer, name: "Été", songs: [a, b], by: first)
+        let store = PersonalDataStore(source: late, repository: repository)
+        store.update(account: first)
+        await settle(store)
+        if !bySnapshot {
+            // Déjà due : un geste refusé, puis une relecture en échec.
+            server.hiddenTrackIDs = [a.id]
+            server.fail(.playlist, with: ServerError.unavailable)
+            store.removeSong(at: 0, expecting: a.id, fromPlaylist: summer, as: first)
+            await settle(store)
+            server.hiddenTrackIDs = []
+            try #require(repository.stored(first.storageKey)?.duePlaylists == [summer])
+        }
+
+        late.holdsAnswers = true
+        if bySnapshot { store.rereadPlaylists() } else { store.refresh() }
+        await late.answerHeld()
+        server.hiddenTrackIDs = [a.id]
+        store.removeSong(at: 0, expecting: a.id, fromPlaylist: summer, as: first)
+        await store.flushTask?.value
+        #expect(pending(repository) == 0)
+
+        late.release()
+        await settle(store)
+        #expect(try titles(store) == ["B"])
+        #expect(repository.stored(first.storageKey)?.duePlaylists == [])
     }
 
     /// Due tant qu'elle n'a pas été relue.

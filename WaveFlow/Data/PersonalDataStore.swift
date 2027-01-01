@@ -88,6 +88,12 @@ final class PersonalDataStore {
     /// appui sur « Réessayer » qui la repose.
     @ObservationIgnored private var owedSnapshots: Set<String> = []
 
+    /// Les playlists dont un geste a été abandonné depuis la dernière page
+    /// reçue, par compte. Une lecture encore en vol peut dater d'avant le
+    /// refus : elle ne les acquitte pas de `duePlaylists`, qui ne dit pas quand
+    /// elles y sont entrées.
+    @ObservationIgnored private var refusedSinceReading: [String: Set<String>] = [:]
+
     /// Les titres rangés des playlists du compte ouvert que sa file modifie,
     /// sans ces modifications : chaque affichage les rejoue, et les relire de
     /// la base à chaque cœur touché décoderait des mégaoctets.
@@ -214,7 +220,7 @@ final class PersonalDataStore {
                     let written = try write(key, epoch: epoch, playlistSongs: playlistSongs) { data in
                         data.cursor = snapshot.cursor
                         data.projection = PersonalProjection(snapshot: snapshot)
-                        data.duePlaylists = kept
+                        data.duePlaylists = kept.union(refusedSinceReading[key] ?? [])
                         if let deliveredThrough { data.writes.removeDelivered(through: deliveredThrough, keeping: kept) }
                     }
                     guard written else { break pages }
@@ -240,6 +246,7 @@ final class PersonalDataStore {
                 // elle porte déjà ses changements suivants (PL5). Supprimée
                 // ensuite, elle n'est plus à relire.
                 let due = try stored(key).duePlaylists
+                refusedSinceReading[key] = nil
                 var changedPlaylists = due.sorted()
                 var kept: Set<String> = []
                 var playlistSongs = PlaylistSongsChange.none
@@ -306,7 +313,7 @@ final class PersonalDataStore {
                     data.projection.apply(changes)
                     data.cursor = page.nextCursor
                     data.duePlaylists.subtract(due)
-                    data.duePlaylists.formUnion(kept)
+                    data.duePlaylists.formUnion(kept.union(refusedSinceReading[key] ?? []))
                     for (id, rank) in deliveredBeforeReading {
                         data.writes.removeDelivered(through: rank, ofPlaylist: id)
                     }
@@ -657,7 +664,7 @@ final class PersonalDataStore {
                         data.writes.remove(pending.id)
                         data.owePlaylist(of: pending.write)
                     })) != nil else { return .failed }
-                    if pending.write.playlistWrite != nil { wakesRefresh = true }
+                    wakesRefresh = noteAbandoned(pending.write, for: key) || wakesRefresh
                     retryDelay = Self.minRetryDelay
                     continue
                 case .conflict:
@@ -700,7 +707,16 @@ final class PersonalDataStore {
             if abandoned { data.owePlaylist(of: pending.write) }
             return abandoned
         }
-        return abandoned == true && pending.write.playlistWrite != nil
+        return abandoned == true && noteAbandoned(pending.write, for: key)
+    }
+
+    /// Retient l'abandon de `write` pour la lecture en vol, s'il y en a une.
+    ///
+    /// - Returns: `true` si une playlist est à relire.
+    private func noteAbandoned(_ write: PersonalWrite, for key: String) -> Bool {
+        guard let id = write.playlistWrite?.playlistID else { return write.playlistWrite != nil }
+        refusedSinceReading[key, default: []].insert(id)
+        return true
     }
 
     /// Ce qu'un échec d'envoi décide de l'écriture : le tableau de D20.
