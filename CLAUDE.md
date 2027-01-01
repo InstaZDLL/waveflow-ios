@@ -427,7 +427,7 @@ compte et l'époque de la piste quand elle commence (chargement, répétition) e
 dans la vue du compte ouvert ; s'il est à 30 s au moins du début et à plus de 60 s de la fin, la
 piste y reprend **par `seek(to:)`** — juste après le chargement, le ticket est en route, et le
 saut devient l'endroit où elle part. Le signet s'écrit à la pause — celles qu'impose le système
-compris (interruption audio, sortie perdue), où `AVPlayer` s'arrête sans passer par le lecteur —,
+compris (interruption audio, sortie perdue), où `AVPlayer` s'arrête de lui-même —,
 quand on quitte la piste (`loadCurrent`, la même relancée comprise : elle reprend ensuite à ce qu'elle vient
 d'écrire), quand la file est vidée (la fin de file, elle, efface : la piste est allée au bout), au passage en arrière-plan (une fermeture
 forcée ne prévient pas) et à `willTerminate`, à 30 s au moins du début
@@ -560,11 +560,24 @@ rien, un saut ou « précédent » qui rembobine —, jamais ce que le lecteur e
 lui-même : un nouveau chemin de lancement qui n'y passerait pas serait coupé. Et rien d'autre ne
 se lance une fois l'échéance atteinte, avant même le réveil de l'attente : `launchUnlessDue`, le
 seul endroit qui appelle `player.play()`, lit `SleepTimer.isDue` — un nouvel appel direct
-rouvrirait le bref son d'un ticket traité avant la minuterie. Limite connue : une fin de morceau
-déjà en attente sur le fil principal quand la pause tombe, celle de la minuterie ou du bouton,
-enchaîne encore. Une échéance pendant une
+rouvrirait le bref son d'un ticket traité avant la minuterie. Une échéance pendant une
 interruption laisse la lecture en pause : la fin d'une interruption ne relance rien (`observeSystemPauses`) — une reprise automatique future devra
 regarder la minuterie.
+
+**Une pause est nette**, d'où qu'elle vienne : bouton, écran verrouillé, réveil de la minuterie ou
+système passent tous par `pausePlayback()`, qui baisse l'intention de lecture (`wantsToPlay`, le
+`playWhenReady` d'Android) ; tout lancement la lève, et un lancement que la minuterie refuse
+(`launchUnlessDue`) la baisse lui-même. Une fin de morceau peut attendre sur le fil
+principal quand la pause tombe : elle compte (signet effacé, file avancée, « Écoute terminée »,
+file orpheline vidée), mais le morceau suivant — ou le même, répété — se charge **en pause**, à
+0:00 ou à son signet, son ticket demandé comme à tout chargement. L'état d'`AVPlayer` ne peut pas en décider :
+il s'arrête de lui-même à la fin d'un morceau, comme en pause. Un nouveau chemin de pause qui
+contournerait `pausePlayback()` rouvrirait ce défaut.
+Le bouton suit la même intention : entre deux morceaux, `AVPlayer` repasse un instant par l'arrêt
+sans que personne l'ait demandé (`isBetweenSongs`) ; l'écran y montre toujours la lecture et l'appui
+y reste une pause, par la même règle (`showsPlayingNow`). La relance d'un
+item du serveur en échec et un saut sur un ticket périmé suivent aussi l'intention, jamais ce que
+montre l'écran.
 
 ## Design : Sonic Editorial
 
@@ -714,7 +727,8 @@ Vingt-cinq exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/Linu
 `ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
-item comprise), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
+item comprise, et celle qu'une pause devance — bouton, minuterie, système —, qui avance la file
+sans rien lancer), `RemotePlaybackTests` (AVFoundation, la file du serveur : tickets au
 chargement, une source à la fois, compte quitté, même revenu, demandes retenues lâchées qui
 laissent les autres items se charger), `RemoteBookmarkTests`
 (AVFoundation, les signets au lecteur : reprise par le ticket, saut gardé jusqu'à l'item prêt et
@@ -732,7 +746,7 @@ v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fic
 par le test), `SleepTimerPlaybackTests` (AVFoundation, la minuterie au lecteur : pause à
 l'échéance, échéance gardée au changement de morceau et à la pause, échéance en retard qui arrête le
 morceau enchaîné, rien de lancé après elle (ticket, fichier local, répétition) sauf par un
-geste, « précédent » qui rembobine et garde l'échéance, échéance tombée pendant une interruption postée par le test, qui met en pause, et dont la fin ne relance rien),
+geste, « précédent » qui rembobine et garde l'échéance, échéance tombée pendant une interruption postée par le test, dont la fin ne relance rien),
 `SillageStatusTests` (SwiftUI, la hauteur du sillage du lecteur, la même avec et sans minuterie),
 `AppBundleTests` (les réglages relus dans l'app compilée : manifeste de confidentialité à la racine,
 exception d'ATS limitée au réseau local et `http` vers Internet refusé par le système, texte de la
@@ -749,7 +763,7 @@ celle du précédent. Les suites qui s'en servent portent `.timeLimit(.minutes(1
 annule le test, et l'attente l'écoute ; aucun délai dans le helper.
 
 Le chargeur de ressources qui ne répond jamais (`NeverLoading`) appartient à chaque test, et
-les suites qui s'en servent (`RemotePlaybackTests`, `RemoteBookmarkTests`,
+les suites qui s'en servent (`PlaybackEndTests`, `RemotePlaybackTests`, `RemoteBookmarkTests`,
 `RemoteScrobbleTests`, `SleepTimerPlaybackTests`) sont des classes qui le lâchent dans leur `deinit` : il annule alors les
 demandes qu'il retenait. Une demande restée sans réponse bloque un fil d'AVFoundation même après
 la fin du test et la libération de l'item ; ces fils sont pris sur ceux que le système accorde
@@ -757,11 +771,13 @@ au processus (64), les mêmes que ceux de Swift Testing, et une fois épuisés, 
 se fige près d'une minute — les tests sans rapport compris (mesuré en CI). Ne jamais laisser un
 tel chargeur partagé ni sans libération.
 
-De même, un test qui poste des interruptions audio ou des sorties perdues les poste sur un
-`NotificationCenter` à lui, passé au lecteur (`PlaybackController(systemPauses:)`), comme
-`RemoteBookmarkTests` et `SleepTimerPlaybackTests` : postées sur le centre du système, elles
-mettraient en pause les lecteurs des suites qui tournent en parallèle et réarmeraient leur
-signal « en cours d'écoute ».
+De même, un test qui poste des interruptions audio, des sorties perdues, l'arrière-plan ou la fin
+de l'application les poste sur un `NotificationCenter` à lui, passé au lecteur
+(`PlaybackController(systemEvents:)`, celui du système par défaut, que garde l'app), comme
+`PlaybackEndTests`, `RemoteBookmarkTests` et `SleepTimerPlaybackTests` : postées sur le centre du
+système, elles mettraient en pause les lecteurs des suites qui tournent en parallèle, écriraient
+leurs signets et réarmeraient leur signal « en cours d'écoute ». La fin d'un item, elle, reste sur
+le centre du système : le lecteur la filtre par l'item.
 
 `LibraryScannerTests` fabrique ses fichiers audio au lieu d'en déposer dans le dépôt : du silence
 encodé en AAC par `AVAudioFile`, puis remuxé avec ses tags par un export en passthrough. Un `.m4a`

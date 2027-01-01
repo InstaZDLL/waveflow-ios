@@ -18,7 +18,7 @@ import Testing
 /// [ManualTime].
 ///
 /// Les interruptions passent par un centre propre à chaque test
-/// ([systemPauses]) : postées sur celui du système, elles atteindraient les
+/// ([systemEvents]) : postées sur celui du système, elles atteindraient les
 /// lecteurs des suites qui tournent en parallèle — un signet écrit au
 /// milieu de `RemoteBookmarkTests`. En série tout de même : l'écran
 /// verrouillé et sa session audio sont communs.
@@ -37,7 +37,7 @@ final class SleepTimerPlaybackTests {
     private let time = ManualTime()
     /// Les interruptions du test, qu'aucun lecteur d'une autre suite
     /// n'entend.
-    private let systemPauses = NotificationCenter()
+    private let systemEvents = NotificationCenter()
 
     private func makeSource() -> InMemoryCatalogSource {
         InMemoryCatalogSource(albums: [album], holder: Self.account, now: clock.read)
@@ -64,7 +64,7 @@ final class SleepTimerPlaybackTests {
             player: engine,
             sleepTimer: time.sleepTimer(),
             makeItem: { [loading] in loading.item(for: $0) },
-            systemPauses: systemPauses,
+            systemEvents: systemEvents,
         )
     }
 
@@ -269,6 +269,32 @@ final class SleepTimerPlaybackTests {
         #expect(engine.plays == 1)
     }
 
+    /// Le lancement refusé laisse une vraie pause : avant même le réveil de la
+    /// minuterie, un appui reprend la lecture, et elle ne la coupe pas.
+    @Test func tapAfterTheRefusedLaunchResumes() async throws {
+        let source = makeSource()
+        let engine = CountingPlayer()
+        let player = await playing(from: source, on: engine)
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        let waiting = player.sleepTimer.waiting
+        source.hold()
+        await finishTrack(player)
+        let ticket = player.resolving
+        time.now = .seconds(905)
+        source.releaseHeld()
+        await ticket?.value
+        #expect(engine.plays == 1)
+
+        player.togglePlayPause()
+        #expect(engine.plays == 2)
+        #expect(player.sleepTimer.endsAt == nil)
+
+        time.advance(to: .seconds(905))
+        await waiting?.value
+        #expect(player.isPlaying)
+    }
+
     enum Gesture: CaseIterable { case pauseThenResume, skip, jump }
 
     /// Au même instant, un geste consomme l'échéance : le morceau joue à
@@ -335,12 +361,8 @@ final class SleepTimerPlaybackTests {
     }
 
     /// L'échéance tombe pendant une interruption audio — un appel, une
-    /// alarme — : elle met la lecture en pause, et la fin de l'interruption,
-    /// même avec « reprendre », ne la relance pas.
-    ///
-    /// Le début de l'interruption ne fait que garder le signet : `AVPlayer`
-    /// s'arrête de lui-même sur un appareil, mais l'item de [NeverLoading]
-    /// reste en lecture demandée, et c'est l'échéance qui le met en pause.
+    /// alarme —, qui a déjà mis la lecture en pause : elle l'y laisse, et la
+    /// fin de l'interruption, même avec « reprendre », ne la relance pas.
     @Test func pausesDuringAnInterruptionAndStaysPausedAfterIt() async throws {
         let player = await playing()
         player.sleepTimer.start(minutes: 15)
@@ -348,7 +370,7 @@ final class SleepTimerPlaybackTests {
         let waiting = player.sleepTimer.waiting
 
         postInterruption(.began)
-        #expect(player.isPlaying)
+        #expect(!player.isPlaying)
         time.advance(to: .seconds(900))
         await waiting?.value
         #expect(!player.isPlaying)
@@ -367,7 +389,7 @@ final class SleepTimerPlaybackTests {
     ) {
         var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
         if type == .ended { info[AVAudioSessionInterruptionOptionKey] = options.rawValue }
-        systemPauses.post(
+        systemEvents.post(
             name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
             userInfo: info,

@@ -17,20 +17,21 @@ import UIKit
 /// sont un store en mémoire, ouvert sur le compte de la file.
 ///
 /// En série : la notification de fin de morceau est commune à tous les
-/// lecteurs. Les interruptions et les sorties perdues passent par un centre
-/// propre à chaque test ([systemPauses]) : postées sur celui du système,
-/// elles atteindraient les lecteurs des suites qui tournent en parallèle —
-/// une interruption y met en pause et réarme le signal « en cours d'écoute »
-/// que `RemoteScrobbleTests` compte.
+/// lecteurs. Les interruptions, les sorties perdues, l'arrière-plan et la fin
+/// de l'application passent par un centre propre à chaque test
+/// ([systemEvents]) : postés sur celui du système, ils atteindraient les
+/// lecteurs des suites qui tournent en parallèle — une interruption y met en
+/// pause et réarme le signal « en cours d'écoute » que `RemoteScrobbleTests`
+/// compte.
 @Suite(.serialized, .timeLimit(.minutes(1)))
 final class RemoteBookmarkTests {
 
     /// Les demandes des items du test, lâchées à sa fin ([NeverLoading]).
     private let loading = NeverLoading()
 
-    /// Les interruptions du test, qu'aucun lecteur d'une autre suite
-    /// n'entend.
-    private let systemPauses = NotificationCenter()
+    /// Les événements du système que le test poste, qu'aucun lecteur d'une
+    /// autre suite n'entend.
+    private let systemEvents = NotificationCenter()
 
     deinit { loading.release() }
 
@@ -76,7 +77,7 @@ final class RemoteBookmarkTests {
             streams: StreamResolver(source: source, now: clock.read),
             personalData: store,
             makeItem: { [loading] in loading.item(for: $0) },
-            systemPauses: systemPauses,
+            systemEvents: systemEvents,
         )
         player.serverAccountChanged(to: Self.ana)
         return player
@@ -184,7 +185,7 @@ final class RemoteBookmarkTests {
             streams: StreamResolver(source: source, now: clock.read),
             personalData: store,
             makeItem: { _ in AVPlayerItem(url: file) },
-            systemPauses: systemPauses,
+            systemEvents: systemEvents,
         )
         player.serverAccountChanged(to: Self.ana)
 
@@ -256,13 +257,13 @@ final class RemoteBookmarkTests {
     @Test func leavingTheApplicationWritesThePosition() async {
         let (player, store, _) = await startedAndHeld(at: 1_200)
 
-        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        systemEvents.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         #expect(bookmarkMs(store) == nil)
-        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        systemEvents.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         #expect(bookmarkMs(store) == 1_200_000)
 
         player.seek(to: 2_400)
-        NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
+        systemEvents.post(name: UIApplication.willTerminateNotification, object: nil)
         #expect(bookmarkMs(store) == 2_400_000)
     }
 
@@ -271,13 +272,13 @@ final class RemoteBookmarkTests {
     @Test func systemPausesWriteThePosition() async {
         let (player, store, _) = await startedAndHeld(at: 1_200)
 
-        systemPauses.post(
+        systemEvents.post(
             name: AVAudioSession.interruptionNotification,
             object: nil,
             userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue],
         )
         #expect(bookmarkMs(store) == nil)
-        systemPauses.post(
+        systemEvents.post(
             name: AVAudioSession.interruptionNotification,
             object: nil,
             userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue],
@@ -285,13 +286,13 @@ final class RemoteBookmarkTests {
         #expect(bookmarkMs(store) == 1_200_000)
 
         player.seek(to: 1_500)
-        systemPauses.post(
+        systemEvents.post(
             name: AVAudioSession.routeChangeNotification,
             object: nil,
             userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue],
         )
         #expect(bookmarkMs(store) == 1_200_000)
-        systemPauses.post(
+        systemEvents.post(
             name: AVAudioSession.routeChangeNotification,
             object: nil,
             userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue],
@@ -315,6 +316,51 @@ final class RemoteBookmarkTests {
 
         #expect(bookmarkMs(store) == nil)
         #expect(player.resumeNotice == nil)
+    }
+
+    /// Mise en pause alors que sa fin attendait déjà, la piste est tout de
+    /// même allée à son terme : la pause écrit sa position, la fin efface le
+    /// signet, et la suivante attend en pause.
+    @Test func naturalEndAfterAPauseRemovesTheBookmark() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.firstID, at: .seconds(600), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+
+        player.togglePlayPause()
+        #expect(bookmarkMs(store) == 600_000)
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.currentTrack?.remoteTrack?.song.id == Self.secondID }
+        await settle(player)
+
+        #expect(bookmarkMs(store) == nil)
+        #expect(!player.isPlaying)
+        #expect(player.position == 0)
+    }
+
+    /// Chargée en pause, la piste suivante attend à son propre signet, et
+    /// l'écran l'annonce.
+    @Test func nextTrackLoadedInPauseWaitsAtItsBookmark() async throws {
+        let source = makeSource()
+        let store = makeStore()
+        store.setBookmark(trackID: Self.secondID, at: .seconds(900), as: Self.ana, epoch: store.epoch(of: Self.ana))
+        let player = makePlayer(source, store)
+        player.play(album.songs, startIndex: 0, account: Self.ana)
+        await settle(player)
+        #expect(player.position == 0)
+        #expect(player.resumeNotice == nil)
+
+        player.togglePlayPause()
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        try await waitUntil { player.currentTrack?.remoteTrack?.song.id == Self.secondID }
+        await settle(player)
+
+        #expect(player.position == 900)
+        #expect(player.resumeNotice?.positionMs == 900_000)
+        #expect(!player.isPlaying)
+        #expect(bookmarkMs(store, Self.secondID) == 900_000)
     }
 
     /// « Répéter le morceau » : la base refuse d'effacer le signet au terme,

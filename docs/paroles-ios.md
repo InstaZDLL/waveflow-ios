@@ -189,15 +189,27 @@ ceux d'Android. Ce qui change :
   lecture (`launchUnlessDue`) : ticket, fichier local ou répétition, rien ne
   commence pour être coupé aussitôt. Ce qui a été lancé **avant** l'échéance
   — un item qui se chargeait encore quand l'app a été suspendue — n'est
-  arrêté qu'au réveil de la minuterie : un bref son reste possible. Et la
-  règle ne vaut que tant que l'échéance est posée : le réveil l'efface en
-  mettant en pause, et une fin de morceau déjà en attente sur le fil
-  principal à cet instant enchaînerait encore le suivant. Le bouton pause a
-  la même fenêtre ; la fermer se fera pour toutes les pauses à la fois.
-- **Interruption audio.** Une échéance tombée pendant un appel met le
-  lecteur en pause — sur un appareil, `AVPlayer` s'est déjà arrêté de
-  lui-même — et la fin de l'interruption, même avec « reprendre », ne relance
-  rien (aucune reprise automatique dans l'app aujourd'hui, et une future
+  arrêté qu'au réveil de la minuterie : un bref son reste possible.
+- **Une fin de morceau déjà en attente n'enchaîne pas après la pause.** Le
+  réveil efface l'échéance en mettant en pause ; une fin de morceau qui
+  attendait sur le fil principal à cet instant arrive donc après elle. Le
+  lecteur retient que la lecture n'est plus voulue (`wantsToPlay`, baissée
+  par toute pause : minuterie, bouton, écran verrouillé, système) : le
+  morceau compte comme fini, la file avance, et le suivant se charge en
+  pause, à 0:00 — ou à son signet, pour une piste longue du serveur. Sans
+  morceau suivant : répété, le morceau revient à 0:00, en pause ; au bout de
+  la file, sans répétition, la lecture s'arrête et le dernier morceau reste,
+  à 0:00 (« Écoute terminée »). Media3
+  donne le même arrêt net : en pause, il n'avance pas au morceau suivant
+  (`ExoPlayerImplInternal.shouldAdvancePlayingPeriod`, lu dans la 1.11.1
+  qu'utilise Android), et une transition déjà passée laisse le suivant en
+  pause à son début.
+- **Interruption audio.** Le début de l'interruption met en pause comme le
+  bouton — sur un appareil, `AVPlayer` s'est déjà arrêté de lui-même. Android
+  fait autrement : la perte passagère du focus audio suspend la lecture sans
+  baisser `playWhenReady`, et elle reprend seule. Une échéance tombée
+  pendant un appel n'y change rien, et la fin de l'interruption, même avec
+  « reprendre », ne relance rien (aucune reprise automatique dans l'app aujourd'hui, et une future
   reprise devra regarder la minuterie). `SleepTimerPlaybackTests` poste le
   début et la fin de l'interruption ; le vrai appel reste à éprouver.
 - **Le temps restant suit l'horloge** dans le menu comme dans la valeur de la

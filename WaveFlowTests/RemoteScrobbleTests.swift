@@ -176,6 +176,30 @@ final class RemoteScrobbleTests {
         #expect(destination.announced.map(\.trackID) == Self.trackIDs)
     }
 
+    /// Mis en pause juste avant que sa fin n'arrive, le morceau laisse la
+    /// place au suivant sans le lancer : aucun signal avant le son de la
+    /// reprise.
+    @Test func announcesNothingForATrackLoadedInPause() async {
+        let (player, scrobbles) = makePlayer()
+        await start(player, scrobbles)
+        sound.soundStarts()
+        await settle(scrobbles)
+
+        sound.reachesTheEndWithItsSignalQueued()
+        player.togglePlayPause()
+        await withCheckedContinuation { done in OperationQueue.main.addOperation { done.resume() } }
+        await player.resolving?.value
+        await settle(scrobbles)
+        #expect(player.currentTrack?.remoteTrack?.song.id == Self.trackIDs[1])
+        #expect(sound.timeControlStatus == .paused)
+        #expect(destination.announced.count == 1)
+
+        player.togglePlayPause()
+        sound.soundStarts()
+        await settle(scrobbles)
+        #expect(destination.announced.map(\.trackID) == Self.trackIDs)
+    }
+
     // MARK: - Retour en arrière
 
     /// Un saut en arrière renvoie le signal : l'état posé au début expire à
@@ -386,17 +410,31 @@ final class RemoteScrobbleTests {
 /// périodique que le lecteur a posé.
 ///
 /// L'item reste celui du lecteur réel (un [NeverLoading]) : seul l'état du
-/// son est tenu à la main.
-private nonisolated final class ScriptedPlayer: AVPlayer {
+/// son est tenu à la main. `PlaybackEndTests` s'en sert aussi.
+nonisolated final class ScriptedPlayer: AVPlayer {
 
     private var sound = AVPlayer.TimeControlStatus.paused
+    /// Les lectures demandées : une lecture lancée puis coupée aussitôt ne se
+    /// voit pas dans l'état qui reste.
+    private(set) var launches = 0
     private var tick: ((CMTime) -> Void)?
 
     override var timeControlStatus: AVPlayer.TimeControlStatus { sound }
 
-    override func play() { set(.waitingToPlayAtSpecifiedRate) }
+    /// Le taux demandé : `play()` le lève, une pause ou un arrêt le ramène à 0.
+    private var asked: Float = 0
+    override var rate: Float {
+        get { asked }
+        set { ask(newValue) }
+    }
 
-    override func pause() { set(.paused) }
+    override func play() {
+        launches += 1
+        ask(1)
+        set(.waitingToPlayAtSpecifiedRate)
+    }
+
+    override func pause() { stops() }
 
     override func addPeriodicTimeObserver(
         forInterval interval: CMTime,
@@ -413,11 +451,38 @@ private nonisolated final class ScriptedPlayer: AVPlayer {
     /// Le tampon se vide en pleine lecture : le lecteur attend, sans pause.
     func stalls() { set(.waitingToPlayAtSpecifiedRate) }
 
+    /// Le lecteur s'arrête de lui-même, sans un mot : l'écran l'apprend avant
+    /// toute fin de morceau.
+    func stops() {
+        ask(0)
+        set(.paused)
+    }
+
+    /// Le creux d'une répétition : l'état repasse par l'arrêt un instant, le
+    /// taux demandé reste (mesuré sur le vrai lecteur).
+    func dips() { set(.paused) }
+
     /// L'item courant va au bout : `AVPlayer` s'arrête (`actionAtItemEnd`
     /// vaut `.pause`) et le signale.
     func reachesTheEnd() {
-        set(.paused)
+        stops()
+        signalsTheEnd()
+    }
+
+    /// La fin de l'item courant, seule.
+    func signalsTheEnd() {
         NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: currentItem)
+    }
+
+    /// Comme [reachesTheEnd()], mais la fin attend son tour sur la file
+    /// principale : ce que le test fait ensuite, sans rendre la main, passe
+    /// avant elle.
+    func reachesTheEndWithItsSignalQueued() {
+        stops()
+        let item = currentItem
+        OperationQueue.main.addOperation {
+            NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+        }
     }
 
     /// Les positions de `start` à `end`, toutes les demi-secondes, comme
@@ -428,10 +493,43 @@ private nonisolated final class ScriptedPlayer: AVPlayer {
         }
     }
 
+    private func ask(_ next: Float) {
+        guard next != asked else { return }
+        willChangeValue(forKey: "rate")
+        asked = next
+        didChangeValue(forKey: "rate")
+    }
+
     private func set(_ next: AVPlayer.TimeControlStatus) {
         guard next != sound else { return }
         willChangeValue(forKey: "timeControlStatus")
         sound = next
         didChangeValue(forKey: "timeControlStatus")
+    }
+}
+
+/// Un item dont le test tient l'état : prêt ou en échec, sans attendre de
+/// chargement. Son asset est celui d'un fichier absent, ou d'un [NeverLoading]
+/// pour un morceau du serveur : `AVPlayer` le demande tout de même.
+nonisolated final class ScriptedItem: AVPlayerItem {
+
+    private var scripted = AVPlayerItem.Status.readyToPlay
+
+    override var status: AVPlayerItem.Status { scripted }
+
+    convenience init(at url: URL, status: AVPlayerItem.Status) {
+        self.init(asset: AVURLAsset(url: url), status: status)
+    }
+
+    convenience init(asset: AVAsset, status: AVPlayerItem.Status) {
+        self.init(asset: asset, automaticallyLoadedAssetKeys: nil)
+        scripted = status
+    }
+
+    /// L'item échoue en route, et le dit par KVO comme le vrai.
+    func fails() {
+        willChangeValue(forKey: "status")
+        scripted = .failed
+        didChangeValue(forKey: "status")
     }
 }

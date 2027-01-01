@@ -46,12 +46,14 @@ final class RemotePlaybackTests {
         _ source: InMemoryCatalogSource,
         account: CatalogAccount = RemotePlaybackTests.account,
         artwork: (any ServerArtworkSource)? = nil,
+        engine: AVPlayer = AVPlayer(),
         items: ((URL) -> AVPlayerItem)? = nil,
     ) -> PlaybackController {
         let player = PlaybackController(
             history: PlayHistoryStore(repository: InMemoryPlayHistoryRepository()),
             streams: StreamResolver(source: source, now: clock.read),
             artwork: artwork,
+            player: engine,
             makeItem: items ?? Self.makeItem(holdingWith: loading),
         )
         player.serverAccountChanged(to: account)
@@ -260,6 +262,34 @@ final class RemotePlaybackTests {
         #expect(player.currentItem?.currentTime().seconds == 42)
     }
 
+    /// Le même saut quand `AVPlayer` s'est arrêté de lui-même, sans pause : le
+    /// ticket périmé l'a coupé, et l'écran le montre déjà. Il redemande et
+    /// relance, au lieu de laisser la musique arrêtée.
+    @Test func reloadsOnASeekWithAStaleTicketAfterAnUnaskedStop() async throws {
+        let source = makeSource()
+        let sound = ScriptedPlayer()
+        // Prêt : à l'arrêt, un item qui se charge encore compte comme un
+        // enchaînement, et l'écran montrerait toujours la lecture.
+        let player = makePlayer(source, engine: sound) { [loading] url in
+            loading.scriptedItem(for: url, status: .readyToPlay)
+        }
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+        sound.soundStarts()
+        try await waitUntil { player.isPlaying }
+        sound.stops()
+        try await waitUntil { !player.isPlaying }
+
+        clock.set(Date(timeIntervalSince1970: 1_000 + 3600))
+        player.seek(to: 42)
+        await settle(player)
+
+        #expect(source.calls.count == 2)
+        #expect(player.currentItem != nil)
+        #expect(player.position == 42)
+        #expect(sound.launches == 2)
+    }
+
     /// La reprise après un saut en pause qui a laissé l'item périmé redemande
     /// un ticket, et repart de la cible du saut.
     @Test func resumesAtTheTargetAfterASeekThatDroppedTheStaleItem() async {
@@ -331,6 +361,37 @@ final class RemotePlaybackTests {
         // notification.
         try await Task.sleep(for: .milliseconds(500))
         #expect(source.calls.count == 2)
+    }
+
+    /// La relance d'un item en échec suit l'intention, pas l'écran : `AVPlayer`
+    /// s'est arrêté sur l'échec, et l'écran le montre déjà, avant que l'item
+    /// ne le dise. En lecture, le ticket neuf relance ; après une pause, il se
+    /// charge sans rien lancer.
+    @Test(arguments: [false, true])
+    func retryFollowsTheIntentNotTheScreen(paused: Bool) async throws {
+        let sound = ScriptedPlayer()
+        let source = makeSource()
+        var heard: ScriptedItem?
+        let player = makePlayer(source, engine: sound) { [loading] url in
+            guard heard == nil else { return loading.item(for: url) }
+            let item = loading.scriptedItem(for: url, status: .readyToPlay)
+            heard = item
+            return item
+        }
+        player.play(album.songs, startIndex: 0, account: Self.account)
+        await settle(player)
+        sound.soundStarts()
+        try await waitUntil { player.isPlaying }
+        if paused { player.togglePlayPause() } else { sound.stops() }
+        try await waitUntil { !player.isPlaying }
+        #expect(sound.launches == 1)
+
+        heard?.fails()
+        try await waitUntil { source.calls.count == 2 }
+        await settle(player)
+
+        #expect(player.currentItem != nil)
+        #expect(sound.launches == (paused ? 1 : 2))
     }
 
     // MARK: - Chargeur qui retient
@@ -687,12 +748,20 @@ nonisolated final class NeverLoading: NSObject, AVAssetResourceLoaderDelegate, @
 
     /// Le délégué d'un `AVAssetResourceLoader` est faible : la suite garde
     /// celui-ci jusqu'à la fin du test.
-    func item(for url: URL) -> AVPlayerItem {
+    func item(for url: URL) -> AVPlayerItem { AVPlayerItem(asset: asset(for: url)) }
+
+    /// Le même item, dont le test tient l'état : l'URL d'un ticket n'est
+    /// jamais demandée au réseau.
+    func scriptedItem(for url: URL, status: AVPlayerItem.Status) -> ScriptedItem {
+        ScriptedItem(asset: asset(for: url), status: status)
+    }
+
+    private func asset(for url: URL) -> AVURLAsset {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         parts.scheme = "waveflow-test-hold"
         let asset = AVURLAsset(url: parts.url!)
         asset.resourceLoader.setDelegate(self, queue: queue)
-        return AVPlayerItem(asset: asset)
+        return asset
     }
 
     /// Fait échouer chaque demande gardée, et celles qui arriveraient encore :
