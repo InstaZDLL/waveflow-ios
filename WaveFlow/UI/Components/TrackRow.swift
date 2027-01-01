@@ -40,6 +40,7 @@ struct TrackRow<MenuItems: View>: View {
     @ViewBuilder var menu: () -> MenuItems
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         HStack(spacing: 4) {
@@ -85,9 +86,10 @@ struct TrackRow<MenuItems: View>: View {
                         if symbolOnArtwork {
                             // Le guide de la marque ne pose pas le symbole sur
                             // une pochette sans fond neutre : la toile, presque
-                            // opaque, le lui donne.
+                            // opaque, le lui donne — et tout à fait sous « Réduire
+                            // la transparence ».
                             RoundedRectangle(cornerRadius: SonicRadius.thumbnail)
-                                .fill(Color.sonicCanvas.opacity(SonicPalette.artworkVeil))
+                                .fill(Color.sonicCanvas.opacity(reduceTransparency ? 1 : SonicPalette.artworkVeil))
                             WaveFlowSymbol(size: 20)
                         }
                     }

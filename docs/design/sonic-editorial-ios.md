@@ -191,8 +191,9 @@ de la spec (`Animation.sonicTone`, `.sonicShape(reduceMotion:)`,
 - **Réduire la transparence** (`accessibilityReduceTransparency`) : le verre
   natif s'en charge seul. Le contenu de Sonic n'a aucun matériau ; ses
   voiles — les pistes des deux sillages (encre à 14 %), celle de l'anneau
-  d'attente (accent à 18 %) et le halo de la tête du sillage — y deviennent
-  opaques (les pistes, composées sur la toile) ou disparaissent (le halo).
+  d'attente (accent à 18 %), la toile sous le W de la file (85 %) et le halo de
+  la tête du sillage — y deviennent opaques (les pistes, composées sur la toile,
+  et la toile elle-même, qui cache alors la pochette) ou disparaissent (le halo).
   Le filet (`hairline`, 8 %) reste tel quel : un trait d'un point posé sur la
   toile opaque, où rien ne passe derrière lui.
 - **VoiceOver** :
