@@ -19,7 +19,9 @@ struct ServerPlaylistScreen: View {
     @State private var songs = PlaylistSongsReading.pending
 
     var body: some View {
-        Group {
+        // `ZStack` et non `Group` : ce qui la suit est posé sur une vue stable,
+        // et non sur chaque état tour à tour, ce qui relancerait la lecture.
+        ZStack {
             switch ServerPlaylistRules.page(
                 playlistId,
                 origin: origin,
@@ -82,7 +84,9 @@ struct SmartPlaylistScreen: View {
     @Environment(CatalogStore.self) private var catalog
 
     var body: some View {
-        Group {
+        // `ZStack` et non `Group` : ce qui la suit est posé sur une vue stable,
+        // et non sur chaque état tour à tour, ce qui relancerait la lecture.
+        ZStack {
             switch remotePage(catalog.smartPlaylists.page(of: playlistId), account: catalog.account, origin: origin) {
             case .waiting:
                 CollectionUnavailable(

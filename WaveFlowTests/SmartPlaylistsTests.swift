@@ -29,23 +29,25 @@ struct SmartPlaylistsTests {
         let source = source(first, detail("été", "a", "b"))
         let smart = SmartPlaylists()
         smart.update(account: first, source: source)
-        #expect(smart.list == nil)
+        #expect(smart.list == .pending)
 
         smart.refresh()
         await smart.listTask?.value
-        #expect(smart.list == [ServerSmartPlaylist(id: "été", name: "été", songCount: nil)])
+        #expect(smart.list == .playlists([ServerSmartPlaylist(id: "été", name: "été", songCount: nil)]))
 
         smart.open("été")
         await smart.evaluationTask?.value
+        // L'ancienne reste montrée jusqu'à la réponse.
         smart.refresh()
-        #expect(smart.list?.first?.songCount == nil)
+        #expect(smart.list == .playlists([ServerSmartPlaylist(id: "été", name: "été", songCount: nil)]))
         await smart.listTask?.value
-        #expect(smart.list?.first?.songCount == 2)
+        #expect(smart.list == .playlists([ServerSmartPlaylist(id: "été", name: "été", songCount: 2)]))
         #expect(source.calls == [.smartPlaylists, .smartPlaylist(id: "été"), .smartPlaylists])
     }
 
-    /// Un échec de la liste ne se dit pas, et n'est plus « pas encore lue ».
-    @Test func failedListIsEmpty() async {
+    /// Un échec n'est ni « pas encore lue », ni « aucune » ; réessayé, il
+    /// redevient une attente.
+    @Test func failedListIsNotAnEmptyOne() async {
         let source = source(first, detail("été"))
         let smart = SmartPlaylists()
         smart.update(account: first, source: source)
@@ -54,7 +56,13 @@ struct SmartPlaylistsTests {
         smart.refresh()
         await smart.listTask?.value
 
-        #expect(smart.list == [])
+        #expect(smart.list == .failed)
+
+        source.failure = nil
+        smart.refresh()
+        #expect(smart.list == .pending)
+        await smart.listTask?.value
+        #expect(smart.list == .playlists([ServerSmartPlaylist(id: "été", name: "été", songCount: nil)]))
     }
 
     /// La page est évaluée à chaque ouverture : le résultat d'avant ne se
@@ -88,9 +96,10 @@ struct SmartPlaylistsTests {
         smart.open("hiver")
         #expect(smart.page(of: "été") == nil)
         await source.callsReceived(2)
+        source.releaseLastHeld()
+        await smart.evaluationTask?.value
         source.releaseHeld()
         await overtaken?.value
-        await smart.evaluationTask?.value
 
         #expect(smart.page(of: "été") == nil)
         #expect(smart.page(of: "hiver")?.value?.songs.map(\.id) == ["b"])
@@ -131,7 +140,7 @@ struct SmartPlaylistsTests {
         await list?.value
         await evaluation?.value
 
-        #expect(smart.list == nil)
+        #expect(smart.list == .pending)
         #expect(smart.page(of: "été") == nil)
     }
 
@@ -142,9 +151,9 @@ struct SmartPlaylistsTests {
         store.update(account: first)
         store.smartPlaylists.refresh()
         await store.smartPlaylists.listTask?.value
-        #expect(store.smartPlaylists.list?.map(\.id) == ["été"])
+        #expect(store.smartPlaylists.list == .playlists([ServerSmartPlaylist(id: "été", name: "été", songCount: nil)]))
 
         store.update(account: nil)
-        #expect(store.smartPlaylists.list == nil)
+        #expect(store.smartPlaylists.list == .pending)
     }
 }

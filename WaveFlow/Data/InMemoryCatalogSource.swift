@@ -278,6 +278,12 @@ final class InMemoryCatalogSource: CatalogSource {
         waiting.forEach { $0.continuation.resume() }
     }
 
+    /// Laisse repartir le dernier appel retenu, et lui seul : une réponse qui
+    /// double celle d'un appel parti avant.
+    func releaseLastHeld() {
+        held.popLast()?.continuation.resume()
+    }
+
     /// Attend qu'un appel soit arrivé. Rend la main tout de suite s'il y en a
     /// déjà un.
     func callReceived() async {

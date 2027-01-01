@@ -33,7 +33,7 @@ struct ServerPlaylistRulesTests {
 
     private func list(
         _ state: PersonalDataState,
-        smart: [ServerSmartPlaylist]? = [],
+        smart: SmartPlaylistsReading = .playlists([]),
         isRefreshing: Bool = false,
     ) -> ServerPlaylistsBody {
         ServerPlaylistRules.list(state: state, shownAccount: account, isRefreshing: isRefreshing, smart: smart)
@@ -63,24 +63,32 @@ struct ServerPlaylistRulesTests {
     // MARK: - La pastille
 
     @Test func showsAccountPlaylistsThenSmartOnes() {
-        #expect(list(ready([playlist("a"), playlist("b")]), smart: [smart])
+        #expect(list(ready([playlist("a"), playlist("b")]), smart: .playlists([smart]))
             == .lists(.playlists([playlist("a"), playlist("b")]), smart: [smart]))
         // Les intelligentes, encore attendues, ne retiennent pas les autres.
-        #expect(list(ready([playlist("a")]), smart: nil) == .lists(.playlists([playlist("a")]), smart: []))
-        #expect(list(ready([]), smart: [smart]) == .lists(.playlists([]), smart: [smart]))
+        #expect(list(ready([playlist("a")]), smart: .pending) == .lists(.playlists([playlist("a")]), smart: []))
+        #expect(list(ready([]), smart: .playlists([smart])) == .lists(.playlists([]), smart: [smart]))
     }
 
     /// « Aucune playlist » attend les deux réponses.
     @Test func saysEmptyOnlyOnceBothAreRead() {
-        #expect(list(ready([]), smart: nil) == .loading)
-        #expect(list(ready([]), smart: []) == .empty)
+        #expect(list(ready([]), smart: .pending) == .loading)
+        #expect(list(ready([]), smart: .playlists([])) == .empty)
+    }
+
+    /// L'échec des intelligentes se tait à côté des playlists du compte ; sans
+    /// elles, il se dit : le compte n'est pas vide pour autant.
+    @Test func failedSmartPlaylistsAreNotNone() {
+        #expect(list(ready([playlist("a")]), smart: .failed) == .lists(.playlists([playlist("a")]), smart: []))
+        #expect(list(ready([]), smart: .failed) == .lists(.neverReceived, smart: []))
+        #expect(list(ready(nil), smart: .failed, isRefreshing: true) == .loading)
     }
 
     /// PL2 : une projection illisible se dit, intelligentes montrées ou non,
     /// et ne passe jamais pour un compte vide.
     @Test func unreadablePlaylistsAreNeverAnEmptyAccount() {
         #expect(list(.unreadable) == .lists(.unreadable, smart: []))
-        #expect(list(.unreadable, smart: [smart]) == .lists(.unreadable, smart: [smart]))
+        #expect(list(.unreadable, smart: .playlists([smart])) == .lists(.unreadable, smart: [smart]))
     }
 
     /// Jamais données par le serveur : en lecture tant que la relève court,
@@ -88,13 +96,13 @@ struct ServerPlaylistRulesTests {
     @Test func neverReceivedPlaylistsAreNotNone() {
         #expect(list(ready(nil), isRefreshing: true) == .loading)
         #expect(list(ready(nil)) == .lists(.neverReceived, smart: []))
-        #expect(list(ready(nil), smart: [smart], isRefreshing: true) == .lists(.loading, smart: [smart]))
+        #expect(list(ready(nil), smart: .playlists([smart]), isRefreshing: true) == .lists(.loading, smart: [smart]))
     }
 
     @Test func showsNothingOfAnotherAccount() {
         #expect(list(ready([playlist("a")], under: other)) == .loading)
         #expect(list(.signedOut) == .signedOut)
-        #expect(ServerPlaylistRules.list(state: ready([playlist("a")]), shownAccount: nil, isRefreshing: false, smart: [])
+        #expect(ServerPlaylistRules.list(state: ready([playlist("a")]), shownAccount: nil, isRefreshing: false, smart: .playlists([]))
             == .signedOut)
     }
 

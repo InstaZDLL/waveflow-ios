@@ -115,11 +115,13 @@ instantané.
   n'a pas de playlists, sans qu'on sache s'il en a : la pastille dit qu'elles
   n'ont pas pu être lues, avec « Réessayer ». « Aucune playlist sur ce compte »
   attend aussi la réponse des intelligentes, qui paraîtraient sinon juste
-  après.
+  après. Leur échec reste muet, comme sur Android, sauf quand le compte n'a
+  aucune autre playlist à montrer : il se dit alors de la même façon, et
+  « Réessayer » relit les deux.
 - **Des titres gardés qui ne se lisent plus** se disent sur la page. Le journal
   ne les ramènerait pas tant que la playlist ne change pas : « Réessayer »
   (`PersonalDataStore.rereadPlaylists`) fait reprendre un instantané, et reste
-  dû si la relève échoue.
+  dû si la relève échoue, tant que l'app n'est pas fermée.
 - **Une intelligente disparue** ne se dit telle que sur un `404` portant
   `not_found`, comme à la relève ; Android prend tout `404`.
 

@@ -94,7 +94,11 @@ struct ServerPlaylistsList: View {
 
     private func unread(_ detail: String) -> some View {
         stateRow(EmptyState(title: "Les playlists du serveur n'ont pas pu être lues.", detail: detail) {
-            SonicPill(title: "Réessayer") { personalData.refresh() }
+            // Les deux lectures : l'une ou l'autre a pu manquer.
+            SonicPill(title: "Réessayer") {
+                personalData.refresh()
+                catalog.smartPlaylists.refresh()
+            }
         })
     }
 

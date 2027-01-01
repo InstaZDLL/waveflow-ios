@@ -84,7 +84,8 @@ final class PersonalDataStore {
     /// Les comptes dont la prochaine relève doit reprendre un instantané,
     /// quel que soit leur curseur ([rereadPlaylists()]). Une marque à part :
     /// effacer le curseur rangé ne tiendrait pas, une relève en vol le récrit
-    /// avec sa page.
+    /// avec sa page. En mémoire seulement : l'app relancée, c'est un nouvel
+    /// appui sur « Réessayer » qui la repose.
     @ObservationIgnored private var owedSnapshots: Set<String> = []
 
     /// L'attente après le prochain échec de la file (D19).
@@ -137,8 +138,8 @@ final class PersonalDataStore {
 
     // MARK: - Relève
 
-    /// Relance une relève (D10) : à l'ouverture de la pastille Favoris, au
-    /// retour au premier plan. Si la vue était illisible, sa lecture repart
+    /// Relance une relève (D10) : à l'ouverture des pastilles Playlists et
+    /// Favoris, au retour au premier plan. Si la vue était illisible, sa lecture repart
     /// aussi — c'est « Réessayer » (D26).
     func refresh() {
         if state == .unreadable { readOpenAccount() }

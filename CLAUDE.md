@@ -501,8 +501,9 @@ récrit à chaque cœur touché. Un changement `playlist` du journal fait **reli
 (`GET /playlists/{id}`) avant d'écrire la page : le corps du journal donne la liste gardée, pistes
 invisibles comprises, dont les positions ne sont pas celles que le serveur comprend. Seul un 404
 portant `not_found` la retire ; toute autre erreur arrête la relève sans rien écrire. Une
-projection dont `playlists` vaut `nil` n'en a jamais reçu, et reprend un instantané : c'est le
-rattrapage des comptes synchronisés avant elles (PL6), et tout lot qui garderait une sorte de plus
+projection dont `playlists` vaut `nil` n'en a jamais reçu, ou les tient d'avant leurs pochettes (sous
+un autre nom de champ), et reprend un instantané : c'est le rattrapage des comptes synchronisés avant
+elles (PL6), et tout lot qui garderait une sorte de plus
 — partages et file de lecture sont ignorés, le curseur avance sans eux — devra faire de même.
 La pastille **Playlists** (`ServerPlaylistsList`) montre celles du compte, puis ses **intelligentes**
 (`SmartPlaylists`, tenu par `CatalogStore` : en mémoire, liste relue à chaque ouverture de la
@@ -510,7 +511,8 @@ pastille, page évaluée par le serveur à chaque ouverture). La page d'une play
 titres une fois, et ne les relit que quand `playlistSongsRevision` avance : en décoder dix mille à
 chaque affichage se sentirait. Un titre peut y être deux fois : la **position** fait l'identité d'une
 ligne, et c'est elle que le toucher lance, jamais un `firstIndex(of:)`. Des titres rangés
-illisibles se redemandent par `rereadPlaylists()`, un instantané dû jusqu'à ce qu'il soit écrit.
+illisibles se redemandent par `rereadPlaylists()`, un instantané dû jusqu'à ce qu'il soit
+écrit ou que l'app se ferme.
 
 **Les écoutes envoyées au serveur** suivent N1 à N18 d'Android
 (`../waveflow-android/docs/ecoutes-vers-le-serveur.md`), N17 remplacée ;

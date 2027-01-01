@@ -1,6 +1,19 @@
 import Foundation
 import Observation
 
+/// Ce qu'on sait de la liste des intelligentes.
+nonisolated enum SmartPlaylistsReading: Equatable, Sendable {
+    /// Pas encore de réponse.
+    case pending
+
+    /// La lecture a échoué. Muet tant que les playlists du compte ont de quoi
+    /// se montrer, comme sur Android ; mais ce n'est pas « aucune ».
+    case failed
+
+    /// Dans l'ordre du serveur, la plus récemment modifiée d'abord.
+    case playlists([ServerSmartPlaylist])
+}
+
 /// Les playlists intelligentes du compte ouvert (PL17) : leur liste, relue à
 /// chaque ouverture de la pastille Playlists, et celle dont la page est
 /// ouverte, évaluée par le serveur à chaque ouverture.
@@ -18,11 +31,7 @@ import Observation
 @MainActor
 final class SmartPlaylists {
 
-    /// Dans l'ordre du serveur, la plus récemment modifiée d'abord ; `nil`
-    /// tant que le compte n'a pas eu de réponse : « pas encore lues » n'est pas
-    /// « aucune ». Un échec en fait une liste vide, comme Android : il reste
-    /// muet, les playlists du compte se lisant sans elles.
-    private(set) var list: [ServerSmartPlaylist]?
+    private(set) var list = SmartPlaylistsReading.pending
 
     /// La dernière page ouverte, et elle seule : le résultat d'une autre,
     /// ouverte avant, ne se montre pas sous la sienne.
@@ -44,17 +53,19 @@ final class SmartPlaylists {
         evaluationTask = nil
         account = next
         self.source = source
-        list = nil
+        list = .pending
         opened = nil
     }
 
     /// Relit la liste. Celle d'avant reste montrée jusqu'à la réponse ; une
     /// lecture encore en vol s'arrête, sa réponse vaudrait moins que celle-ci.
+    /// Un échec, lui, redevient une attente : « Réessayer » se voit.
     func refresh() {
         guard let source, let account else { return }
+        if list == .failed { list = .pending }
         listTask?.cancel()
         listTask = Task { [weak self] in
-            let read = (try? await source.smartPlaylists(for: account)) ?? []
+            let read = (try? await source.smartPlaylists(for: account)).map(SmartPlaylistsReading.playlists) ?? .failed
             guard !Task.isCancelled, let self else { return }
             self.list = read
         }

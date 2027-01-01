@@ -31,8 +31,9 @@ nonisolated enum OwnPlaylists: Equatable, Sendable {
     /// La base de l'appareil a refusé la lecture.
     case unreadable
 
-    /// Aucune relève ne les a encore données, et la dernière a échoué : rien
-    /// ne dit que le compte n'en a pas.
+    /// Le serveur ne les a pas toutes données, et plus rien ne court : soit
+    /// aucune relève n'a abouti, soit le compte n'en a pas à lui et la lecture
+    /// de ses intelligentes a échoué. Rien ne dit qu'il n'en a aucune.
     case neverReceived
 
     case playlists([ServerPlaylist])
@@ -66,12 +67,13 @@ nonisolated enum ServerPlaylistRules {
     /// - Parameters:
     ///   - isRefreshing: une relève court ; celle qui donnera les playlists
     ///     d'un compte neuf, peut-être.
-    ///   - smart: les intelligentes lues, `nil` avant la première réponse.
+    ///   - smart: la lecture des intelligentes. Son échec ne se dit que si rien
+    ///     d'autre ne se montre.
     static func list(
         state: PersonalDataState,
         shownAccount: CatalogAccount?,
         isRefreshing: Bool,
-        smart: [ServerSmartPlaylist]?,
+        smart: SmartPlaylistsReading,
     ) -> ServerPlaylistsBody {
         guard let shownAccount else { return state == .loading ? .loading : .signedOut }
         let own: OwnPlaylists
@@ -88,14 +90,16 @@ nonisolated enum ServerPlaylistRules {
                 own = isRefreshing ? .loading : .neverReceived
             }
         }
-        let shown = smart ?? []
-        if shown.isEmpty {
-            if own == .loading { return .loading }
-            // « Aucune » attend les deux réponses : les intelligentes
-            // paraîtraient sinon juste après sous un compte dit vide.
-            if own == .playlists([]) { return smart == nil ? .loading : .empty }
+        if case .playlists(let smart) = smart, !smart.isEmpty { return .lists(own, smart: smart) }
+        if own == .loading { return .loading }
+        guard own == .playlists([]) else { return .lists(own, smart: []) }
+        // « Aucune » demande les deux réponses : les intelligentes
+        // paraîtraient sinon juste après, sous un compte dit vide.
+        return switch smart {
+        case .pending: .loading
+        case .failed: .lists(.neverReceived, smart: [])
+        case .playlists: .empty
         }
-        return .lists(own, smart: shown)
     }
 
     /// « Intelligente · 12 titres », ou « Intelligente » tant que le serveur

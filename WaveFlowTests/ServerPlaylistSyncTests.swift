@@ -225,9 +225,14 @@ struct ServerPlaylistSyncTests {
         source.setFavorite(track, true, by: first)
         let snapshots = source.calls.filter { $0 == .snapshot }.count
 
+        // La relève a lu son curseur, et attend la page qui le fera avancer.
+        let calls = source.calls.count
+        source.hold()
         store.refresh()
         #expect(store.isRefreshing)
+        await source.callsReceived(calls + 1)
         store.rereadPlaylists()
+        source.releaseHeld()
         await settle(store)
 
         #expect(source.calls.filter { $0 == .snapshot }.count == snapshots + 1)

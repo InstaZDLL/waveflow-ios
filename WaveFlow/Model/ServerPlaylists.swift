@@ -74,9 +74,9 @@ nonisolated struct ServerSmartPlaylist: Hashable, Sendable, Identifiable {
     let id: String
     let name: String
 
-    /// Ce que sa dernière évaluation a rendu à ce compte ; `nil` s'il ne l'a
-    /// pas ouverte depuis le démarrage du serveur, qui n'évalue rien pour une
-    /// liste.
+    /// Ce que sa dernière évaluation a rendu à ce compte ; `nil` si le serveur
+    /// n'en a pas en mémoire (jamais ouverte, modifiée depuis, ou oubliée) : il
+    /// n'évalue rien pour une liste.
     let songCount: Int?
 }
 
