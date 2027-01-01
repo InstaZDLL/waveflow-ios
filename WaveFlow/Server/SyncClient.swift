@@ -52,8 +52,10 @@ extension CatalogClient: PersonalDataSource {
             ),
         )
         // La réponse d'une autre playlist se rangerait à sa place, et celle
-        // demandée resterait telle qu'avant, son changement passé.
-        guard payload.id.caseInsensitiveCompare(id) == .orderedSame else {
+        // demandée resterait telle qu'avant, son changement passé. Casse
+        // comprise : la liste se range sous l'identifiant rendu, les titres sous
+        // celui demandé, et le serveur écrit les deux de même.
+        guard payload.id == id else {
             throw ServerError.unexpected(status: 200, code: nil)
         }
         return payload.detail

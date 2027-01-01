@@ -139,6 +139,18 @@ struct SyncClientTests {
         }
     }
 
+    /// Le même identifiant dans une autre casse non plus : la liste et les
+    /// titres se rangeraient sous deux clés.
+    @Test func sameIdentifierInAnotherCaseIsRefused() async throws {
+        let asked = "abcdefab-2222-4333-8444-555555555555"
+        let stub = StubServer()
+        stub.respond(status: 200, body: playlistBody(id: asked.uppercased()))
+
+        await #expect(throws: ServerError.unexpected(status: 200, code: nil)) {
+            try await make(stub).playlist(id: asked, for: account)
+        }
+    }
+
     // MARK: - Accusé de réception
 
     /// L'appareil est celui de la session qui envoie : le serveur refuse
