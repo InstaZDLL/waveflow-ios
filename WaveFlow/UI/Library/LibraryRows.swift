@@ -5,8 +5,8 @@ import SwiftUI
 ///
 /// La lecture de `currentSong` vit dans la ligne et non dans l'écran : c'est
 /// la ligne qui suit le morceau courant. L'écran se relit quand même à chaque
-/// morceau, par `RootView` qui pose le mini-lecteur ; son tri, mémorisé
-/// (`SortMemo`), ne se refait pas pour autant.
+/// morceau, par `RootView` qui pose le mini-lecteur ; ses listes, déjà rangées
+/// dans `Library`, ne se retrient pas pour autant.
 ///
 /// Le même menu ([menu]) sert au « ⋯ » et à l'appui long (`contextMenu`) :
 /// deux chemins vers les mêmes actions, comme le veut la spec iOS (§ 6).

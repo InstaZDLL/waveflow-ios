@@ -62,9 +62,6 @@ private struct LibraryPage: View {
     /// suit la taille du texte — plus de 70 pt, parfois deux lignes, aux
     /// tailles d'accessibilité.
     @State private var titleHeight = 48.0
-    @State private var albumSort = SortMemo<Album>()
-    @State private var artistSort = SortMemo<Artist>()
-    @State private var songSort = SortMemo<Song>()
 
     var body: some View {
         list
@@ -216,11 +213,11 @@ private struct LibraryPage: View {
         } else {
             switch category {
             case .albums:
-                albumRows(albumSort.sorted(library.albums, by: sortChoices[.albums] ?? .title) { library.albums(sortedBy: $1) })
+                albumRows(library.albums(sortedBy: sortChoices[.albums] ?? .title))
             case .artists:
-                artistRows(artistSort.sorted(library.artists, by: sortChoices[.artists] ?? .name) { $0.sorted(by: $1) })
+                artistRows(library.artists(sortedBy: sortChoices[.artists] ?? .name))
             case .songs:
-                songRows(songSort.sorted(library.songs, by: sortChoices[.songs] ?? .title) { library.songs(sortedBy: $1) })
+                songRows(library.songs(sortedBy: sortChoices[.songs] ?? .title))
             case .playlists: EmptyView()
             }
         }

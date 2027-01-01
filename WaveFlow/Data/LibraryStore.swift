@@ -44,7 +44,12 @@ final class LibraryStore {
         observation = Task { [repository] in
             do {
                 for try await songs in repository.songs() {
-                    library = Library(isLoading: false, songs: songs)
+                    let loaded = await Library.loaded(songs)
+                    // « Réessayer » a pu remplacer cette observation pendant la
+                    // construction : sa bibliothèque ne s'affiche plus. Garde
+                    // non éprouvée, la course ne se provoque pas.
+                    try Task.checkCancellation()
+                    library = loaded
                 }
             } catch is CancellationError {
                 // Remplacée par une nouvelle observation : rien à signaler.

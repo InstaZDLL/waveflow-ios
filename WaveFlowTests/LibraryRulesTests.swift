@@ -68,42 +68,32 @@ struct LibraryRulesTests {
 
     // MARK: - Ordres
 
+    /// « beta » et « Beta » sont le même artiste pour l'ordre : leurs albums se
+    /// rangent entre eux par titre. Son article ne compte pas, et un album sans
+    /// artiste passe après les autres.
     @Test func sortsAlbumsByArtistThenTitle() {
         let library = Library(isLoading: false, songs: [
             song("1", title: "x", album: "Zeta", albumId: "album:zeta", artist: "beta"),
-            song("2", title: "x", album: "Alpha", albumId: "album:alpha", artist: "Gamma"),
-            song("3", title: "x", album: "Omega", albumId: "album:omega", artist: "Beta"),
+            song("2", title: "x", album: "Aucun", albumId: "album:aucun", artist: nil),
+            song("3", title: "x", album: "Alpha", albumId: "album:alpha", artist: "Gamma"),
+            song("4", title: "x", album: "Omega", albumId: "album:omega", artist: "Beta"),
+            song("5", title: "x", album: "Mu", albumId: "album:mu", artist: "The Aces"),
         ])
 
-        // « beta » et « Beta » sont le même artiste pour l'ordre : leurs
-        // albums se rangent entre eux par titre, quel que soit l'ordre reçu
-        // — le tri de Swift n'est pas garanti stable.
-        #expect(library.albums.sorted(by: .artist).map(\.title) == ["Omega", "Zeta", "Alpha"])
-        #expect(library.albums.reversed().sorted(by: .artist).map(\.title) == ["Omega", "Zeta", "Alpha"])
-    }
-
-    /// Par titre, l'ordre de la bibliothèque, rendu tel quel : déjà trié par
-    /// le regroupement, il ne se retrie pas.
-    @Test func keepsTheLibraryOrderByTitle() {
-        let library = Library(isLoading: false, songs: [
-            song("1", title: "b", album: "Beta", albumId: "album:b", artist: "Z"),
-            song("2", title: "a", album: "alpha", albumId: "album:a", artist: "A"),
-        ])
-
-        #expect(library.albums.sorted(by: .title).map(\.title) == ["alpha", "Beta"])
-        #expect(library.songs.sorted(by: .title).map(\.id) == library.songs.map(\.id))
+        #expect(library.albums(sortedBy: .artist).map(\.title) == ["Mu", "Omega", "Zeta", "Alpha", "Aucun"])
     }
 
     @Test func sortsSongsByArtistThenTitle() {
-        let songs = [
+        let library = Library(isLoading: false, songs: [
             song("1", title: "Nuit", artist: "Bravo"),
-            song("2", title: "aube", artist: "Alpha"),
+            song("2", title: "aube", artist: "The Alpha"),
             song("3", title: "Aube", artist: "bravo"),
             song("4", title: "Zénith", artist: "Alpha"),
-        ]
+            song("5", title: "Avant", artist: "  "),
+        ].sortedByTitle())
 
-        #expect(songs.sorted(by: .artist).map(\.id) == ["2", "4", "3", "1"])
-        #expect(songs.reversed().sorted(by: .artist).map(\.id) == ["2", "4", "3", "1"])
+        // « The Alpha » suit « Alpha » : le nom entier départage avant le titre.
+        #expect(library.songs(sortedBy: .artist).map(\.id) == ["4", "2", "3", "1", "5"])
     }
 
     /// Les plus récemment ajoutés d'abord, les titres non datés en fin.
@@ -114,7 +104,9 @@ struct LibraryRulesTests {
             SongFixture.song("récent", addedAt: SongFixture.day(-1)),
         ]
 
-        #expect(songs.sorted(by: .recentlyAdded).map(\.id) == ["récent", "ancien", "sans date"])
+        let library = SongFixture.library(songs)
+
+        #expect(library.songs(sortedBy: .recentlyAdded).map(\.id) == ["récent", "ancien", "sans date"])
     }
 
     /// Un album se date de son dernier titre ajouté : un titre ajouté hier à
@@ -129,7 +121,7 @@ struct LibraryRulesTests {
         ])
 
         #expect(library.albums.map(\.title) == ["Alpha", "Brume", "Milieu", "Zénith"])
-        #expect(library.albums.sorted(by: .recentlyAdded).map(\.title) == ["Zénith", "Milieu", "Alpha", "Brume"])
+        #expect(library.albums(sortedBy: .recentlyAdded).map(\.title) == ["Zénith", "Milieu", "Alpha", "Brume"])
     }
 
     /// La bibliothèque rend ses listes dans l'ordre choisi, « ajout récent »
@@ -146,18 +138,25 @@ struct LibraryRulesTests {
         #expect(library.albums(sortedBy: .title).map(\.title) == ["Alpha", "Zénith"])
     }
 
-    /// Les plus fournis d'abord ; à égalité, par nom, quel que soit l'ordre
-    /// reçu — le tri de Swift n'est pas garanti stable.
+    /// Les plus fournis d'abord ; à égalité, par nom. Les morceaux sans artiste
+    /// passent après tous les autres, même les plus nombreux, mais pas un
+    /// artiste dont le vrai tag dit « Artiste inconnu ».
     @Test func sortsArtistsByTrackCountThenName() {
-        let artists = [
-            Artist(id: "c", name: "Céline", albumCount: 1, trackCount: 2, artworkURL: nil),
-            Artist(id: "b", name: "bob", albumCount: 1, trackCount: 5, artworkURL: nil),
-            Artist(id: "a", name: "Anna", albumCount: 1, trackCount: 2, artworkURL: nil),
-        ]
+        let library = Library(isLoading: false, songs: [
+            song("1", title: "a", artist: "Céline", artistId: "artist:celine"),
+            song("2", title: "b", artist: "bob", artistId: "artist:bob"),
+            song("3", title: "c", artist: "bob", artistId: "artist:bob"),
+            song("4", title: "d", artist: "Anna", artistId: "artist:anna"),
+            song("5", title: "e", artist: nil, artistId: "artist:"),
+            song("6", title: "f", artist: nil, artistId: "artist:"),
+            song("7", title: "g", artist: nil, artistId: "artist:"),
+            song("8", title: "h", artist: "Artiste inconnu", artistId: "artist:tag"),
+        ])
 
-        #expect(artists.sorted(by: .trackCount).map(\.id) == ["b", "a", "c"])
-        #expect(artists.reversed().sorted(by: .trackCount).map(\.id) == ["b", "a", "c"])
-        #expect(artists.sorted(by: .name).map(\.id) == ["c", "b", "a"])
+        #expect(library.artists(sortedBy: .trackCount).map(\.id)
+            == ["artist:bob", "artist:anna", "artist:tag", "artist:celine", "artist:"])
+        #expect(library.artists(sortedBy: .name).map(\.id)
+            == ["artist:anna", "artist:tag", "artist:bob", "artist:celine", "artist:"])
     }
 
     // MARK: - Comptes
@@ -228,46 +227,8 @@ struct LibraryRulesTests {
         #expect(listing.count == 2)
     }
 
-    @Test func reusesTheSortWhileNothingChanges() {
-        let memo = SortMemo<Int>()
-        var sorts = 0
-        let sort: ([Int], LibrarySortOrder) -> [Int] = { elements, _ in
-            sorts += 1
-            return elements.sorted()
-        }
-        let elements = [3, 1, 2]
-
-        #expect(memo.sorted(elements, by: .artist, using: sort) == [1, 2, 3])
-        #expect(memo.sorted(elements, by: .artist, using: sort) == [1, 2, 3])
-        #expect(sorts == 1)
-    }
-
-    @Test func sortsAgainWhenTheOrderChanges() {
-        let memo = SortMemo<Int>()
-        var orders: [LibrarySortOrder] = []
-        let sort: ([Int], LibrarySortOrder) -> [Int] = { elements, order in
-            orders.append(order)
-            return order == .artist ? elements.sorted() : elements
-        }
-
-        _ = memo.sorted([3, 1, 2], by: .artist, using: sort)
-
-        #expect(memo.sorted([3, 1, 2], by: .title, using: sort) == [3, 1, 2])
-        #expect(orders == [.artist, .title])
-    }
-
-    @Test func sortsAgainWhenTheElementsChange() {
-        let memo = SortMemo<Int>()
-        let sort: ([Int], LibrarySortOrder) -> [Int] = { elements, _ in elements.sorted() }
-
-        _ = memo.sorted([3, 1, 2], by: .artist, using: sort)
-
-        // Même taille, contenu différent : c'est le contenu qui compte.
-        #expect(memo.sorted([3, 0, 2], by: .artist, using: sort) == [0, 2, 3])
-    }
-
     @Test func summarisesAnArtist() {
-        let artist = Artist(id: "a", name: "A", albumCount: 2, trackCount: 9, artworkURL: nil)
+        let artist = Artist(id: "a", name: "A", albumCount: 2, trackCount: 9, artworkURL: nil, isUnknown: false)
 
         #expect(artistSummary(artist) == "2 albums · 9 titres")
     }

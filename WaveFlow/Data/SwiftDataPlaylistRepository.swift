@@ -213,7 +213,7 @@ actor PlaylistStorage {
     /// Le tri est fait en Swift plutôt que par le `FetchDescriptor` : les tris
     /// SwiftData s'appuient sur la comparaison du stockage, pas sur
     /// `localizedCaseInsensitiveCompare`. Le passer ici garantit le même ordre
-    /// que le dépôt en mémoire, et que les albums et artistes.
+    /// que le dépôt en mémoire.
     private func snapshot() throws -> [Playlist] {
         try modelContext.fetch(FetchDescriptor<PlaylistEntity>())
             .map(\.asPlaylist)

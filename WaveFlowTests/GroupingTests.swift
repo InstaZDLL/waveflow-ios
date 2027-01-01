@@ -77,6 +77,61 @@ struct GroupingTests {
         #expect(songs.toAlbums()[0].artworkURL == artwork)
     }
 
+    // MARK: - Ordre
+
+    /// Le tri commun : ni la casse, ni les accents, ni l'article ne comptent,
+    /// et un album sans titre passe après tous les autres au lieu de se ranger
+    /// en A.
+    @Test func sortsAlbumsByTheSharedOrder() {
+        let songs = [
+            song(id: "1", title: "A", albumId: "album:", album: " "),
+            song(id: "2", title: "B", albumId: "album:zebra", album: "zebra"),
+            song(id: "3", title: "C", albumId: "album:ete", album: "Été"),
+            song(id: "4", title: "D", albumId: "album:beta", album: "The Beta"),
+            song(id: "5", title: "E", albumId: "album:fin", album: "Fin"),
+        ]
+
+        #expect(songs.toAlbums().map(\.title) == ["The Beta", "Été", "Fin", "zebra", "Album inconnu"])
+    }
+
+    @Test func sortsArtistsByTheSharedOrder() {
+        let songs = [
+            song(id: "1", title: "A", artistId: "artist:", collectionArtist: nil),
+            song(id: "2", title: "B", artistId: "artist:muse", collectionArtist: "Muse"),
+            song(id: "3", title: "C", artistId: "artist:les rita", collectionArtist: "Les Rita Mitsouko"),
+            song(id: "4", title: "D", artistId: "artist:emilie", collectionArtist: "Émilie"),
+        ]
+
+        #expect(songs.toArtists().map(\.name) == ["Émilie", "Muse", "Les Rita Mitsouko", "Artiste inconnu"])
+    }
+
+    /// Deux disques homonymes gardent un ordre fixe, celui de leur identifiant,
+    /// d'une lecture à l'autre : le regroupement passe par un dictionnaire,
+    /// dont l'ordre change à chaque lancement.
+    @Test func breaksTiesByIdentifier() {
+        let ids = (0..<20).map { String(format: "%02d", $0) }
+        let songs = ids.shuffled().map {
+            song(id: $0, title: "Intro", albumId: "album:\($0)", album: "Best Of", artistId: "artist:\($0)", collectionArtist: "Duo")
+        }
+
+        #expect(songs.sortedByTitle().map(\.id) == ids)
+        #expect(songs.toAlbums().map(\.id) == ids.map { "album:\($0)" })
+        #expect(songs.toArtists().map(\.id) == ids.map { "artist:\($0)" })
+    }
+
+    /// Les titres gardent leur article : seuls les noms d'albums et d'artistes
+    /// l'écartent.
+    @Test func sortsSongsByTitleKeepingTheirArticle() {
+        let songs = [
+            song(id: "1", title: "The Wall"),
+            song(id: "2", title: "écho"),
+            song(id: "3", title: "Uno"),
+            song(id: "4", title: "Eau"),
+        ]
+
+        #expect(songs.sortedByTitle().map(\.title) == ["Eau", "écho", "The Wall", "Uno"])
+    }
+
     @Test func sortsAlbumsCaseInsensitively() {
         let songs = [
             song(id: "1", title: "A", albumId: "album:zebra", album: "zebra"),

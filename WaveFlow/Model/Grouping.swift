@@ -7,11 +7,21 @@ import Foundation
 /// (elle sert de file de lecture), un second index n'apporterait qu'un état de
 /// plus à tenir synchronisé.
 ///
-/// Le tri est insensible à la casse, comme celui de la liste des morceaux.
+/// Les trois listes se rangent par le tri commun (`SharedSort.swift`), une
+/// valeur absente en dernier, les égalités départagées par l'identifiant.
 nonisolated extension Array where Element == Song {
+
+    /// Les morceaux par titre : l'ordre de la bibliothèque.
+    func sortedByTitle() -> [Song] {
+        sorted { $0.id < $1.id }.sortedByKey { TitleKey($0.title) }
+    }
 
     func toAlbums() -> [Album] {
         Dictionary(grouping: self, by: \.albumId)
+            .sorted { $0.key < $1.key }
+            // Sur le tag et non sur le titre affiché : « Album inconnu » est
+            // une absence, pas un nom en A.
+            .sortedByKey { $0.value[0].album?.nonBlank.map(NameKey.init) }
             .map { albumId, songs in
                 let first = songs[0]
                 return Album(
@@ -27,11 +37,12 @@ nonisolated extension Array where Element == Song {
                     addedAt: songs.lazy.compactMap(\.addedAt).max(),
                 )
             }
-            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
     func toArtists() -> [Artist] {
         Dictionary(grouping: self, by: \.artistId)
+            .sorted { $0.key < $1.key }
+            .sortedByKey { $0.value[0].collectionArtist?.nonBlank.map(NameKey.init) }
             .map { artistId, songs in
                 Artist(
                     id: artistId,
@@ -39,8 +50,8 @@ nonisolated extension Array where Element == Song {
                     albumCount: Set(songs.map(\.albumId)).count,
                     trackCount: songs.count,
                     artworkURL: songs.lazy.compactMap(\.artworkURL).first,
+                    isUnknown: songs[0].collectionArtist?.nonBlank == nil,
                 )
             }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }

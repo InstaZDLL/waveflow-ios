@@ -141,8 +141,9 @@ nonisolated final class InMemoryPlaylistRepository: PlaylistRepository, @uncheck
         }
     }
 
-    /// Même tri que les albums et les artistes : insensible à la casse, dans
-    /// l'ordre de la langue de l'utilisateur.
+    /// Insensible à la casse, dans l'ordre de la langue de l'utilisateur. Pas
+    /// le tri commun de la bibliothèque (`SharedSort.swift`), qui écarterait
+    /// l'article d'un nom que l'utilisateur a choisi.
     private func sortedByName(_ playlists: [Playlist]) -> [Playlist] {
         playlists.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }

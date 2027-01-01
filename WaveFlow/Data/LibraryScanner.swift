@@ -54,7 +54,7 @@ nonisolated enum LibraryScanner {
             return results
         }
 
-        return songs.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        return songs.sortedByTitle()
     }
 
     /// Fichiers candidats de [root], sous-dossiers compris — l'utilisateur
