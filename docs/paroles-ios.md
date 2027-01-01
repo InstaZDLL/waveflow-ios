@@ -196,7 +196,10 @@ ceux d'Android. Ce qui change :
   lecteur retient que la lecture n'est plus voulue (`wantsToPlay`, baissée
   par toute pause : minuterie, bouton, écran verrouillé, système) : le
   morceau compte comme fini, la file avance, et le suivant se charge en
-  pause, à 0:00 — ou à son signet, pour une piste longue du serveur. Media3
+  pause, à 0:00 — ou à son signet, pour une piste longue du serveur. Sans
+  morceau suivant : répété, le morceau revient à 0:00, en pause ; au bout de
+  la file, sans répétition, la lecture s'arrête et le dernier morceau reste,
+  à 0:00 (« Écoute terminée »). Media3
   donne le même arrêt net : en pause, il n'avance pas au morceau suivant
   (`ExoPlayerImplInternal.shouldAdvancePlayingPeriod`, lu dans la 1.11.1
   qu'utilise Android), et une transition déjà passée laisse le suivant en

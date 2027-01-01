@@ -808,8 +808,11 @@ final class PlaybackController {
             // s'est déjà arrêté.
             player.pause()
             // Rien ne joue ni ne va jouer : l'échéance vaut la pause qu'elle
-            // pose à son réveil, et un appui d'ici là est une reprise.
+            // pose à son réveil, et un appui d'ici là est une reprise —
+            // aussitôt : l'écran n'attend pas la prochaine notification KVO,
+            // comme dans [pausePlayback()].
             wantsToPlay = false
+            isPlaying = false
             return
         }
         activateSession()

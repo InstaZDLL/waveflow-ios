@@ -436,6 +436,28 @@ final class PlaybackEndTests {
         #expect(sound.launches == 2)
     }
 
+    /// La minuterie refuse le fichier enchaîné, ou répété : l'écran le montre
+    /// en pause dans le même tour, et un appui immédiat reprend la lecture.
+    @Test(arguments: [false, true])
+    func tapRightAfterARefusedChainPlays(repeats: Bool) async throws {
+        let player = try await hearingTheFirstSong()
+        if repeats {
+            while player.repeatMode != .one { player.cycleRepeatMode() }
+        }
+        player.sleepTimer.start(minutes: 15)
+        try await time.sleepRequested(1)
+        #expect(player.isPlaying)
+
+        time.now = .seconds(905)
+        sound.reachesTheEnd()
+        #expect(player.currentSong?.id == (repeats ? "a.m4a" : "b.m4a"))
+        #expect(sound.launches == 1)
+        #expect(!player.isPlaying)
+
+        player.togglePlayPause()
+        #expect(sound.launches == 2)
+    }
+
     /// « Répéter le morceau » : il revient à 0:00 et y attend la reprise.
     @Test func pauseBeforeTheEndOfARepeatedSongWaitsAtItsStart() async throws {
         let player = try await hearingTheFirstSong()
