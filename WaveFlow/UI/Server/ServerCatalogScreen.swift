@@ -86,6 +86,7 @@ private struct CatalogHome: View {
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRemoteRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var scroll = ScrollCollapse()
     @State private var width = 0.0
@@ -125,11 +126,17 @@ private struct CatalogHome: View {
             .onChange(of: view, initial: true) { _, view in
                 if view == .playlists || view == .favorites { personalData.refresh() }
             }
-            // Les intelligentes se lisent à part, à chaque ouverture de leur
-            // pastille (PL17) ; et sous un nouveau compte, qui les a oubliées
-            // pendant qu'elle est ouverte.
+            // Les intelligentes et la file laissée ailleurs se lisent à part, à
+            // chaque ouverture de leur pastille (PL17, PL22) ; et sous un nouveau
+            // compte, qui les a oubliées pendant qu'elle est ouverte.
             .onChange(of: SmartListOpening(view: view, account: catalog.account), initial: true) {
-                if view == .playlists { catalog.smartPlaylists.refresh() }
+                guard view == .playlists else { return }
+                catalog.refreshPlaylistExtras()
+            }
+            // La file aussi au retour de l'arrière-plan : un autre appareil a pu
+            // jouer entre-temps, et celle d'avant la remplacerait au serveur.
+            .onChange(of: scenePhase) { old, _ in
+                if old == .background, view == .playlists { catalog.leftQueue.refresh() }
             }
     }
 

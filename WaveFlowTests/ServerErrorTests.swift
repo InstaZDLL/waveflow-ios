@@ -29,6 +29,12 @@ struct ServerErrorTests {
             == .unexpected(status: 409, code: nil))
     }
 
+    /// Le 412 de la file de lecture, et lui seul : un autre ne dit rien d'elle.
+    @Test func namesTheMovedQueueRevision() {
+        #expect(ServerError.from(status: 412, body: body(code: "queue_revision_moved")) == .queueRevisionMoved)
+        #expect(ServerError.from(status: 412, body: Data()) == .unexpected(status: 412, code: nil))
+    }
+
     @Test func mapsTheDocumentedStatuses() {
         #expect(ServerError.from(status: 401, body: Data()) == .unauthorized)
         #expect(ServerError.from(status: 403, body: Data()) == .forbidden)

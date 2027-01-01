@@ -176,6 +176,10 @@ final class PlaybackController {
     /// commence, écrits quand on la laisse (D29).
     @ObservationIgnored private let bookmarks: PlayerBookmarks
 
+    /// La file envoyée au serveur, pour la reprendre sur un autre appareil
+    /// (PL24).
+    @ObservationIgnored private let queueReports: PlayerQueueReports
+
     /// La reprise au signet de la lecture en cours, que l'écran annonce
     /// (« Repris à 1:23:45 ») avec « Depuis le début » ; `nil` quand la
     /// lecture n'a pas repris, ou quand l'avis a été écarté. Toute nouvelle
@@ -234,8 +238,9 @@ final class PlaybackController {
     @ObservationIgnored private nonisolated let systemEvents: NotificationCenter
 
     /// - Parameters:
-    ///   - personalData: où lire et écrire les signets ; `nil` pour un
-    ///     lecteur sans signets, celui des tests qui n'en parlent pas.
+    ///   - personalData: où lire et écrire les signets, et par où la file part
+    ///     au serveur ; `nil` pour un lecteur sans l'un ni l'autre, celui des
+    ///     tests qui n'en parlent pas.
     ///   - scrobbles: où envoyer les écoutes des morceaux du serveur.
     ///   - player: le lecteur. Les tests des écoutes y mettent un `AVPlayer`
     ///     dont ils tiennent l'état du son et les positions : dans la suite
@@ -270,6 +275,7 @@ final class PlaybackController {
         self.streams = streams
         self.artwork = artwork
         self.bookmarks = PlayerBookmarks(store: personalData)
+        self.queueReports = PlayerQueueReports(store: personalData, client: UIDevice.current.name)
         self.sleepTimer = sleepTimer ?? SleepTimer()
         self.makeItem = makeItem
         self.sleepTimer.onExpire = { [weak self] in self?.sleepTimerExpired() }
@@ -331,6 +337,16 @@ final class PlaybackController {
         startQueue()
     }
 
+    /// Reprend la file laissée sur un autre appareil (PL22, PL23), sous le
+    /// compte où elle a été lue : elle remplace celle d'ici, et part de son
+    /// titre en cours, à sa position.
+    func resume(_ queue: LeftQueue, account: CatalogAccount) {
+        guard account == serverAccount else { return }
+        let tracks = queue.songs.map { QueueTrack.remote(RemoteTrack(song: $0, account: account)) }
+        guard playbackQueue.load(tracks, startingAt: queue.startIndex) else { return }
+        startQueue(at: queue.startPosition)
+    }
+
     /// Démarre [songs] par son premier morceau. Sans effet si la file est vide.
     func playFirst(_ songs: [Song]) {
         play(songs, startIndex: 0)
@@ -350,10 +366,10 @@ final class PlaybackController {
 
     /// Démarre une file qu'on vient de charger : un nouveau lancement, qui
     /// n'hérite pas du compte quitté par la file d'avant.
-    private func startQueue() {
+    private func startQueue(at start: TimeInterval = 0) {
         queueLeftItsAccount = false
         sleepTimer.settleBeforeExplicitStart()
-        loadCurrent(autoplay: true)
+        loadCurrent(at: start, autoplay: true)
     }
 
     func togglePlayPause() {
@@ -588,13 +604,16 @@ final class PlaybackController {
             // [QueueEnd] vient de décider.
             pausePlayback()
             seek(to: 0, keepingEnd: true)
+            // La file au bout se reprendrait ailleurs à la dernière seconde :
+            // elle y garde le début que l'écran montre.
+            reportQueue()
 
         case nil:
             break
         }
     }
 
-    private func loadCurrent(autoplay: Bool, afterNaturalEnd: Bool = false) {
+    private func loadCurrent(at start: TimeInterval = 0, autoplay: Bool, afterNaturalEnd: Bool = false) {
         guard let track = currentTrack else { return }
 
         // La piste d'avant est quittée pour celle-ci — fût-ce la même,
@@ -622,7 +641,7 @@ final class PlaybackController {
         case .remote(let remote):
             resolve(remote, at: 0, autoplay: autoplay)
         }
-        beginReading(at: 0, afterNaturalEnd: afterNaturalEnd)
+        beginReading(at: start, afterNaturalEnd: afterNaturalEnd)
         updateNowPlayingInfo(for: track)
     }
 
@@ -630,7 +649,8 @@ final class PlaybackController {
 
     /// Une nouvelle lecture du morceau courant commence à `start` : une
     /// piste longue du serveur y reprend à son signet, si les seuils de D29
-    /// le disent, et l'écran l'annonce.
+    /// le disent, et l'écran l'annonce. Sa file part alors au serveur, à la
+    /// position où la piste commence vraiment (PL24).
     ///
     /// Le saut passe par [seek(to:)], le seul chemin des sauts : il prévient
     /// le compte d'écoute, et suit les règles du ticket de flux — juste après
@@ -639,10 +659,15 @@ final class PlaybackController {
     private func beginReading(at start: TimeInterval, afterNaturalEnd: Bool = false) {
         resumeNotice = nil
         bookmarkRemovalFailure = nil
-        guard let resume = bookmarks.trackStarted(currentTrack, at: start, afterNaturalEnd: afterNaturalEnd)
-        else { return }
-        seek(to: resume.position)
-        resumeNotice = resume
+        if let resume = bookmarks.trackStarted(currentTrack, at: start, afterNaturalEnd: afterNaturalEnd) {
+            seek(to: resume.position)
+            resumeNotice = resume
+        } else if start > 0 {
+            // Une file reprise à plus de 5 s : son signet ne l'emporte plus
+            // (PL23).
+            seek(to: start)
+        }
+        queueReports.trackStarted(currentTrack, in: playbackQueue.songs, at: intendedPosition)
     }
 
     /// « Depuis le début », touché sur l'avis de `resume` : la piste revient
@@ -830,6 +855,7 @@ final class PlaybackController {
         // La pause garde la position atteinte d'une piste longue (D29) — pendant
         // un ticket en route, l'endroit où elle reprendra.
         keepBookmarkPosition()
+        reportQueue()
         nowPlaying.paused()
         if resolving != nil {
             refreshPlayingState()
@@ -1067,7 +1093,8 @@ final class PlaybackController {
     }
 
     /// L'application passe en arrière-plan, ou va s'arrêter : la piste en
-    /// cours garde sa position, comme à l'arrêt du service d'Android (D29).
+    /// cours garde sa position, et la file part au serveur avec elle, comme à
+    /// l'arrêt du service d'Android (D29, PL24).
     ///
     /// iOS ne promet pas `willTerminate` à une application qui tourne en
     /// arrière-plan — en lecture, l'arrière-plan audio la fait tourner —, et
@@ -1082,7 +1109,10 @@ final class PlaybackController {
             UIApplication.willTerminateNotification,
         ].map { name in
             systemEvents.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.keepBookmarkPosition() }
+                MainActor.assumeIsolated {
+                    self?.keepBookmarkPosition()
+                    self?.reportQueue()
+                }
             }
         }
     }
@@ -1092,6 +1122,11 @@ final class PlaybackController {
     /// effacement : « Réessayer » effacerait sinon la nouvelle progression.
     private func keepBookmarkPosition() {
         if bookmarks.trackLeft(at: intendedPosition) { bookmarkRemovalFailure = nil }
+    }
+
+    /// La file part au serveur, à la position atteinte (PL24).
+    private func reportQueue() {
+        queueReports.playbackLeft(currentTrack, in: playbackQueue.songs, at: intendedPosition)
     }
 
     /// L'échéance de la minuterie de veille : une pause sèche, sans fondu

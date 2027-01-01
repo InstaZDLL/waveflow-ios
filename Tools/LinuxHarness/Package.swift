@@ -79,6 +79,7 @@ let package = Package(
                 "SwiftDataPersonalDataRepositoryTests.swift",
                 "ScrobbleClientTests.swift",
                 "RemoteScrobbleTests.swift",
+                "RemoteQueueTests.swift",
                 "EmbeddedLyricsReaderTests.swift",
                 "SleepTimerPlaybackTests.swift",
                 "SillageStatusTests.swift",

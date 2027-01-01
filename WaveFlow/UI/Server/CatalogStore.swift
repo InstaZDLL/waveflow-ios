@@ -53,6 +53,10 @@ final class CatalogStore {
     /// `PersonalDataStore`.
     let smartPlaylists = SmartPlaylists()
 
+    /// La file que le serveur garde pour ce compte (PL22), que la pastille
+    /// Playlists relit à son ouverture.
+    let leftQueue = LeftQueueOffer()
+
     /// « Partager le lien » (PL19) : le lien en cours, et la feuille qu'il
     /// ouvre.
     let shares = ShareLinks()
@@ -83,6 +87,16 @@ final class CatalogStore {
         self.makeSource = makeSource
     }
 
+    // MARK: - Pastille Playlists
+
+    /// Ce que la pastille Playlists lit à part de la relève : les intelligentes
+    /// (PL17) et la file laissée ailleurs (PL22). D'un seul appel, pour que son
+    /// ouverture et « Réessayer » n'en oublient aucune.
+    func refreshPlaylistExtras() {
+        smartPlaylists.refresh()
+        leftQueue.refresh()
+    }
+
     // MARK: - Compte
 
     /// Le compte de la session courante, ou `nil` sans session.
@@ -108,6 +122,7 @@ final class CatalogStore {
         source = next.map(makeSource)
         cards.update(account: next, source: source)
         smartPlaylists.update(account: next, source: source)
+        leftQueue.update(account: next, source: source)
         shares.update(account: next, source: source)
         // Sur le même serveur, la requête reste dans le champ — c'est ce que
         // l'utilisateur a tapé pour lui —, mais ses résultats venaient de

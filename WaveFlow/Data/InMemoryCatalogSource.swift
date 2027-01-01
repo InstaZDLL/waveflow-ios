@@ -56,6 +56,7 @@ final class InMemoryCatalogSource: CatalogSource {
         case lyrics(trackID: String)
         case smartPlaylists
         case smartPlaylist(id: String)
+        case leftQueue
         case share(ShareRequest)
     }
 
@@ -86,6 +87,9 @@ final class InMemoryCatalogSource: CatalogSource {
     /// évaluées : celui posé ici est ignoré.
     var smartPlaylists: [ServerSmartPlaylistDetail] = []
     private var evaluatedSmartPlaylists: Set<String> = []
+
+    /// La file que le serveur garde pour le compte.
+    var leftQueue: LeftQueue?
 
     /// Faux : le serveur n'a pas d'adresse à donner à un partage.
     var hasShareAddress = true
@@ -265,6 +269,11 @@ final class InMemoryCatalogSource: CatalogSource {
             playlist: ServerSmartPlaylist(id: id, name: detail.playlist.name, songCount: detail.songs.count),
             songs: detail.songs,
         )
+    }
+
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? {
+        try await answer(.leftQueue, heldBy: account)
+        return leftQueue
     }
 
     func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {

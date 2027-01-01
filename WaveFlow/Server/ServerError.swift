@@ -29,6 +29,10 @@ nonisolated enum ServerError: Error, Equatable {
     /// 409 `cursor_expired` — la projection locale est à jeter.
     case cursorExpired
 
+    /// 412 `queue_revision_moved` — la file de lecture du serveur n'est plus
+    /// celle que l'écriture remplace : un autre appareil l'a changée (PL33).
+    case queueRevisionMoved
+
     /// 422 — la requête est fautive ; la rejouer telle quelle ne peut pas
     /// aboutir.
     case validation(message: String?)
@@ -71,6 +75,7 @@ nonisolated enum ServerError: Error, Equatable {
             case "cursor_expired": return .cursorExpired
             case let code: return .unexpected(status: status, code: code)
             }
+        case 412 where payload?.code == "queue_revision_moved": return .queueRevisionMoved
         case 422: return .validation(message: payload?.message)
         case 429: return .rateLimited
         case 503: return .unavailable

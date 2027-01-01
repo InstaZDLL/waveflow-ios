@@ -155,6 +155,11 @@ nonisolated enum ServerPlaylistRules {
         ["Intelligente", playlist.songCount.map(trackCountLabel)].compactMap(\.self).joined(separator: " · ")
     }
 
+    /// « File laissée sur Pixel 8 » (PL22).
+    static func title(of queue: LeftQueue) -> String {
+        "File laissée sur \(queue.client ?? "un autre appareil")"
+    }
+
     // MARK: - Modifier
 
     /// La feuille d'ajout ouverte sous `account`, devant `state`.

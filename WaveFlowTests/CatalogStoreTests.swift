@@ -630,6 +630,31 @@ struct CatalogStoreTests {
         #expect(store.cards.account == second)
     }
 
+    /// Ouverte hors ligne, la pastille Playlists n'a ni intelligentes ni file
+    /// laissée ailleurs ; « Réessayer » relit les deux.
+    @Test func retryingPlaylistsReadsTheLeftQueueToo() async {
+        let source = InMemoryCatalogSource(holder: first)
+        source.leftQueue = LeftQueue(songs: [Fixture.song("a")], currentID: "a", positionMs: 0, client: "Pixel 8")
+        source.failure = URLError(.notConnectedToInternet)
+        let sources = Sources()
+        sources.byAccount[first] = source
+        let store = store(sources)
+        store.update(account: first)
+        store.refreshPlaylistExtras()
+        await store.smartPlaylists.listTask?.value
+        await store.leftQueue.task?.value
+        #expect(store.smartPlaylists.list == .failed)
+        #expect(store.leftQueue.queue == nil)
+
+        source.failure = nil
+        store.refreshPlaylistExtras()
+        await store.smartPlaylists.listTask?.value
+        await store.leftQueue.task?.value
+
+        #expect(store.smartPlaylists.list == .playlists([]))
+        #expect(store.leftQueue.queue == source.leftQueue)
+    }
+
     /// Le partage suit le compte du catalogue (PL21) : un lien prêt s'oublie
     /// avec lui.
     @Test func sharesFollowTheAccount() async {
@@ -693,6 +718,8 @@ private final class StubbornSearchSource: CatalogSource {
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
         throw ServerError.notFound
     }
+
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? { nil }
 
     func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
         throw ServerError.notFound
@@ -797,6 +824,8 @@ private final class ScriptedPagesSource: CatalogSource {
     func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
         throw ServerError.notFound
     }
+
+    func leftQueue(for account: CatalogAccount) async throws -> LeftQueue? { nil }
 
     func share(_ share: ShareRequest, for account: CatalogAccount) async throws -> URL {
         throw ServerError.notFound
