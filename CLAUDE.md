@@ -29,8 +29,10 @@ le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses 
 catalogue et ses règles (`UI/Server/CatalogStore.swift`, qui importe `Observation` lui-même ;
 `UI/Server/CatalogRules.swift` : pied de liste, chargement anticipé, pages fermées), les règles
 des favoris, des notes, de « Reprendre » et de l'historique du serveur
-(`UI/Server/PersonalRules.swift`) et les fiches des favoris
-(`UI/Server/FavoriteCards.swift`), le cache
+(`UI/Server/PersonalRules.swift`), les fiches des favoris
+(`UI/Server/FavoriteCards.swift`), les règles des playlists du serveur
+(`UI/Server/ServerPlaylistRules.swift`) et ses playlists intelligentes
+(`UI/Server/SmartPlaylists.swift`, qui importe `Observation` lui-même), le cache
 disque des pochettes du serveur et leurs chargements partagés (`Server/ArtworkDiskCache.swift`,
 `Server/SharedLoads.swift`), le résolveur des tickets de flux du lecteur
 (`Playback/StreamResolver.swift`), le suivi des signets au lecteur
@@ -75,6 +77,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Home/HomeRules.swift WaveFlow/UI/Settings/ThemeChoice.swift \
   WaveFlow/UI/Server/CatalogRules.swift WaveFlow/UI/Server/CatalogStore.swift \
   WaveFlow/UI/Server/PersonalRules.swift WaveFlow/UI/Server/FavoriteCards.swift \
+  WaveFlow/UI/Server/ServerPlaylistRules.swift WaveFlow/UI/Server/SmartPlaylists.swift \
   WaveFlow/Playback/StreamResolver.swift WaveFlow/Playback/PlayerBookmarks.swift \
   WaveFlow/Data/PersonalDataRepository.swift WaveFlow/Data/PersonalDataStore.swift \
   WaveFlow/Data/InMemoryPersonalDataSource.swift WaveFlow/Server/SyncPayload.swift \
@@ -358,7 +361,7 @@ navigateur système sans que l'application ait à fournir de contexte — et san
 passe ne traverse un champ qu'elle contrôle.
 
 Connecté, **l'écran serveur est unique** : le catalogue (`ServerCatalogScreen`), sans barre
-d'onglets, avec ses pages d'album et d'artiste et la page du compte dans sa pile. `RootView` tient
+d'onglets, avec ses pages d'album, d'artiste et de playlist et la page du compte dans sa pile. `RootView` tient
 cette pile et la pastille ouverte, comme celles des onglets, et passe le compte de la session
 (serveur et utilisateur, pas le jeton) au `CatalogStore`, construit une fois par `WaveFlowApp` sur
 `CatalogClient` : un changement de compte vide tout et repart de la première page. Une page
@@ -491,7 +494,7 @@ jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file
 
 **Les playlists du serveur** suivent PL1 à PL37 d'Android
 (`../waveflow-android/docs/playlists-du-serveur.md`) ; `docs/playlists-du-serveur-ios.md` dit ce
-qu'iOS adapte et où en sont les lots. Seul le socle est fait, sans écran : la liste
+qu'iOS adapte et où en sont les lots : elles se lisent et s'écoutent, sans encore se modifier. La liste
 (`ServerPlaylist`) est dans la projection du compte, les **titres** dans un enregistrement par
 playlist (`PersonalPlaylistRecord`), écrits dans la même sauvegarde — jamais dans celui du compte,
 récrit à chaque cœur touché. Un changement `playlist` du journal fait **relire la playlist**
@@ -501,6 +504,13 @@ portant `not_found` la retire ; toute autre erreur arrête la relève sans rien 
 projection dont `playlists` vaut `nil` n'en a jamais reçu, et reprend un instantané : c'est le
 rattrapage des comptes synchronisés avant elles (PL6), et tout lot qui garderait une sorte de plus
 — partages et file de lecture sont ignorés, le curseur avance sans eux — devra faire de même.
+La pastille **Playlists** (`ServerPlaylistsList`) montre celles du compte, puis ses **intelligentes**
+(`SmartPlaylists`, tenu par `CatalogStore` : en mémoire, liste relue à chaque ouverture de la
+pastille, page évaluée par le serveur à chaque ouverture). La page d'une playlist du compte lit ses
+titres une fois, et ne les relit que quand `playlistSongsRevision` avance : en décoder dix mille à
+chaque affichage se sentirait. Un titre peut y être deux fois : la **position** fait l'identité d'une
+ligne, et c'est elle que le toucher lance, jamais un `firstIndex(of:)`. Des titres rangés
+illisibles se redemandent par `rereadPlaylists()`, un instantané dû jusqu'à ce qu'il soit écrit.
 
 **Les écoutes envoyées au serveur** suivent N1 à N18 d'Android
 (`../waveflow-android/docs/ecoutes-vers-le-serveur.md`), N17 remplacée ;
@@ -649,7 +659,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-deux suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -698,7 +708,11 @@ par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, es
 plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
 `PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque),
 `ServerPlaylistSyncTests` (playlists de l'instantané et du journal, relues une fois par page,
-rattrapage des comptes d'avant elles, titres gardés sous leur seul compte), avec
+rattrapage des comptes d'avant elles, titres gardés sous leur seul compte, et redemandés par un
+instantané quand ils ne se lisent plus), `ServerPlaylistRulesTests` (la pastille Playlists et la
+page d'une playlist : illisible ou jamais reçue n'est pas vide, disparue sans « Réessayer ») et
+`SmartPlaylistsTests` (liste et page relues à chaque ouverture, jamais sous une autre page ni un
+autre compte), avec
 `SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour
 effacer ajoutée avec la session fermée, retirée par la reconnexion au compte et par
 l'effacement, gardée par un renouvellement et une déconnexion simple, reprise arrêtée au

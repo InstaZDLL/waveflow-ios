@@ -124,6 +124,7 @@ nonisolated struct PlaylistPayload: Decodable, Sendable {
                 songCount: songs.count,
                 duration: songs.reduce(0) { $0 + TimeInterval($1.durationMs) / 1000 },
                 coverVersion: coverVersion,
+                artworkHash: songs.first?.artworkHash,
             ),
             songs: songs.map(\.song),
         )

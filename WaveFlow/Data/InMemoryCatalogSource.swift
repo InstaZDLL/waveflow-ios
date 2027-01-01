@@ -31,7 +31,10 @@ import Foundation
 /// - les paroles d'un morceau (P4) : celles de [lyrics], `nil` pour un
 ///   morceau qui n'en a pas **ou** que le catalogue ne connaît pas — le 404
 ///   que le client réel lit comme une absence —, et le même refus que le
-///   ticket sous un autre compte que [holder].
+///   ticket sous un autre compte que [holder] ;
+/// - les playlists intelligentes (PL17) : une liste qui ne compte les titres
+///   que de celles déjà évaluées, comme le serveur, et `.notFound` pour une
+///   inconnue.
 ///
 /// Ce qu'il n'imite pas : l'index plein texte du serveur, qui cherche des
 /// préfixes de mots. La recherche retient ici ce qui *contient* la requête,
@@ -49,6 +52,8 @@ final class InMemoryCatalogSource: CatalogSource {
         case streamTicket(trackID: String)
         case card(ServerEntity)
         case lyrics(trackID: String)
+        case smartPlaylists
+        case smartPlaylist(id: String)
     }
 
     /// Les appels reçus, dans l'ordre, refusés compris.
@@ -72,6 +77,12 @@ final class InMemoryCatalogSource: CatalogSource {
     /// Les paroles des morceaux, par identifiant : la première feuille que le
     /// serveur rendrait, déjà lue.
     var lyrics: [String: Lyrics] = [:]
+
+    /// Les playlists intelligentes du compte, dans l'ordre du serveur, avec ce
+    /// que leurs règles retiennent. Leur `songCount` ne se donne qu'une fois
+    /// évaluées : celui posé ici est ignoré.
+    var smartPlaylists: [ServerSmartPlaylistDetail] = []
+    private var evaluatedSmartPlaylists: Set<String> = []
 
     /// La durée de vie d'un ticket, celle du serveur par défaut.
     var ticketLifetime: TimeInterval = 3600
@@ -225,6 +236,28 @@ final class InMemoryCatalogSource: CatalogSource {
         return lyrics[trackID]
     }
 
+    func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] {
+        try await answer(.smartPlaylists, heldBy: account)
+        return smartPlaylists.map { detail in
+            let isKnown = evaluatedSmartPlaylists.contains(detail.playlist.id)
+            return ServerSmartPlaylist(
+                id: detail.playlist.id,
+                name: detail.playlist.name,
+                songCount: isKnown ? detail.songs.count : nil,
+            )
+        }
+    }
+
+    func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        try await answer(.smartPlaylist(id: id), heldBy: account)
+        guard let detail = smartPlaylists.first(where: { $0.playlist.id == id }) else { throw ServerError.notFound }
+        evaluatedSmartPlaylists.insert(id)
+        return ServerSmartPlaylistDetail(
+            playlist: ServerSmartPlaylist(id: id, name: detail.playlist.name, songCount: detail.songs.count),
+            songs: detail.songs,
+        )
+    }
+
     // MARK: - Retenue
 
     /// Retient les réponses jusqu'à [releaseHeld] : ce qu'il faut à un test
@@ -289,6 +322,21 @@ final class InMemoryCatalogSource: CatalogSource {
         }
         try Task.checkCancellation()
         if let failure { throw failure }
+    }
+
+    /// [answer(_:)] sous les gardes du ticket de flux : rien ne part sous un
+    /// autre compte que [holder], et rien de ce qui revient après un
+    /// changement de titulaire n'est à personne.
+    private func answer(_ call: Call, heldBy account: CatalogAccount) async throws {
+        try Task.checkCancellation()
+        guard holder == account else { throw CancellationError() }
+        do {
+            try await answer(call)
+        } catch {
+            guard holder == account else { throw CancellationError() }
+            throw error
+        }
+        guard holder == account else { throw CancellationError() }
     }
 
     private func resumeHeld(_ id: Int) {

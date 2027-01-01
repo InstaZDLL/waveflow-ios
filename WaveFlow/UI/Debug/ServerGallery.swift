@@ -31,7 +31,8 @@ import SwiftUI
 ///
 /// D'autres mots ouvrent un état sans toucher l'écran : `artists` (la
 /// pastille Artistes), `favorites` (la pastille Favoris, voir
-/// `GalleryPersonalData` pour ses mots), `search:<requête>`, `album:<id>` et `artist:<id>` (les
+/// `GalleryPersonalData` pour ses mots), `playlists` (la pastille Playlists),
+/// `playlist:<n>` (0 à 3) et `smart:<n>` (0 à 3) leurs pages, `search:<requête>`, `album:<id>` et `artist:<id>` (les
 /// identifiants du catalogue d'essai : `album-0`…`album-129`,
 /// `artist-0`…`artist-69`, `guest-Zéphyr`), `account` (la page du compte), `end` (la grille suivie jusqu'à sa fin),
 /// `remote:<id>` (l'album lancé comme par son bouton « Lire » : une file du
@@ -81,6 +82,7 @@ struct ServerGalleryPage: View {
                 // Les signets viennent de la relève : une file lancée avant
                 // elle ne reprendrait pas.
                 await personalData.refreshTask?.value
+                GalleryPersonalData.loseSongsIfRequested()
             }
             if playing { player.play(GallerySamples.songs(), startIndex: 0) }
             openRequested()
@@ -179,6 +181,9 @@ extension ServerGalleryPage {
             switch kind {
             case "artists": view = .artists
             case "favorites": view = .favorites
+            case "playlists": view = .playlists
+            case "playlist": path.append(.playlist(GalleryID.playlist(Int(value) ?? 0), from: server))
+            case "smart": path.append(.smartPlaylist(GalleryID.smartPlaylist(Int(value) ?? 0), from: server))
             case "search": catalog.setSearchQuery(value)
             case "album": path.append(.album(GalleryID.resolve(value), from: server))
             case "artist": path.append(.artist(GalleryID.resolve(value), from: server))
@@ -216,6 +221,8 @@ private enum GalleryID {
     static func album(_ index: Int) -> String { uuid(1, index) }
     static func artist(_ index: Int) -> String { uuid(3, index) }
     static func guest(_ index: Int) -> String { uuid(4, index) }
+    static func playlist(_ index: Int) -> String { uuid(5, index) }
+    static func smartPlaylist(_ index: Int) -> String { uuid(6, index) }
 
     /// La piste `track` (à partir de 1) de l'album `album`.
     static func song(_ album: Int, _ track: Int) -> String { uuid(2, album * 1000 + track) }
@@ -242,7 +249,8 @@ private enum GalleryID {
 /// dépôt en mémoire : huit favoris posés « par un autre appareil » — trois
 /// titres, deux albums, deux artistes et une piste que le catalogue ne
 /// connaît pas, qui ne s'affiche pas —, quatre étoiles sur `album-4`, deux
-/// signets et six écoutes.
+/// signets et six écoutes. Quatre playlists : une aux doublons, une longue au
+/// nom interminable, une dont le premier titre n'a pas de pochette, une vide.
 ///
 /// Des mots changent ce qu'on voit : `nofavorites` (aucun favori, signet ni
 /// écoute), `onlyresume` (les signets et les écoutes, sans favori : «
@@ -250,8 +258,19 @@ private enum GalleryID {
 /// `unreadable` (la base refuse la lecture : « Réessayer »), `cardsfail`
 /// (toute fiche échoue), `personalloading` (la vue ne s'ouvre jamais),
 /// `writefail` (la file ne prend rien, comme sur la base de repli : le cœur et
-/// la note refusés se disent).
+/// la note refusés se disent), `noplaylists` (aucune playlist, intelligentes
+/// comprises), `playlistsnever` (la relève échoue : aucune n'a été donnée),
+/// `songslost` (les titres rangés ne se lisent plus, jusqu'à « Réessayer »).
 private enum GalleryPersonalData {
+
+    private static let repository = InMemoryPersonalDataRepository()
+
+    /// `songslost`, une fois la première relève faite : c'est elle qui range
+    /// les titres, et une sauvegarde les remet en état.
+    static func loseSongsIfRequested() {
+        guard ProcessInfo.processInfo.arguments.contains("songslost") else { return }
+        repository.playlistSongsFailure = CocoaError(.coderReadCorrupt)
+    }
 
     static func store() -> PersonalDataStore {
         let account = GalleryCatalog.account
@@ -289,7 +308,22 @@ private enum GalleryPersonalData {
                 source.recordListen(trackID: trackID, at: date, by: account)
             }
         }
-        let repository = InMemoryPersonalDataRepository()
+        if !arguments.contains("noplaylists") {
+            // La dernière posée est la plus récente, et vient en tête.
+            let playlists: [(name: String, songs: [RemoteSong])] = [
+                ("Vide", []),
+                ("Sans pochette", GalleryCatalog.songs(ofAlbum: 3) + GalleryCatalog.songs(ofAlbum: 8)),
+                (
+                    "Une playlist dont le nom ne tient vraiment pas sur une seule ligne",
+                    (0..<40).flatMap { GalleryCatalog.songs(ofAlbum: $0) },
+                ),
+                ("Route de nuit", GalleryCatalog.songs(ofAlbum: 4) + GalleryCatalog.songs(ofAlbum: 1) + GalleryCatalog.songs(ofAlbum: 4)),
+            ]
+            for (index, playlist) in playlists.enumerated() {
+                source.setPlaylist(id: GalleryID.playlist(playlists.count - 1 - index), name: playlist.name, songs: playlist.songs, by: account)
+            }
+        }
+        if arguments.contains("playlistsnever") { source.failure = URLError(.notConnectedToInternet) }
         if arguments.contains("unreadable") { repository.readFailure = CocoaError(.fileReadCorruptFile) }
         if GalleryErasure.isRequested { repository.eraseFailure = CocoaError(.fileWriteNoPermission) }
         if arguments.contains("writefail") { repository.keepsWrites = false }
@@ -399,7 +433,27 @@ private enum GalleryCatalog {
                 appearsOn: [],
             ))
         }
-        return InMemoryCatalogSource(albums: albums, artists: artists, holder: account)
+        let source = InMemoryCatalogSource(albums: albums, artists: artists, holder: account)
+        if !ProcessInfo.processInfo.arguments.contains("noplaylists") { source.smartPlaylists = smartPlaylists }
+        return source
+    }
+
+    /// Les pistes d'un album d'essai, pour les playlists.
+    static func songs(ofAlbum index: Int) -> [RemoteSong] { album(index, artistIndex: index % 70).songs }
+
+    /// `smart:0` a des titres, `smart:1` n'en retient aucun, `smart:2` passe
+    /// le budget du serveur et `smart:3` n'existe pas ([SlowSource]).
+    private static var smartPlaylists: [ServerSmartPlaylistDetail] {
+        [
+            ("Les plus écoutées", songs(ofAlbum: 9) + songs(ofAlbum: 2)),
+            ("Jamais écoutées", []),
+            ("Règles trop longues", []),
+        ].enumerated().map { index, playlist in
+            ServerSmartPlaylistDetail(
+                playlist: ServerSmartPlaylist(id: GalleryID.smartPlaylist(index), name: playlist.0, songCount: nil),
+                songs: playlist.1,
+            )
+        }
     }
 
     private static func album(_ index: Int, artistIndex: Int) -> RemoteAlbumDetail {
@@ -597,6 +651,17 @@ private final class SlowSource: CatalogSource {
         // indisponibles. » et « Réessayer » (P17).
         if ProcessInfo.processInfo.arguments.contains("lyricsfail") { throw ServerError.rateLimited }
         return try await base.lyrics(trackID: trackID, for: account)
+    }
+
+    func smartPlaylists(for account: CatalogAccount) async throws -> [ServerSmartPlaylist] {
+        try await wait()
+        return try await base.smartPlaylists(for: account)
+    }
+
+    func smartPlaylist(id: String, for account: CatalogAccount) async throws -> ServerSmartPlaylistDetail {
+        try await wait()
+        if id == GalleryID.smartPlaylist(2) { throw ServerError.unavailable }
+        return try await base.smartPlaylist(id: id, for: account)
     }
 
     private func wait() async throws {

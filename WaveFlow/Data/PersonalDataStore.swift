@@ -46,6 +46,12 @@ final class PersonalDataStore {
     /// Vrai pendant une relève, quel que soit son compte.
     private(set) var isRefreshing = false
 
+    /// Avance chaque fois que les titres rangés des playlists du compte ouvert
+    /// ont pu changer. Une page les lit une fois ([songs(ofPlaylist:under:)]),
+    /// et ne les relit que là-dessus : en décoder dix mille à chaque
+    /// affichage se sentirait.
+    private(set) var playlistSongsRevision = 0
+
     @ObservationIgnored private let source: any PersonalDataSource
     @ObservationIgnored private let repository: any PersonalDataRepository
     @ObservationIgnored private let retryPause: (Duration) async throws -> Void
@@ -74,6 +80,12 @@ final class PersonalDataStore {
     @ObservationIgnored private(set) var retryTask: Task<Void, Never>?
     @ObservationIgnored private var refreshAgain = false
     @ObservationIgnored private var flushAgain = false
+
+    /// Les comptes dont la prochaine relève doit reprendre un instantané,
+    /// quel que soit leur curseur ([rereadPlaylists()]). Une marque à part :
+    /// effacer le curseur rangé ne tiendrait pas, une relève en vol le récrit
+    /// avec sa page.
+    @ObservationIgnored private var owedSnapshots: Set<String> = []
 
     /// L'attente après le prochain échec de la file (D19).
     @ObservationIgnored private(set) var retryDelay = PersonalDataStore.minRetryDelay
@@ -135,11 +147,13 @@ final class PersonalDataStore {
             refreshAgain = true
             return
         }
+        // Dès maintenant, et non au départ de la tâche : un écran dessiné
+        // entre les deux dirait « pas pu être lues » d'une lecture qui part.
+        isRefreshing = true
         refreshTask = Task { await runRefreshes() }
     }
 
     private func runRefreshes() async {
-        isRefreshing = true
         repeat {
             refreshAgain = false
             await refreshOnce()
@@ -165,7 +179,7 @@ final class PersonalDataStore {
         // PL6 : une projection d'avant les playlists a fait avancer son curseur
         // sans elles, et leurs changements ne reviendront pas par le journal.
         // Elle reprend un instantané, et reste affichée jusqu'à lui.
-        var cursor = start.projection.playlists == nil ? nil : start.cursor
+        var cursor = start.projection.playlists == nil || owedSnapshots.contains(key) ? nil : start.cursor
         var lastWritten: Int64?
         var snapshotTaken = false
 
@@ -184,6 +198,7 @@ final class PersonalDataStore {
                         if let deliveredThrough { data.writes.removeDelivered(through: deliveredThrough) }
                     }
                     guard written else { break pages }
+                    owedSnapshots.remove(key)
                     lastWritten = snapshot.cursor
                     cursor = snapshot.cursor
                     continue
@@ -295,6 +310,17 @@ final class PersonalDataStore {
     func songs(ofPlaylist id: String, under account: CatalogAccount) throws -> [RemoteSong]? {
         guard account == self.account else { return nil }
         return try repository.playlistSongs(id, for: account.storageKey)
+    }
+
+    /// « Réessayer » sur une playlist dont les titres rangés manquent ou ne se
+    /// lisent plus : ils se relisent, et une relève reprend un instantané, qui
+    /// les remplace tous. Le journal seul ne les ramènerait pas tant que la
+    /// playlist ne change pas.
+    func rereadPlaylists() {
+        guard let account else { return }
+        owedSnapshots.insert(account.storageKey)
+        playlistSongsRevision += 1
+        refresh()
     }
 
     // MARK: - Écritures
@@ -641,6 +667,7 @@ final class PersonalDataStore {
         try repository.save(data, playlistSongs: playlistSongs, for: key)
         guard let account, key == account.storageKey else { return }
         current = data
+        if playlistSongs != .none { playlistSongsRevision += 1 }
         state = .ready(data.projection.view(for: account, with: data.writes))
     }
 
@@ -649,6 +676,7 @@ final class PersonalDataStore {
     private func readOpenAccount() {
         guard let account else { return }
         state = .loading
+        playlistSongsRevision += 1
         do {
             let data = try repository.load(account.storageKey)
             current = data

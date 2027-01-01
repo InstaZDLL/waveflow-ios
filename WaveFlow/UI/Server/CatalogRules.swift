@@ -7,20 +7,21 @@ import Foundation
 // dans le harnais Linux, comme `LibraryRules` et `CollectionRules`.
 
 /// Ce que regarde le catalogue sous ses pastilles : ses albums, ses
-/// artistes, ou les favoris du compte. Pas de « Titres » : le serveur en a
+/// artistes, les playlists ou les favoris du compte. Pas de « Titres » : le serveur en a
 /// des dizaines de milliers, et Android ne les liste pas non plus. Pas de
 /// radios dans cette tranche.
 ///
-/// « Favoris » est ici, à côté des listes du serveur, et non dans la
-/// bibliothèque comme sur Android : sur iOS, le serveur est un écran à part,
-/// sans les pastilles de l'appareil, et ses favoris n'ont de sens que là.
+/// « Playlists » et « Favoris » sont ici, à côté des listes du serveur, et non
+/// dans la bibliothèque comme sur Android : sur iOS, le serveur est un écran à
+/// part, sans les pastilles de l'appareil, et ils n'ont de sens que là.
 nonisolated enum CatalogView: String, CaseIterable, Sendable {
-    case albums, artists, favorites
+    case albums, artists, playlists, favorites
 
     var label: String {
         switch self {
         case .albums: "Albums"
         case .artists: "Artistes"
+        case .playlists: "Playlists"
         case .favorites: "Favoris"
         }
     }

@@ -11,8 +11,8 @@ Le socle — projection, relève, file d'écritures — est celui de
 
 | Lot | Règles | État |
 |---|---|---|
-| K1, le socle : playlists et titres gardés, relève, rattrapage | PL3 à PL7, PL28 | fait, sans écran |
-| K2, écouter : liste, page, playlists intelligentes | PL1, PL2, PL17, PL18 | à faire |
+| K1, le socle : playlists et titres gardés, relève, rattrapage | PL3 à PL7, PL28 | fait |
+| K2, écouter : liste, page, playlists intelligentes | PL1, PL2, PL17, PL18, et la lecture de PL14 | fait |
 | K3, modifier : écritures, superposition, ajout | PL8 à PL16 | à faire |
 | K4, partager | PL19 à PL21 | à faire |
 | K5, la file de lecture laissée ailleurs, et sa révision | PL22 à PL27, PL29 à PL37 | à faire |
@@ -96,16 +96,37 @@ dit pas tout :
   lit ses fiches dans une table que le catalogue rafraîchit ; iOS les copie
   dans chaque playlist.
 - **`coverVersion` à `nil`** peut venir d'un serveur d'avant la 2.6, mis à jour
-  depuis. K2 ne doit pas y lire « sans pochette ».
+  depuis : ce n'est pas « sans pochette ». Aucun écran ne s'en sert encore.
 
 Tous trois se corrigent au changement suivant de la playlist, ou au prochain
 instantané.
+
+## Ce qu'iOS adapte pour écouter
+
+- **La pastille « Playlists »** est entre Artistes et Favoris. Son ouverture
+  relance la relève, comme celle des favoris, et relit les intelligentes.
+- **La pochette d'une ligne** est celle du premier titre, comme sur Android,
+  qui la prend dans ses fiches. iOS devrait décoder tous les titres pour une
+  vignette : l'empreinte est donc gardée avec la playlist (`artworkHash`). Une
+  projection écrite par K1 ne l'a pas ; ses playlists ne sont pas relues, et
+  la relève reprend un instantané, comme pour PL6. Les favoris, les notes et
+  la file d'écritures restent.
+- **« Pas encore lues » se dit.** Un compte dont la première relève échoue
+  n'a pas de playlists, sans qu'on sache s'il en a : la pastille dit qu'elles
+  n'ont pas pu être lues, avec « Réessayer ». « Aucune playlist sur ce compte »
+  attend aussi la réponse des intelligentes, qui paraîtraient sinon juste
+  après.
+- **Des titres gardés qui ne se lisent plus** se disent sur la page. Le journal
+  ne les ramènerait pas tant que la playlist ne change pas : « Réessayer »
+  (`PersonalDataStore.rereadPlaylists`) fait reprendre un instantané, et reste
+  dû si la relève échoue.
+- **Une intelligente disparue** ne se dit telle que sur un `404` portant
+  `not_found`, comme à la relève ; Android prend tout `404`.
 
 ## Ce qui n'est pas éprouvé
 
 - **Un vrai serveur.** Les formes viennent du code de `waveflow-server`, au
   commit `cf2edacf` ; les tests les rejouent contre `StubServer` et
   `InMemoryPersonalDataSource`.
-- **Un enregistrement de titres abîmé.** Il lève à la lecture, et rien ne le
-  répare avant que la playlist change ou qu'un instantané soit repris. L'écran
-  de K2 devra le dire.
+- **Un enregistrement de titres abîmé** dans la vraie base. Le message et sa
+  réparation sont éprouvés sur le dépôt en mémoire.

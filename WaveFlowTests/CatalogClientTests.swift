@@ -717,6 +717,87 @@ struct CatalogClientTests {
         await #expect(throws: CancellationError.self) { try await card.value }
     }
 
+    // MARK: - Playlists intelligentes
+
+    private nonisolated static let smartID = "6f1c1d2e-0000-4000-8000-0000000000b1"
+
+    /// `SmartPlaylistItem` tel que le serveur l'écrit, règles comprises.
+    private nonisolated static func smartJSON(id: String = smartID, known: Bool, songs: String? = nil) -> String {
+        """
+        {"id":"\(id)","owner_id":"6f1c1d2e-0000-4000-8000-0000000000c1","owner_username":"listener",
+         "name":"Les plus écoutées","comment":null,"public":false,"rules":{"match":"all","rules":[]},
+         "created_at":1,"updated_at":2,"evaluated_at":\(known ? "3" : "null"),
+         "song_count":\(known ? "1" : "null"),"duration_ms":\(known ? "301000" : "null")\(songs.map { ",\"songs\":[\($0)]" } ?? "")}
+        """
+    }
+
+    /// Celles du compte seul : aucun `include_public` (PL2), et le nombre de
+    /// titres quand le serveur le connaît.
+    @Test func listsTheAccountsSmartPlaylists() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("[\(Self.smartJSON(known: true)),\(Self.smartJSON(known: false))]".utf8))
+
+        let playlists = try await make(stub).smartPlaylists(for: listener)
+
+        #expect(playlists.map(\.name) == ["Les plus écoutées", "Les plus écoutées"])
+        #expect(playlists.map(\.songCount) == [1, nil])
+        let request = try #require(stub.served.first)
+        #expect(request.method == "GET")
+        #expect(request.url?.path() == "/api/v2/smart-playlists")
+        #expect(request.url?.query() == nil)
+    }
+
+    @Test func evaluatesASmartPlaylistWithItsSongs() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(Self.smartJSON(known: true, songs: CatalogJSON.song).utf8))
+
+        let detail = try await make(stub).smartPlaylist(id: Self.smartID, for: listener)
+
+        #expect(detail.playlist == ServerSmartPlaylist(id: Self.smartID, name: "Les plus écoutées", songCount: 1))
+        #expect(detail.songs.map(\.id) == [CatalogJSON.songID])
+        #expect(stub.served.map { $0.url?.path() } == ["/api/v2/smart-playlists/\(Self.smartID)"])
+    }
+
+    /// Sans titres, ou pour une autre playlist : pas une évaluation vide.
+    @Test func refusesAnAnswerThatIsNotTheEvaluation() async {
+        let other = "6f1c1d2e-0000-4000-8000-0000000000b2"
+        for body in [Self.smartJSON(known: true), Self.smartJSON(id: other, known: true, songs: "")] {
+            let stub = StubServer()
+            stub.respond(status: 200, body: Data(body.utf8))
+            await #expect(throws: ServerError.unexpected(status: 200, code: nil)) {
+                try await make(stub).smartPlaylist(id: Self.smartID, for: listener)
+            }
+        }
+    }
+
+    /// « N'existe plus » ne se dit que sur la foi du serveur ; son budget
+    /// dépassé se distingue.
+    @Test func tellsAMissingSmartPlaylistFromARelayAndABudget() async {
+        let cases: [(Int, String, ServerError)] = [
+            (404, #"{"code":"not_found","message":"Not found"}"#, .notFound),
+            (404, "<html></html>", .unexpected(status: 404, code: nil)),
+            (503, #"{"code":"evaluation_budget","message":"Too much"}"#, .unavailable),
+            (302, "", .redirected),
+        ]
+        for (status, body, error) in cases {
+            let stub = StubServer()
+            stub.respond(status: status, body: Data(body.utf8))
+            await #expect(throws: error) {
+                try await make(stub).smartPlaylist(id: Self.smartID, for: listener)
+            }
+        }
+    }
+
+    @Test func sendsNoSmartPlaylistRequestForAnotherAccount() async {
+        let stub = StubServer()
+        let client = make(stub)
+        let stranger = CatalogAccount(server: address.origin, username: "autre")
+
+        await #expect(throws: CancellationError.self) { try await client.smartPlaylists(for: stranger) }
+        await #expect(throws: CancellationError.self) { try await client.smartPlaylist(id: Self.smartID, for: stranger) }
+        #expect(stub.served.isEmpty)
+    }
+
     // MARK: - Paroles
 
     private nonisolated static let lyricsJSON = """
