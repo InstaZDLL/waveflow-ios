@@ -115,6 +115,19 @@ struct SyncClientTests {
         #expect(stub.served.map { $0.url?.path() } == ["/api/v2/auth/refresh"])
     }
 
+    /// Une redirection n'est pas suivie : le serveur répond aussi `not_found`
+    /// pour un chemin qu'il ne connaît pas.
+    @Test func redirectedPlaylistIsNotAbsent() async throws {
+        let stub = StubServer()
+        stub.redirect(path: "/api/v2/playlists/\(playlistID)", to: URL(string: "https://ailleurs.example.com/perdu")!)
+        stub.respond(status: 404, body: Data(#"{"code": "not_found"}"#.utf8))
+
+        await #expect(throws: ServerError.redirected) {
+            try await make(stub).playlist(id: playlistID, for: account)
+        }
+        #expect(stub.served.isEmpty)
+    }
+
     /// La réponse d'une autre playlist ne se range pas à la place de celle
     /// demandée.
     @Test func anotherPlaylistsAnswerIsRefused() async throws {

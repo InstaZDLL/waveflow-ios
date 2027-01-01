@@ -649,7 +649,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Cinquante-six suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -696,7 +696,9 @@ partir, le chargement annulé avec la dernière). Celles des données personnell
 `PersonalProjectionTests` (instantané, lecture de chaque changement du journal, file posée
 par-dessus), `WriteQueueTests` (remplacement d'une écriture jamais essayée, essais comptés,
 plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pour champ) et
-`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque), avec
+`PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque),
+`ServerPlaylistSyncTests` (playlists de l'instantané et du journal, relues une fois par page,
+rattrapage des comptes d'avant elles, titres gardés sous leur seul compte), avec
 `SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour
 effacer ajoutée avec la session fermée, retirée par la reconnexion au compte et par
 l'effacement, gardée par un renouvellement et une déconnexion simple, reprise arrêtée au

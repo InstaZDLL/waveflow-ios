@@ -21,7 +21,7 @@ H3 (voir « L'historique et les signets »).
 | Écritures et file | `Model/PersonalWrites.swift` | `PersonalWrite`, `WriteQueue` (D14 à D21) |
 | Projection | `Model/PersonalProjection.swift` | instantané, lecture du journal, superposition de la file (D2 à D9, D16) |
 | Relève, file, effacement | `Data/PersonalDataStore.swift` | les trois boucles, sur le main actor |
-| Stockage | `Data/PersonalDataRepository.swift`, `Data/SwiftDataPersonalDataRepository.swift` | un enregistrement par compte |
+| Stockage | `Data/PersonalDataRepository.swift`, `Data/SwiftDataPersonalDataRepository.swift` | un enregistrement par compte, et un par playlist pour ses titres |
 | Client | `Server/SyncClient.swift`, `Server/SyncPayload.swift` | les routes, par `CatalogClient` |
 | Faux serveur | `Data/InMemoryPersonalDataSource.swift` | tests, aperçus, galerie |
 | Fermetures pour effacer | `Server/SessionRecord.swift` | la session et les comptes à effacer, d'un bloc dans le trousseau (D8 ter) |

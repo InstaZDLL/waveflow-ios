@@ -235,6 +235,16 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         by account: CatalogAccount,
     ) {
         var state = states[account] ?? AccountState()
+        var payload: [String: JSONValue] = [
+            "id": .string(id),
+            "name": .string(name),
+            "track_ids": .array(songs.map { .string($0.id) }),
+        ]
+        if state.playlists.contains(where: { $0.id == id }) {
+            // Le serveur ne les donne qu'à une modification.
+            payload["comment"] = comment.map(JSONValue.string) ?? .null
+            payload["public"] = .bool(isPublic)
+        }
         state.playlists.removeAll { $0.id == id }
         state.playlists.append(Playlist(
             id: id,
@@ -250,7 +260,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             entityType: "playlist",
             entityID: id,
             action: "upsert",
-            payload: ["id": .string(id), "name": .string(name), "track_ids": .array(songs.map { .string($0.id) })],
+            payload: payload,
         )
     }
 

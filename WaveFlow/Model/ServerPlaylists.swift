@@ -28,17 +28,22 @@ nonisolated struct ServerPlaylist: Codable, Hashable, Sendable, Identifiable {
     /// La plus récemment modifiée se montre d'abord (PL2).
     let updatedAt: Date
 
-    /// Les titres que le serveur **montre** à ce compte : il garde ceux qu'il
-    /// ne lui montre pas — fichier disparu, bibliothèque d'un autre —, et ne
-    /// les compte pas.
+    /// Les titres que le serveur **montrait** à ce compte quand la playlist a
+    /// été lue : il garde ceux qu'il ne lui montre pas — fichier disparu,
+    /// bibliothèque d'un autre —, et ne les compte pas. Un fichier disparu ou
+    /// revenu depuis n'est pas au journal : le compte reste celui d'avant
+    /// jusqu'à la relecture suivante.
     let songCount: Int
 
     /// La durée de ces titres, en secondes, l'unité de `DurationFormat`.
     let duration: TimeInterval
 
     /// Ce dont le serveur compose la pochette (`GET /playlists/{id}/cover`),
-    /// en une valeur opaque ; `nil` sans pochette. Gardée avant qu'un écran la
-    /// montre : l'ajouter plus tard demanderait un second rattrapage (PL6).
+    /// en une valeur opaque. Gardée avant qu'un écran la montre : l'ajouter
+    /// plus tard demanderait un second rattrapage (PL6).
+    ///
+    /// `nil` ne dit pas « sans pochette » : un serveur d'avant la 2.6 ne la
+    /// donne pas, et sa mise à jour ne fait relire aucune playlist.
     let coverVersion: String?
 }
 
@@ -49,7 +54,8 @@ nonisolated struct ServerPlaylistDetail: Hashable, Sendable {
 
     /// Dans l'ordre de la liste affichée, doublons compris. Ces positions sont
     /// celles que comprennent les déplacements et les retraits du serveur
-    /// (PL5, PL12).
+    /// (PL5, PL12), tant qu'aucun fichier n'y a disparu ni reparu depuis la
+    /// lecture.
     let songs: [RemoteSong]
 }
 

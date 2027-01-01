@@ -250,8 +250,8 @@ struct ServerPlaylistSyncTests {
         #expect(store.state.view?.playlists?.map(\.name) == ["Été 2027"])
     }
 
-    /// D6, D8 bis : effacé pendant la relecture, le compte ne regagne ni sa
-    /// playlist ni ses titres.
+    /// D6, D8 bis : effacé pendant la relecture de la playlist — la page du
+    /// journal déjà reçue —, le compte ne regagne ni elle ni ses titres.
     @Test func accountErasedDuringTheReadKeepsNothing() async throws {
         let source = source()
         source.setPlaylist(id: summer, name: "Été", songs: songs("a"), by: first)
@@ -264,6 +264,10 @@ struct ServerPlaylistSyncTests {
         source.hold()
         store.refresh()
         await source.callsReceived(received + 1)
+        source.releaseHeld()
+        source.hold()
+        await source.callsReceived(received + 2)
+        try #require(source.calls.last == .playlist(id: summer))
 
         let openings = store.openings(of: first)
         store.update(account: nil)

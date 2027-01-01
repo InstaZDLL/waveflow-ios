@@ -40,8 +40,9 @@ mémoire). Les playlists se partagent donc en deux :
   durée, date) est dans la projection du compte, et suit ses règles ;
 - **les titres**, fiches entières et dans l'ordre affiché, sont dans un
   enregistrement par playlist (`PersonalPlaylistRecord`). Une playlist s'ouvre
-  et se joue hors ligne sans rien demander d'autre. Un titre présent dans
-  deux playlists est rangé deux fois.
+  donc hors ligne. **L'écouter demande toujours le serveur** : iOS n'écrit
+  aucun son sur l'appareil, et chaque morceau attend son ticket (écart à PL3).
+  Un titre présent dans deux playlists est rangé deux fois.
 
 Les deux partent dans **une même sauvegarde** (`PlaylistSongsChange`) : ni la
 page du journal, ni l'instantané, ni l'effacement d'un compte ne se voient à
@@ -51,8 +52,8 @@ requête par table, pour tenir cette même sauvegarde.
 Mesuré sur un Mac M2, en release, pour 10 000 titres en 50 playlists
 (12 Mo de réponse) : 70 ms pour lire l'instantané, 30 ms pour encoder les
 titres (4 Mo rangés), hors écriture de la base. C'est sur le main actor, une
-fois par instantané ; une playlist de 200 titres relue par le journal coûte
-cinquante fois moins. Pas mesuré sur un iPhone.
+fois par instantané. Mesure faite à la main, hors du dépôt ; ni une playlist
+seule, ni un iPhone n'ont été mesurés.
 
 La base gagne sa seconde table à l'ouverture, par la migration légère de
 SwiftData : une base d'avant garde son enregistrement, file d'écritures
@@ -76,10 +77,29 @@ journal ne la ramènera pas. Android prend tout `404` ; iOS n'accepte que celui
 qui porte le code `not_found`, et sépare celui d'`auth/refresh`
 (`SessionUnavailable`). Un relais qui répond `404` à tout fait échouer la
 relève, au lieu de vider la liste. Une réponse qui décrit une autre playlist
-que celle demandée fait de même.
+que celle demandée fait de même, et une redirection, que la relecture ne suit
+pas : le serveur dit aussi `not_found` d'un chemin qu'il ne connaît pas.
 
 Une playlist changée puis supprimée dans la même page n'est pas redemandée :
 le serveur ne réemploie pas ses identifiants.
+
+## Ce qu'une playlist gardée peut avoir de périmé
+
+Elle vaut ce que le serveur montrait à sa dernière lecture, et le journal ne
+dit pas tout :
+
+- **Un fichier disparu ou revenu** n'y fait aucun événement `playlist` : le
+  serveur ne montre plus la piste, l'iPhone la garde, et les positions des
+  suivantes sont décalées. K3 doit en tenir compte : un déplacement ou un
+  retrait peut viser une autre piste que celle affichée.
+- **Des tags corrigés au serveur** ne changent pas les titres rangés. Android
+  lit ses fiches dans une table que le catalogue rafraîchit ; iOS les copie
+  dans chaque playlist.
+- **`coverVersion` à `nil`** peut venir d'un serveur d'avant la 2.6, mis à jour
+  depuis. K2 ne doit pas y lire « sans pochette ».
+
+Tous trois se corrigent au changement suivant de la playlist, ou au prochain
+instantané.
 
 ## Ce qui n'est pas éprouvé
 

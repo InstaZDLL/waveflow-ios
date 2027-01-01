@@ -42,8 +42,14 @@ extension CatalogClient: PersonalDataSource {
             "playlists/\(try Self.segment(id))",
             heldBy: account,
             // Un 404 retire la playlist de l'appareil : il doit venir du
-            // serveur, pas d'un relais ni d'`auth/refresh`.
-            request: OutgoingRequest(separatesSessionFailures: true, requiresNamedNotFound: true),
+            // serveur, pas d'un relais ni d'`auth/refresh` — ni d'un autre
+            // chemin où une redirection mènerait, que le serveur dit absent
+            // du même code.
+            request: OutgoingRequest(
+                separatesSessionFailures: true,
+                requiresNamedNotFound: true,
+                refusesRedirects: true,
+            ),
         )
         // La réponse d'une autre playlist se rangerait à sa place, et celle
         // demandée resterait telle qu'avant, son changement passé.
