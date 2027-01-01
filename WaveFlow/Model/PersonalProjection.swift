@@ -185,13 +185,24 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
     /// dans l'ordre de la file (D16). Un changement du serveur sur la même
     /// cible ne défait pas une écriture en attente ; une écriture remise reste
     /// posée jusqu'à la relève qui la ramène.
-    func view(for account: CatalogAccount, with writes: WriteQueue) -> PersonalDataView {
+    ///
+    /// - Parameter playlistSongs: les titres rangés des playlists que la file
+    ///   modifie ([WriteQueue.editedPlaylistIDs]), qui ne sont pas dans la
+    ///   projection. Une playlist qui y manque garde le compte du serveur.
+    func view(
+        for account: CatalogAccount,
+        with writes: WriteQueue,
+        playlistSongs: [String: [RemoteSong]] = [:],
+    ) -> PersonalDataView {
         var ratings = ratings
         var pendingFavorites: [ServerFavorite] = []
         var pendingBookmarks: [ServerBookmark] = []
         var favoriteTargets: Set<ServerEntity> = []
         var ratingTargets: Set<ServerEntity> = []
         var bookmarkTargets: Set<String> = []
+        var pendingPlaylists: [PendingServerPlaylist] = []
+        var playlistNames: [String: String] = [:]
+        var deletedPlaylists: Set<String> = []
 
         // De la plus récente à la plus ancienne : la première écriture vue
         // sur une cible est sa dernière intention, et les autres ne comptent
@@ -218,15 +229,40 @@ nonisolated struct PersonalProjection: Codable, Equatable, Sendable {
                         isPending: !pending.isDelivered,
                     ),
                 )
+            case .playlist(.create(let name, let song)):
+                // Ramenée par une page avant la fin de la relève : la vraie
+                // suffit.
+                if let id = pending.createdPlaylistID, playlists?.contains(where: { $0.id == id }) == true { continue }
+                pendingPlaylists.append(PendingServerPlaylist(
+                    id: pending.id,
+                    name: name,
+                    songCount: song == nil ? 0 : 1,
+                    artworkHash: song?.artworkHash,
+                ))
+            case .playlist(.rename(let id, let name)):
+                if playlistNames[id] == nil { playlistNames[id] = name }
+            case .playlist(.delete(let id)):
+                deletedPlaylists.insert(id)
+            case .playlist(.add), .playlist(.remove), .playlist(.move):
+                // Dans l'ordre de la file, par [WriteQueue.songs(_:ofPlaylist:)].
+                break
             }
         }
+        let edited = writes.editedPlaylistIDs
         return PersonalDataView(
             account: account,
             favorites: pendingFavorites + favorites.filter { !favoriteTargets.contains($0.entity) },
             ratings: ratings,
             bookmarks: pendingBookmarks + bookmarks.filter { !bookmarkTargets.contains($0.trackID) },
             history: history,
-            playlists: playlists,
+            playlists: playlists?.filter { !deletedPlaylists.contains($0.id) }.map { playlist in
+                let songs = edited.contains(playlist.id)
+                    ? playlistSongs[playlist.id].map { writes.songs($0, ofPlaylist: playlist.id) }
+                    : nil
+                guard songs != nil || playlistNames[playlist.id] != nil else { return playlist }
+                return playlist.showing(name: playlistNames[playlist.id] ?? playlist.name, songs: songs)
+            },
+            pendingPlaylists: pendingPlaylists,
         )
     }
 

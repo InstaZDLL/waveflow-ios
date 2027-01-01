@@ -17,10 +17,32 @@ nonisolated struct PersonalAccountData: Codable, Equatable, Sendable {
 
     var writes = WriteQueue()
 
+    /// Les playlists à relire à la prochaine relève, que le journal en parle
+    /// ou non : un geste y a été abandonné (PL11), ou leur relecture a été
+    /// laissée parce que le serveur tenait peut-être déjà un geste sans réponse
+    /// ([WriteQueue.hasUncertainEdit(ofPlaylist:readAfter:)]). Rangées avec le
+    /// curseur, qui avance sans elles : oubliées, rien ne les ramènerait.
+    var duePlaylists: Set<String> = []
+
     init(cursor: Int64? = nil, projection: PersonalProjection = PersonalProjection(), writes: WriteQueue = WriteQueue()) {
         self.cursor = cursor
         self.projection = projection
         self.writes = writes
+    }
+
+    /// Un enregistrement d'avant [duePlaylists] se relit : rien n'y est dû.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        cursor = try container.decodeIfPresent(Int64.self, forKey: .cursor)
+        projection = try container.decode(PersonalProjection.self, forKey: .projection)
+        writes = try container.decode(WriteQueue.self, forKey: .writes)
+        duePlaylists = try container.decodeIfPresent(Set<String>.self, forKey: .duePlaylists) ?? []
+    }
+
+    /// Rend due la playlist de `write`, un geste abandonné : elle n'est plus
+    /// celle que l'écran montre, quelle qu'en soit la raison.
+    mutating func owePlaylist(of write: PersonalWrite) {
+        if let id = write.playlistWrite?.playlistID { duePlaylists.insert(id) }
     }
 
     /// Rien de rangé : ce que rend un compte inconnu.

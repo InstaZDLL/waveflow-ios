@@ -484,7 +484,7 @@ qui reprend d'abord les effacements inachevés, D8 ter), et plus
 seulement à l'ouverture d'un écran du serveur. Le client est `CatalogClient` lui-même
 (`Server/SyncClient.swift`), avec ses règles de session ; une écriture ne suit jamais une
 redirection, et le `3xx` lève `ServerError.redirected`, jamais un succès — le ticket de flux
-compris ; seul un `204` vaut remise. Pour une écriture, un renouvellement de session qui échoue sans refus lève
+compris ; seul un `204` vaut remise, ou la playlist rendue pour un geste sur elle. Pour une écriture, un renouvellement de session qui échoue sans refus lève
 `SessionUnavailable`, jamais l'erreur brute de `auth/refresh` : elle n'est pas partie, et la
 file ne compte pas l'essai.
 Chaque compte a **un enregistrement** (curseur, projection et file en un bloc : une sauvegarde
@@ -494,7 +494,7 @@ jamais `Playlists.store` ; son dossier est **exclu des sauvegardes**, et la file
 
 **Les playlists du serveur** suivent PL1 à PL37 d'Android
 (`../waveflow-android/docs/playlists-du-serveur.md`) ; `docs/playlists-du-serveur-ios.md` dit ce
-qu'iOS adapte et où en sont les lots : elles se lisent et s'écoutent, sans encore se modifier. La liste
+qu'iOS adapte et où en sont les lots : elles se lisent, s'écoutent et se modifient, sans encore se partager. La liste
 (`ServerPlaylist`) est dans la projection du compte, les **titres** dans un enregistrement par
 playlist (`PersonalPlaylistRecord`), écrits dans la même sauvegarde — jamais dans celui du compte,
 récrit à chaque cœur touché. Un changement `playlist` du journal fait **relire la playlist**
@@ -509,8 +509,19 @@ La pastille **Playlists** (`ServerPlaylistsList`) montre celles du compte, puis 
 (`SmartPlaylists`, tenu par `CatalogStore` : en mémoire, liste relue à chaque ouverture de la
 pastille, page évaluée par le serveur à chaque ouverture). La page d'une playlist du compte lit ses
 titres une fois, et ne les relit que quand `playlistSongsRevision` avance : en décoder dix mille à
-chaque affichage se sentirait. Un titre peut y être deux fois : la **position** fait l'identité d'une
-ligne, et c'est elle que le toucher lance, jamais un `firstIndex(of:)`. Des titres rangés
+chaque affichage se sentirait. Un titre peut y être deux fois : une ligne est un `PlaylistEntry`,
+dont l'identité est la piste **et son rang parmi ses doubles** et dont la **position** est ce que le
+toucher lance, jamais un `firstIndex(of:)`. Un **geste** (`PlaylistWrite`, dans la file d'écritures)
+passe par le store avec la piste que l'écran montrait à sa position : ailleurs, rien ne part
+(`PlaylistEditResult.changed`). Seuls un renommage et une suppression remplacent l'écriture de
+même cible jamais partie ; un ajout, un retrait ou un déplacement ne se fond jamais. Les titres
+rangés restent ceux du serveur : la file se rejoue par-dessus à chaque lecture, et une playlist
+relue emporte ses écritures remises **avant** sa relecture, sans quoi elles s'appliqueraient deux
+fois. Une relecture est **laissée** tant qu'un geste de la playlist est parti sans réponse
+(`hasUncertainEdit`) : rien ne dit si elle le porte. Ces playlists, et celles d'un geste
+abandonné, le journal ne disant rien d'un fichier disparu, sont dues à une relecture
+(`duePlaylists`, rangé avec le curseur). La remise est la playlist rendue (`WriteAnswer`), pas un `204`.
+Feuille d'ajout, nom et alerte d'un refus sont tenus une fois par pile (`serverPlaylistHost`). Des titres rangés
 illisibles se redemandent par `rereadPlaylists()`, un instantané dû jusqu'à ce qu'il soit
 écrit ou que l'app se ferme.
 
@@ -661,7 +672,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-deux suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-quatre suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -711,8 +722,12 @@ plafond, remises retirées), `SyncPayloadTests` (les corps du serveur, champ pou
 `PersonalDataStoreTests` (relève, accusé, file et ses réponses, effacement et époque),
 `ServerPlaylistSyncTests` (playlists de l'instantané et du journal, relues une fois par page,
 rattrapage des comptes d'avant elles, titres gardés sous leur seul compte, et redemandés par un
-instantané quand ils ne se lisent plus), `ServerPlaylistRulesTests` (la pastille Playlists et la
-page d'une playlist : illisible ou jamais reçue n'est pas vide, disparue sans « Réessayer ») et
+instantané quand ils ne se lisent plus), `PlaylistWritesTests` (requêtes des gestes, noms refusés,
+ce qui se fond, gestes posés dans l'ordre), `ServerPlaylistEditingTests` (gestes montrés aussitôt et
+remis, jamais sur un autre titre, refus qui fait relire, jamais appliqués deux fois),
+`ServerPlaylistRulesTests` (la pastille Playlists et la
+page d'une playlist : illisible ou jamais reçue n'est pas vide, disparue sans « Réessayer », lignes
+et place d'un titre lâché, feuille d'ajout) et
 `SmartPlaylistsTests` (liste et page relues à chaque ouverture, jamais sous une autre page ni un
 autre compte), avec
 `SessionRecordTests` (l'enregistrement du trousseau : format d'avant relu, fermeture pour

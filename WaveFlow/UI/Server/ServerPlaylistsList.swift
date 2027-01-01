@@ -2,7 +2,8 @@ import SwiftUI
 
 /// La pastille « Playlists » de l'écran serveur (PL1, PL2) : les playlists du
 /// compte, la plus récemment modifiée d'abord, puis ses playlists
-/// intelligentes, sous leur propre intitulé.
+/// intelligentes, sous leur propre intitulé. « Nouvelle playlist » les précède
+/// (PL16), et celles qui viennent d'être créées suivent, « En attente ».
 ///
 /// Des lignes de la liste du catalogue, pas une liste à elle, comme
 /// `FavoritesList`. Ce qu'elle montre est décidé par `ServerPlaylistRules` ;
@@ -14,8 +15,10 @@ struct ServerPlaylistsList: View {
     @Environment(CatalogStore.self) private var catalog
     @Environment(PersonalDataStore.self) private var personalData
     @Environment(\.openRemoteRoute) private var openRoute
+    @Environment(\.createServerPlaylist) private var createPlaylist
 
     var body: some View {
+        let editingAccount = ServerPlaylistRules.editingAccount(in: personalData.state, shownAccount: catalog.account)
         switch ServerPlaylistRules.list(
             state: personalData.state,
             shownAccount: catalog.account,
@@ -32,9 +35,21 @@ struct ServerPlaylistsList: View {
         case .empty:
             stateRow(EmptyState(
                 title: "Aucune playlist sur ce compte.",
-                detail: "Celles que tu crées sur le serveur paraîtront ici.",
-            ))
-        case .lists(let own, let smart):
+                detail: "Crées-en une, puis ajoute-lui des titres depuis leur menu.",
+            ) {
+                if let editingAccount {
+                    PrimaryPill(title: "Nouvelle playlist", systemImage: "plus") { createPlaylist(editingAccount) }
+                }
+            })
+        case .lists(let own, let pending, let smart):
+            if let editingAccount {
+                SonicPill(title: "Nouvelle playlist", systemImage: "plus") { createPlaylist(editingAccount) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, gutter)
+                    .sonicListBlock()
+            }
+            ForEach(pending) { pendingRow($0) }
             ownContent(own)
             if !smart.isEmpty {
                 SectionTitle("Playlists intelligentes")
@@ -71,6 +86,19 @@ struct ServerPlaylistsList: View {
             ) {
                 open { .playlist(playlist.id, from: $0) }
             }
+        }
+        .sonicListRow(gutter: gutter)
+    }
+
+    /// Sans geste : le serveur ne l'a pas encore nommée, rien ne l'ouvrirait
+    /// (PL13).
+    private func pendingRow(_ playlist: PendingServerPlaylist) -> some View {
+        RemoteArtwork(hash: playlist.artworkHash) { artwork in
+            CollectionRow(
+                picture: .artwork(artwork, seed: playlist.name),
+                title: playlist.name,
+                subtitle: ServerPlaylistRules.subtitle(of: playlist),
+            )
         }
         .sonicListRow(gutter: gutter)
     }

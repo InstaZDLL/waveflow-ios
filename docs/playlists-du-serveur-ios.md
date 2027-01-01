@@ -13,7 +13,7 @@ Le socle — projection, relève, file d'écritures — est celui de
 |---|---|---|
 | K1, le socle : playlists et titres gardés, relève, rattrapage | PL3 à PL7, PL28 | fait |
 | K2, écouter : liste, page, playlists intelligentes | PL1, PL2, PL17, PL18, et la lecture de PL14 | fait |
-| K3, modifier : écritures, superposition, ajout | PL8 à PL16 | à faire |
+| K3, modifier : écritures, superposition, ajout | PL8 à PL16 | fait, sauf le bouton « Partager le lien » de PL14 (K4) |
 | K4, partager | PL19 à PL21 | à faire |
 | K5, la file de lecture laissée ailleurs, et sa révision | PL22 à PL27, PL29 à PL37 | à faire |
 
@@ -90,15 +90,15 @@ dit pas tout :
 
 - **Un fichier disparu ou revenu** n'y fait aucun événement `playlist` : le
   serveur ne montre plus la piste, l'iPhone la garde, et les positions des
-  suivantes sont décalées. K3 doit en tenir compte : un déplacement ou un
-  retrait peut viser une autre piste que celle affichée.
+  suivantes sont décalées. Un déplacement ou un retrait y est alors refusé,
+  et le refus fait relire la playlist (plus bas).
 - **Des tags corrigés au serveur** ne changent pas les titres rangés. Android
   lit ses fiches dans une table que le catalogue rafraîchit ; iOS les copie
   dans chaque playlist.
 - **`coverVersion` à `nil`** peut venir d'un serveur d'avant la 2.6, mis à jour
   depuis : ce n'est pas « sans pochette ». Aucun écran ne s'en sert encore.
 
-Tous trois se corrigent au changement suivant de la playlist, ou au prochain
+Tous se corrigent au changement suivant de la playlist, ou au prochain
 instantané.
 
 ## Ce qu'iOS adapte pour écouter
@@ -124,6 +124,50 @@ instantané.
   dû si la relève échoue, tant que l'app n'est pas fermée.
 - **Une intelligente disparue** ne se dit telle que sur un `404` portant
   `not_found`, comme à la relève ; Android prend tout `404`.
+
+## Ce qu'iOS adapte pour modifier
+
+- **Une écriture porte la fiche du titre**, et non son seul identifiant :
+  iOS ne range pas de fiches (D27), et un titre ajouté hors ligne se montre
+  quand même. Le « Titre indisponible » de PL13 n'a donc pas lieu d'être.
+- **Un geste refusé fait relire la playlist** (PL11). Android réveille la
+  relève, qui ne relit que ce que le journal dit changé ; or un fichier
+  disparu du serveur n'y fait aucun événement, et le même geste serait refusé
+  sans fin. Toute écriture de playlist abandonnée (`404`, `409` d'un geste
+  gardé, `422`, dixième essai) rend donc la playlist **due** : la relève
+  suivante la demande, journal ou pas. C'est rangé avec le curseur
+  (`duePlaylists`), et l'app relancée s'en souvient.
+- **Une relecture ambiguë est laissée.** Un geste parti dont la réponse n'est
+  pas arrivée, avant ou pendant la relecture de sa playlist, peut être déjà
+  dans ce que rend le serveur : rejoué par-dessus, un titre ajouté paraîtrait
+  deux fois, et en retirer un des deux retirerait le seul. Les titres rangés
+  restent donc, avec les gestes par-dessus, et la playlist reste due jusqu'à
+  la relève qui suit la réponse. Les gestes restent permis, hors ligne
+  compris. En contrepartie, ce qu'un autre appareil a changé à cette playlist
+  attend aussi. PL13 ne parle que des écritures remises.
+- **Une création remise garde l'identifiant rendu** : ramenée par une page du
+  journal, la playlist ne se montre plus aussi « En attente », même si la page
+  suivante échoue.
+- **Rien ne part sur un autre titre que celui de l'écran.** La liste peut
+  changer pendant qu'une confirmation est ouverte : le store compare la piste
+  à la place dite avant d'écrire, et l'écran dit que la playlist vient de
+  changer. Avec des doublons, la limite de PL10 reste : la piste est la bonne,
+  pas forcément l'occurrence.
+- **La remise se lit dans la réponse.** Ces routes rendent la playlist (`201`
+  à la création, `200` ensuite), et non le `204` des favoris. Un `2xx` qui ne
+  décrit pas la playlist visée, comme la page d'un relais, laisse l'écriture en
+  file (`WriteAnswer`).
+- **Le glisser natif, sous « Modifier »** (écart à PL14, qui s'en passe). La
+  raison d'Android ne vaut pas ici : sa poignée suit un titre par son
+  identifiant, `onMove` donne des positions. Une ligne lâchée fait un seul
+  déplacement. « Monter » et « Descendre » restent dans le menu d'un titre, que
+  VoiceOver ouvre ; un balayage offre « Retirer », qui demande la même
+  confirmation.
+- **Les confirmations sont des alertes** : iOS 26 accroche un
+  `confirmationDialog` à la vue qui le porte, et sa bulle désignait la
+  pochette plutôt que le titre visé.
+- **Un nom trop long se dit** (200 caractères au plus, comptés comme le
+  serveur), au lieu d'être refusé à chaque essai.
 
 ## Ce qui n'est pas éprouvé
 

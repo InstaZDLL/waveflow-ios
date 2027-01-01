@@ -23,6 +23,11 @@ import Foundation
 ///   l'entité**, comme le serveur ; une entité inconnue de [knownIDs] :
 ///   `.notFound` ; un retrait de signet absent réussit ;
 /// - les corps des événements du journal, champ pour champ ;
+/// - les écritures des playlists : les positions sont celles de la liste
+///   affichée, une piste qui n'est pas à la sienne répond
+///   `.operationConflict`, une position hors de la liste `.validation`, une
+///   playlist absente `.notFound` ; chacune fait un événement qui donne la
+///   liste gardée ;
 /// - les playlists : relues sans leurs pistes cachées ([hiddenTrackIDs]), que
 ///   leur événement donne pourtant, et `.notFound` pour une absente ;
 /// - le compte : rien ne part pour un compte qui n'est pas son [holder] —
@@ -182,7 +187,15 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         guard beforeSending() else { return .withdrawn }
         try await answer(.deliver(target: write.target, operationID: operationID), kind: .deliver, for: account)
         try apply(write, operationID: operationID, for: account)
+        if case .playlist(.create) = write, let id = states[account]?.operations[operationID]?.playlistID {
+            return .created(playlistID: id)
+        }
         return .delivered
+    }
+
+    /// Applique `write` comme un envoi dont la réponse s'est perdue.
+    func applyUnanswered(_ write: PersonalWrite, operationID: UUID, for account: CatalogAccount) {
+        try? apply(write, operationID: operationID, for: account)
     }
 
     // MARK: - Ce que font les autres appareils
@@ -346,8 +359,9 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         var history: [Listen] = []
         var bookmarks: [Bookmark] = []
         var playlists: [Playlist] = []
-        /// L'intention de chaque opération appliquée.
-        var operations: [UUID: String] = [:]
+        /// L'intention de chaque opération appliquée, et la playlist qu'elle a
+        /// touchée.
+        var operations: [UUID: (intent: String, playlistID: String?)] = [:]
     }
 
     private struct Event {
@@ -424,7 +438,18 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     ) throws {
         let intent = "\(write.target)|\(write.request.method)|\(write.request.body ?? "")|\(comment ?? "")"
         if let known = states[account]?.operations[operationID] {
-            guard known == intent else { throw ServerError.operationConflict }
+            guard known.intent == intent else { throw ServerError.operationConflict }
+            // Le rejeu rend la playlist telle qu'elle est : supprimée depuis,
+            // il ne la trouve plus.
+            if case .playlist(.delete) = write { return }
+            if let id = known.playlistID, !states[account, default: AccountState()].playlists.contains(where: { $0.id == id }) {
+                throw ServerError.notFound
+            }
+            return
+        }
+        if case .playlist(let edit) = write {
+            let id = try apply(edit, for: account)
+            states[account, default: AccountState()].operations[operationID] = (intent, id)
             return
         }
         let at = Self.milliseconds(now())
@@ -478,13 +503,70 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
             try ensureKnown(trackID)
             state.bookmarks.removeAll { $0.trackID == trackID }
             record(account, entityType: "bookmark", entityID: trackID, action: "delete", payload: ["track_id": .string(trackID)])
+        case .playlist:
+            break
         }
-        state.operations[operationID] = intent
+        state.operations[operationID] = (intent, nil)
         states[account] = state
+    }
+
+    /// Applique un geste sur une playlist, et rend son identifiant.
+    private func apply(_ edit: PlaylistWrite, for account: CatalogAccount) throws -> String {
+        if case .create(let name, let song) = edit {
+            if let song { try ensureVisible(song.id) }
+            let id = UUID().uuidString.lowercased()
+            setPlaylist(id: id, name: name, songs: [song].compactMap(\.self), by: account)
+            return id
+        }
+        guard let id = edit.playlistID, let playlist = states[account]?.playlists.first(where: { $0.id == id })
+        else { throw ServerError.notFound }
+
+        var name = playlist.name
+        var songs = playlist.songs
+        // Le rang, dans la liste gardée, de chaque titre affiché.
+        let shown = songs.indices.filter { !hiddenTrackIDs.contains(songs[$0].id) }
+        switch edit {
+        case .create:
+            break
+        case .rename(_, let newName):
+            name = newName
+        case .add(_, let song):
+            try ensureVisible(song.id)
+            songs.append(song)
+        case .remove(_, let position, let trackID):
+            guard shown.indices.contains(position) else { throw ServerError.validation(message: nil) }
+            guard songs[shown[position]].id == trackID else { throw ServerError.operationConflict }
+            songs.remove(at: shown[position])
+        case .move(_, let from, let to, let trackID):
+            guard shown.indices.contains(from), shown.indices.contains(to) else { throw ServerError.validation(message: nil) }
+            guard songs[shown[from]].id == trackID else { throw ServerError.operationConflict }
+            let song = songs.remove(at: shown[from])
+            let remaining = songs.indices.filter { !hiddenTrackIDs.contains(songs[$0].id) }
+            // Devant le titre désormais affiché à `to`, ou après le dernier.
+            songs.insert(song, at: remaining.indices.contains(to) ? remaining[to] : (remaining.last.map { $0 + 1 } ?? shown[from]))
+        case .delete:
+            deletePlaylist(id: id, by: account)
+            return id
+        }
+        setPlaylist(
+            id: id,
+            name: name,
+            comment: playlist.comment,
+            isPublic: playlist.isPublic,
+            songs: songs,
+            by: account,
+        )
+        return id
     }
 
     private func ensureKnown(_ id: String) throws {
         if let knownIDs, !knownIDs.contains(id) { throw ServerError.notFound }
+    }
+
+    /// Le serveur n'ajoute à une playlist qu'une piste qu'il montre.
+    private func ensureVisible(_ id: String) throws {
+        try ensureKnown(id)
+        if hiddenTrackIDs.contains(id) { throw ServerError.notFound }
     }
 
     private func record(

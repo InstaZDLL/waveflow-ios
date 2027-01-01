@@ -111,6 +111,71 @@ struct ServerPlaylistRulesTests {
         #expect(ServerPlaylistRules.subtitle(of: ServerSmartPlaylist(id: "s", name: "S", songCount: nil)) == "Intelligente")
     }
 
+    /// PL13 : une création en attente se montre avec ce qui se lit déjà, et
+    /// suffit à dire que le compte n'est pas vide.
+    @Test func pendingCreationsAreShown() {
+        let created = PendingServerPlaylist(id: 1, name: "Neuve", songCount: 1, artworkHash: nil)
+        func state(_ playlists: [ServerPlaylist]?) -> PersonalDataState {
+            .ready(PersonalDataView(account: account, playlists: playlists, pendingPlaylists: [created]))
+        }
+        #expect(list(state([])) == .lists(.playlists([]), pending: [created], smart: []))
+        #expect(list(state([]), smart: .failed) == .lists(.playlists([]), pending: [created], smart: []))
+        #expect(list(state([playlist("a")]), smart: .playlists([smart]))
+            == .lists(.playlists([playlist("a")]), pending: [created], smart: [smart]))
+        #expect(list(state(nil)) == .lists(.neverReceived, pending: [created], smart: []))
+        #expect(ServerPlaylistRules.subtitle(of: created) == "En attente · 1 titre")
+    }
+
+    // MARK: - Modifier
+
+    /// Rien ne s'offre sans vue prête du compte montré.
+    @Test func editingNeedsTheShownAccount() {
+        #expect(ServerPlaylistRules.editingAccount(in: ready([]), shownAccount: account) == account)
+        #expect(ServerPlaylistRules.editingAccount(in: ready([]), shownAccount: other) == nil)
+        #expect(ServerPlaylistRules.editingAccount(in: ready([]), shownAccount: nil) == nil)
+        #expect(ServerPlaylistRules.editingAccount(in: .unreadable, shownAccount: account) == nil)
+    }
+
+    /// La feuille se cache le temps d'un chargement, et se ferme avec la
+    /// session ou sous un autre compte.
+    @Test func pickerFollowsItsAccount() {
+        #expect(ServerPlaylistRules.picker(openedUnder: account, in: ready([playlist("a")])) == .shown([playlist("a")]))
+        #expect(ServerPlaylistRules.picker(openedUnder: account, in: ready(nil)) == .shown(nil))
+        #expect(ServerPlaylistRules.picker(openedUnder: account, in: .loading) == .hidden)
+        #expect(ServerPlaylistRules.picker(openedUnder: account, in: .signedOut) == .closed)
+        #expect(ServerPlaylistRules.picker(openedUnder: account, in: ready([], under: other)) == .closed)
+    }
+
+    /// Chaque ligne a son identité, doublons compris, et la garde quand elle
+    /// change de place.
+    @Test func entriesKeepTheirIdentity() {
+        let (a, b) = (RemoteCatalogFixture.song("a"), RemoteCatalogFixture.song("b"))
+        let entries = ServerPlaylistRules.entries([a, b, a])
+        #expect(Set(entries.map(\.id)).count == 3)
+        #expect(entries.map(\.position) == [0, 1, 2])
+        #expect(ServerPlaylistRules.entries([b, a, a]).first?.id == entries[1].id)
+    }
+
+    /// `onMove` compte la place avant le retrait, le serveur après.
+    @Test func droppedRowLandsWhereItShows() {
+        for from in 0..<4 {
+            for offset in 0...4 {
+                var moved = [0, 1, 2, 3]
+                moved.insert(from, at: offset)
+                moved.remove(at: offset <= from ? from + 1 : from)
+                let to = ServerPlaylistRules.destination(movingFrom: from, toOffset: offset)
+                #expect(moved.firstIndex(of: from) == to, "\(from) → \(offset)")
+            }
+        }
+    }
+
+    @Test func onlyAnEditThatWroteNothingSpeaks() {
+        #expect(ServerPlaylistRules.message(for: .accepted) == nil)
+        #expect(ServerPlaylistRules.message(for: .changed) != nil)
+        #expect(ServerPlaylistRules.message(for: .refused) != nil)
+        #expect(ServerPlaylistRules.message(for: .invalidName)?.contains("200") == true)
+    }
+
     // MARK: - La page
 
     @Test func pageShowsTheSongsItRead() {

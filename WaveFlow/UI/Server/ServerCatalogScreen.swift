@@ -71,6 +71,7 @@ struct ServerCatalogScreen: View {
         // l'environnement de la pile — `openRating` compris.
         .environment(\.openRemoteRoute, RouteAction { path.append($0) })
         .ratingSheetHost()
+        .serverPlaylistHost()
     }
 }
 

@@ -338,6 +338,65 @@ struct SyncClientTests {
         }
     }
 
+    /// PL9 : la création répond `201`, une modification `200`, chacune avec la
+    /// playlist : c'est leur remise.
+    @Test func playlistWritesAreDeliveredByTheirPlaylist() async throws {
+        let song = RemoteCatalogFixture.song(trackID)
+        let edits: [(PlaylistWrite, Int, String, String)] = [
+            (.create(name: "Été", song: nil), 201, "POST", "/api/v2/playlists"),
+            (.rename(playlistID, name: "Été"), 200, "PATCH", "/api/v2/playlists/\(playlistID)"),
+            (.add(playlistID, song: song), 200, "PATCH", "/api/v2/playlists/\(playlistID)"),
+            (.remove(playlistID, position: 0, trackID: trackID), 200, "POST", "/api/v2/playlists/\(playlistID)/remove"),
+            (.move(playlistID, from: 0, to: 1, trackID: trackID), 200, "POST", "/api/v2/playlists/\(playlistID)/move"),
+        ]
+        for (edit, status, method, path) in edits {
+            let stub = StubServer()
+            stub.respond(status: status, body: playlistBody(id: playlistID))
+            let write = try #require(PersonalWrite.playlist(editing: edit))
+
+            let delivery = try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+
+            #expect(delivery == (edit.playlistID == nil ? .created(playlistID: playlistID) : .delivered), "\(path)")
+            let request = try #require(stub.served.first)
+            #expect(request.method == method)
+            #expect(request.url?.path() == path)
+            #expect(request.headers["X-WaveFlow-Operation-Id"] == operationID.uuidString.lowercased())
+            #expect(request.body.map { String(decoding: $0, as: UTF8.self) } == write.request.body)
+        }
+    }
+
+    /// Un `2xx` qui ne rend pas la playlist visée n'est pas une remise : la
+    /// page d'un relais, un `204`, ou la playlist d'à côté.
+    @Test func playlistWriteAnsweredByAnythingElseIsNotDelivered() async throws {
+        let answers: [(Int, Data)] = [
+            (200, Data("<html>Connexion</html>".utf8)),
+            (204, Data()),
+            (200, playlistBody(id: trackID)),
+        ]
+        for (status, body) in answers {
+            let stub = StubServer()
+            stub.respond(status: status, body: body)
+            let write = try #require(PersonalWrite.playlist(editing: .rename(playlistID, name: "Été")))
+
+            await #expect(throws: ServerError.unexpected(status: 200, code: nil), "\(status)") {
+                try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+            }
+        }
+    }
+
+    /// La suppression, elle, répond `204`.
+    @Test func deletedPlaylistIsDeliveredByNoContent() async throws {
+        let stub = StubServer()
+        stub.respond(status: 204, body: Data())
+        let write = try #require(PersonalWrite.playlist(editing: .delete(playlistID)))
+
+        let delivery = try await make(stub).deliver(write, operationID: operationID, for: account) { true }
+
+        #expect(delivery == .delivered)
+        #expect(stub.served.first?.method == "DELETE")
+        #expect(stub.served.first?.url?.path() == "/api/v2/playlists/\(playlistID)")
+    }
+
     /// D17, D20 : un renouvellement qui échoue sans être refusé — absent,
     /// en panne, ou une page qui n'est pas du JSON — ne laisse partir aucune
     /// écriture, et son échec n'est pas lu comme une réponse de la route :

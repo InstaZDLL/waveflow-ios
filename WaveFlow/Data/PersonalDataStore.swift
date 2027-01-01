@@ -88,6 +88,17 @@ final class PersonalDataStore {
     /// appui sur « Réessayer » qui la repose.
     @ObservationIgnored private var owedSnapshots: Set<String> = []
 
+    /// Les playlists dont un geste a été abandonné depuis la dernière page
+    /// reçue, par compte. Une lecture encore en vol peut dater d'avant le
+    /// refus : elle ne les acquitte pas de `duePlaylists`, qui ne dit pas quand
+    /// elles y sont entrées.
+    @ObservationIgnored private var refusedSinceReading: [String: Set<String>] = [:]
+
+    /// Les titres rangés des playlists du compte ouvert que sa file modifie,
+    /// sans ces modifications : chaque affichage les rejoue, et les relire de
+    /// la base à chaque cœur touché décoderait des mégaoctets.
+    @ObservationIgnored private var editedPlaylistSongs: [String: [RemoteSong]] = [:]
+
     /// L'attente après le prochain échec de la file (D19).
     @ObservationIgnored private(set) var retryDelay = PersonalDataStore.minRetryDelay
 
@@ -126,6 +137,7 @@ final class PersonalDataStore {
         knowsSession = true
         account = next
         current = nil
+        editedPlaylistSongs = [:]
         guard let next else {
             state = .signedOut
             return
@@ -193,10 +205,23 @@ final class PersonalDataStore {
                     guard !snapshotTaken else { break pages }
                     snapshotTaken = true
                     let snapshot = try await source.snapshot(for: account)
-                    let written = try write(key, epoch: epoch, playlistSongs: .all(snapshot.playlists)) { data in
+                    var playlistSongs = PlaylistSongsChange.all(snapshot.playlists)
+                    // Comme une relecture laissée, plus bas ; mais des titres
+                    // rangés qui ne se lisent plus ne valent pas mieux que
+                    // ceux-ci.
+                    var kept: Set<String> = []
+                    let writes = try stored(key).writes
+                    for id in playlistSongs.stored.keys
+                    where writes.hasUncertainEdit(ofPlaylist: id, readAfter: deliveredThrough) {
+                        guard let songs = (try? repository.playlistSongs(id, for: key)) ?? nil else { continue }
+                        playlistSongs.stored[id] = songs
+                        kept.insert(id)
+                    }
+                    let written = try write(key, epoch: epoch, playlistSongs: playlistSongs) { data in
                         data.cursor = snapshot.cursor
                         data.projection = PersonalProjection(snapshot: snapshot)
-                        if let deliveredThrough { data.writes.removeDelivered(through: deliveredThrough) }
+                        data.duePlaylists = kept.union(refusedSinceReading[key] ?? [])
+                        if let deliveredThrough { data.writes.removeDelivered(through: deliveredThrough, keeping: kept) }
                     }
                     guard written else { break pages }
                     owedSnapshots.remove(key)
@@ -220,8 +245,12 @@ final class PersonalDataStore {
                 // Chaque playlist ne se relit qu'une fois par page : relue,
                 // elle porte déjà ses changements suivants (PL5). Supprimée
                 // ensuite, elle n'est plus à relire.
-                var changedPlaylists: [String] = []
+                let due = try stored(key).duePlaylists
+                refusedSinceReading[key] = nil
+                var changedPlaylists = due.sorted()
+                var kept: Set<String> = []
                 var playlistSongs = PlaylistSongsChange.none
+                var deliveredBeforeReading: [String: Int64] = [:]
                 var unreadable = false
                 for raw in page.changes {
                     switch PersonalProjection.read(raw) {
@@ -251,8 +280,26 @@ final class PersonalDataStore {
                 // absence arrête la relève sans rien écrire : la suivante
                 // reprend à cette page.
                 for id in changedPlaylists {
+                    // Ce que le serveur a reçu jusque-là, sa réponse le porte
+                    // (PL13). D'un geste parti dont on n'a pas encore la
+                    // réponse, avant ou pendant la lecture, rien ne dit s'il y
+                    // est : rejoué par-dessus, un titre ajouté paraîtrait deux
+                    // fois, et en retirer un retirerait le seul. Les titres
+                    // rangés restent alors, avec les gestes qui s'y posent, et
+                    // la playlist reste due.
+                    let writes = try stored(key).writes
+                    let delivered = writes.lastDeliveredID
+                    guard !writes.hasUncertainEdit(ofPlaylist: id, readAfter: delivered) else {
+                        kept.insert(id)
+                        continue
+                    }
                     do {
                         let detail = try await source.playlist(id: id, for: account)
+                        guard try !stored(key).writes.hasUncertainEdit(ofPlaylist: id, readAfter: delivered) else {
+                            kept.insert(id)
+                            continue
+                        }
+                        deliveredBeforeReading[id] = delivered
                         changes.append(.playlistSet(detail.playlist))
                         playlistSongs.removed.remove(id)
                         playlistSongs.stored[id] = detail.songs
@@ -265,11 +312,17 @@ final class PersonalDataStore {
                 let written = try write(key, epoch: epoch, playlistSongs: playlistSongs) { data in
                     data.projection.apply(changes)
                     data.cursor = page.nextCursor
+                    data.duePlaylists.subtract(due)
+                    data.duePlaylists.formUnion(kept.union(refusedSinceReading[key] ?? []))
+                    for (id, rank) in deliveredBeforeReading {
+                        data.writes.removeDelivered(through: rank, ofPlaylist: id)
+                    }
                     // Les écritures remises quittent l'affichage avec la
                     // dernière page seulement : avant, la projection ne les
-                    // porte peut-être pas encore (D16).
+                    // porte peut-être pas encore (D16). Une playlist encore
+                    // due garde les siennes : ses titres sont ceux d'avant.
                     if !page.hasMore, let deliveredThrough {
-                        data.writes.removeDelivered(through: deliveredThrough)
+                        data.writes.removeDelivered(through: deliveredThrough, keeping: data.duePlaylists)
                     }
                 }
                 guard written else { break pages }
@@ -303,14 +356,17 @@ final class PersonalDataStore {
     // MARK: - Playlists
 
     /// Les titres gardés de la playlist `id` de `account`, dans l'ordre
-    /// affiché par le serveur (PL3) : ils se lisent hors ligne.
+    /// affiché par le serveur (PL3), les gestes en attente par-dessus (PL13) :
+    /// ils se lisent hors ligne.
     ///
     /// - Returns: `nil` si `account` n'est pas le compte ouvert, ou si rien
     ///   n'est rangé pour cette playlist.
     /// - Throws: une base illisible.
     func songs(ofPlaylist id: String, under account: CatalogAccount) throws -> [RemoteSong]? {
         guard account == self.account else { return nil }
-        return try repository.playlistSongs(id, for: account.storageKey)
+        guard let songs = try editedPlaylistSongs[id] ?? repository.playlistSongs(id, for: account.storageKey)
+        else { return nil }
+        return current?.writes.songs(songs, ofPlaylist: id) ?? songs
     }
 
     /// « Réessayer » sur une playlist dont les titres rangés manquent ou ne se
@@ -322,6 +378,99 @@ final class PersonalDataStore {
         owedSnapshots.insert(account.storageKey)
         playlistSongsRevision += 1
         refresh()
+    }
+
+    /// Crée une playlist sur le serveur, vide ou avec `song` (PL9, PL16). Elle
+    /// se montre « En attente » jusqu'à ce qu'une relève la ramène.
+    @discardableResult
+    func createPlaylist(named name: String, with song: RemoteSong? = nil, as account: CatalogAccount) -> PlaylistEditResult {
+        guard account == self.account else { return .refused }
+        return edit(.create(name: name, song: song), under: account)
+    }
+
+    @discardableResult
+    func renamePlaylist(_ id: String, to name: String, as account: CatalogAccount) -> PlaylistEditResult {
+        guard account == self.account else { return .refused }
+        guard let playlist = playlist(id) else { return .changed }
+        // Le même nom ferait remonter la playlist en tête de la liste, pour
+        // rien.
+        guard PersonalWrite.playlistName(name) != playlist.name else { return .accepted }
+        return edit(.rename(id, name: name), under: account)
+    }
+
+    /// Supprime la playlist du serveur, et donc de tous les appareils.
+    @discardableResult
+    func deletePlaylist(_ id: String, as account: CatalogAccount) -> PlaylistEditResult {
+        guard account == self.account else { return .refused }
+        guard playlist(id) != nil else { return .changed }
+        return edit(.delete(id), under: account)
+    }
+
+    /// Ajoute `song` à la fin de la playlist (PL15). Le serveur admet les
+    /// doublons : c'est l'écran qui n'en propose pas.
+    @discardableResult
+    func addSong(_ song: RemoteSong, toPlaylist id: String, as account: CatalogAccount) -> PlaylistEditResult {
+        guard account == self.account else { return .refused }
+        guard playlist(id) != nil else { return .changed }
+        return edit(.add(id, song: song), under: account)
+    }
+
+    /// Retire le titre que l'écran montrait à `position`, `trackID`. Si la
+    /// liste a bougé depuis — une relève pendant que la confirmation était
+    /// ouverte —, rien ne part (PL10).
+    @discardableResult
+    func removeSong(
+        at position: Int,
+        expecting trackID: String,
+        fromPlaylist id: String,
+        as account: CatalogAccount,
+    ) -> PlaylistEditResult {
+        guard account == self.account else { return .refused }
+        guard shows(trackID, at: position, inPlaylist: id) else { return .changed }
+        return edit(.remove(id, position: position, trackID: trackID), under: account)
+    }
+
+    /// Déplace le titre que l'écran montrait à `from`, `trackID`, pour qu'il
+    /// s'affiche à `to`, aux conditions d'un retrait.
+    @discardableResult
+    func moveSong(
+        from: Int,
+        to: Int,
+        expecting trackID: String,
+        inPlaylist id: String,
+        as account: CatalogAccount,
+    ) -> PlaylistEditResult {
+        guard account == self.account else { return .refused }
+        guard from != to else { return .accepted }
+        guard let songs = shownSongs(ofPlaylist: id), songs.indices.contains(from), songs.indices.contains(to),
+              songs[from].id == trackID
+        else { return .changed }
+        return edit(.move(id, from: from, to: to, trackID: trackID), under: account)
+    }
+
+    private func playlist(_ id: String) -> ServerPlaylist? {
+        state.view?.playlists?.first { $0.id == id }
+    }
+
+    private func shownSongs(ofPlaylist id: String) -> [RemoteSong]? {
+        guard let account, playlist(id) != nil else { return nil }
+        return try? songs(ofPlaylist: id, under: account)
+    }
+
+    private func shows(_ trackID: String, at position: Int, inPlaylist id: String) -> Bool {
+        guard let songs = shownSongs(ofPlaylist: id), songs.indices.contains(position) else { return false }
+        return songs[position].id == trackID
+    }
+
+    private func edit(_ write: PlaylistWrite, under account: CatalogAccount) -> PlaylistEditResult {
+        switch write {
+        case .create(let name, _), .rename(_, let name):
+            guard PersonalWrite.playlistName(name) != nil else { return .invalidName }
+        case .add, .remove, .move, .delete:
+            break
+        }
+        guard let write = PersonalWrite.playlist(editing: write) else { return .refused }
+        return enqueue(write, under: account.storageKey) ? .accepted : .refused
     }
 
     // MARK: - Écritures
@@ -465,10 +614,10 @@ final class PersonalDataStore {
     /// Remet les écritures du compte ouvert, la plus ancienne d'abord, jusqu'à
     /// vider sa file ou au premier échec (D19) ; puis réveille la relève si
     /// l'une d'elles a été remise (D10) — même si la marque de la remise a
-    /// échoué ensuite.
+    /// échoué ensuite —, ou si une playlist est à relire (PL11).
     private func flushRound() async -> FlushOutcome {
-        var delivered = 0
-        defer { if delivered > 0 { refresh() } }
+        var wakesRefresh = false
+        defer { if wakesRefresh { refresh() } }
 
         while true {
             // Une écriture ne part que vers le compte qui l'a faite (D18) :
@@ -502,7 +651,7 @@ final class PersonalDataStore {
                 // Effacée pendant l'envoi : rien à noter dans une file qui
                 // n'est plus la sienne ; la boucle relit celle d'aujourd'hui.
                 guard epochs[key, default: 0] == epoch else { continue }
-                switch Self.outcome(of: error) {
+                switch Self.outcome(of: error, for: pending.write) {
                 case .stays:
                     return .failed
                 case .blocked:
@@ -511,27 +660,33 @@ final class PersonalDataStore {
                     // D20 : 404 ou 422 ne changeront pas en renvoyant.
                     // L'écriture quitte la file, et l'affichage revient à la
                     // projection.
-                    guard (try? modify(key, { $0.writes.remove(pending.id) })) != nil else { return .failed }
+                    guard (try? modify(key, { (data: inout PersonalAccountData) -> Void in
+                        data.writes.remove(pending.id)
+                        data.owePlaylist(of: pending.write)
+                    })) != nil else { return .failed }
+                    wakesRefresh = noteAbandoned(pending.write, for: key) || wakesRefresh
                     retryDelay = Self.minRetryDelay
                     continue
                 case .conflict:
-                    _ = try? modify(key) { $0.writes.renewOperation(pending.id) }
+                    wakesRefresh = count(pending, for: key) { $0.renewOperation(pending.id) } || wakesRefresh
                     return .failed
                 case .counted:
-                    _ = try? modify(key) { $0.writes.countFailure(pending.id) }
+                    wakesRefresh = count(pending, for: key) { $0.countFailure(pending.id) } || wakesRefresh
                     return .failed
                 }
             }
 
             guard epochs[key, default: 0] == epoch else { continue }
             switch delivery {
-            case .delivered:
-                delivered += 1
+            case .delivered, .created:
+                wakesRefresh = true
                 retryDelay = Self.minRetryDelay
                 // Elle reste sur l'affichage jusqu'à la relève qui la ramène
                 // (D16). Si la marque échoue, elle repartira avec son
                 // identifiant d'opération : le serveur la reconnaîtra (D15).
-                guard (try? modify(key, { $0.writes.markDelivered(pending.id) })) != nil else { return .failed }
+                let created = if case .created(let id) = delivery { id } else { String?.none }
+                guard (try? modify(key, { $0.writes.markDelivered(pending.id, creating: created) })) != nil
+                else { return .failed }
             case .withdrawn:
                 // Remplacée ou retirée entre sa lecture et sa marque : celle
                 // qui la suit passe ensuite. Une marque que la base refuse,
@@ -540,6 +695,28 @@ final class PersonalDataStore {
                 if markRefused { return .failed }
             }
         }
+    }
+
+    /// Compte un échec de `pending`, par `failure`, qui dit s'il était le
+    /// dernier.
+    ///
+    /// - Returns: `true` si une playlist est à relire : le geste est abandonné.
+    private func count(_ pending: PendingWrite, for key: String, _ failure: (inout WriteQueue) -> Bool) -> Bool {
+        let abandoned = try? modify(key) { data in
+            let abandoned = failure(&data.writes)
+            if abandoned { data.owePlaylist(of: pending.write) }
+            return abandoned
+        }
+        return abandoned == true && noteAbandoned(pending.write, for: key)
+    }
+
+    /// Retient l'abandon de `write` pour la lecture en vol, s'il y en a une.
+    ///
+    /// - Returns: `true` si une playlist est à relire.
+    private func noteAbandoned(_ write: PersonalWrite, for key: String) -> Bool {
+        guard let id = write.playlistWrite?.playlistID else { return write.playlistWrite != nil }
+        refusedSinceReading[key, default: []].insert(id)
+        return true
     }
 
     /// Ce qu'un échec d'envoi décide de l'écriture : le tableau de D20.
@@ -562,8 +739,12 @@ final class PersonalDataStore {
         case counted
     }
 
-    private static func outcome(of error: any Error) -> FailureOutcome {
+    private static func outcome(of error: any Error, for write: PersonalWrite) -> FailureOutcome {
         switch error {
+        // PL11 : un retrait ou un déplacement décidé sur une liste qui n'est
+        // plus celle du serveur. Un nouvel identifiant ne le ferait pas passer,
+        // et bloquerait la file derrière lui jusqu'à son dixième essai.
+        case ServerError.operationConflict where write.playlistWrite?.isGuarded == true: .abandoned
         // Une autre session, une déconnexion, un renouvellement refusé pour
         // de bon, un second 401 : on attend que la session change (D18, D20).
         case is CancellationError: .blocked
@@ -582,7 +763,7 @@ final class PersonalDataStore {
         // n'est pas partie, et le 404 ou le 500 du renouvellement n'est pas
         // une réponse de sa route (D17, D20).
         case is SessionUnavailable: .stays
-        // Un 2xx qui n'est pas le 204 attendu, un 3xx rendu tel quel : rien ne
+        // Un 2xx qui n'est pas la réponse attendue, un 3xx rendu tel quel : rien ne
         // dit que la route l'a reçue.
         case ServerError.unexpected(let status, _) where (200..<400).contains(status): .stays
         case is URLError: .stays
@@ -667,9 +848,24 @@ final class PersonalDataStore {
     ) throws {
         try repository.save(data, playlistSongs: playlistSongs, for: key)
         guard let account, key == account.storageKey else { return }
+        if playlistSongs != .none || data.writes.songEditIDs != current?.writes.songEditIDs {
+            playlistSongsRevision += 1
+        }
+        if playlistSongs != .none { editedPlaylistSongs = [:] }
+        show(data, for: account)
+    }
+
+    /// Montre `data`, le contenu rangé du compte ouvert.
+    private func show(_ data: PersonalAccountData, for account: CatalogAccount) {
         current = data
-        if playlistSongs != .none { playlistSongsRevision += 1 }
-        state = .ready(data.projection.view(for: account, with: data.writes))
+        let edited = data.writes.editedPlaylistIDs
+        editedPlaylistSongs = editedPlaylistSongs.filter { edited.contains($0.key) }
+        for id in edited where editedPlaylistSongs[id] == nil {
+            // Illisibles, ils laissent le compte du serveur ; la page de la
+            // playlist, elle, le dit.
+            editedPlaylistSongs[id] = (try? repository.playlistSongs(id, for: account.storageKey)) ?? nil
+        }
+        state = .ready(data.projection.view(for: account, with: data.writes, playlistSongs: editedPlaylistSongs))
     }
 
     /// Lit ce que garde le compte ouvert, et le montre ; une base illisible
@@ -678,10 +874,10 @@ final class PersonalDataStore {
         guard let account else { return }
         state = .loading
         playlistSongsRevision += 1
+        editedPlaylistSongs = [:]
         do {
             let data = try repository.load(account.storageKey)
-            current = data
-            state = .ready(data.projection.view(for: account, with: data.writes))
+            show(data, for: account)
         } catch {
             current = nil
             state = .unreadable

@@ -55,43 +55,52 @@ struct CollectionRow: View {
     let picture: Picture
     let title: String
     let subtitle: String?
-    let action: () -> Void
+    /// `nil` pour une ligne inerte : une playlist que le serveur n'a pas
+    /// encore rendue.
+    var action: (() -> Void)?
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                switch picture {
-                case .artwork(let url, let seed):
-                    Artwork(url: url, seed: seed)
-                        .frame(width: SonicSpacing.rowThumbnail, height: SonicSpacing.rowThumbnail)
-                case .portrait(let name, let url):
-                    ArtistPortrait(name: name, artworkURL: url)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .sonicFont(.trackTitle)
-                        .foregroundStyle(Color.sonicInk)
-                        .sonicLineLimit()
-                    if let subtitle {
-                        Text(subtitle)
-                            .sonicFont(.body)
-                            .foregroundStyle(Color.sonicInk2)
-                            .sonicLineLimit()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                // Le séparateur de `List` s'aligne sur le premier texte de la
-                // ligne : ici, l'initiale du disque d'un artiste, ou rien
-                // pour une pochette. Ancré sur le nom, il tombe au même
-                // endroit sur chaque ligne, comme sous `TrackRow`.
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            }
-            .frame(minHeight: SonicSpacing.rowHeight)
-            .contentShape(.rect)
+        if let action {
+            Button(action: action) { summary }
+                .buttonStyle(.plain)
+        } else {
+            summary
+                .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+    }
+
+    private var summary: some View {
+        HStack(spacing: 12) {
+            switch picture {
+            case .artwork(let url, let seed):
+                Artwork(url: url, seed: seed)
+                    .frame(width: SonicSpacing.rowThumbnail, height: SonicSpacing.rowThumbnail)
+            case .portrait(let name, let url):
+                ArtistPortrait(name: name, artworkURL: url)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .sonicFont(.trackTitle)
+                    .foregroundStyle(Color.sonicInk)
+                    .sonicLineLimit()
+                if let subtitle {
+                    Text(subtitle)
+                        .sonicFont(.body)
+                        .foregroundStyle(Color.sonicInk2)
+                        .sonicLineLimit()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            // Le séparateur de `List` s'aligne sur le premier texte de la
+            // ligne : ici, l'initiale du disque d'un artiste, ou rien
+            // pour une pochette. Ancré sur le nom, il tombe au même
+            // endroit sur chaque ligne, comme sous `TrackRow`.
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+        .frame(minHeight: SonicSpacing.rowHeight)
+        .contentShape(.rect)
     }
 }
 
