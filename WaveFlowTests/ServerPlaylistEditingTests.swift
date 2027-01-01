@@ -2,6 +2,62 @@ import Foundation
 import Testing
 @testable import WaveFlow
 
+/// Un serveur dont la lecture d'une playlist met du temps à revenir : la
+/// réponse est celle du moment où il l'a faite.
+private final class LatePlaylistSource: PersonalDataSource {
+
+    private let server: InMemoryPersonalDataSource
+    var holdsAnswers = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    init(_ server: InMemoryPersonalDataSource) { self.server = server }
+
+    func playlist(id: String, for account: CatalogAccount) async throws -> ServerPlaylistDetail {
+        let answer = try await server.playlist(id: id, for: account)
+        if holdsAnswers {
+            await withCheckedContinuation {
+                held = $0
+                waiter?.resume()
+                waiter = nil
+            }
+        }
+        return answer
+    }
+
+    /// Attend qu'une réponse soit retenue.
+    func answerHeld() async {
+        if held == nil { await withCheckedContinuation { waiter = $0 } }
+    }
+
+    func release() {
+        holdsAnswers = false
+        held?.resume()
+        held = nil
+    }
+
+    func snapshot(for account: CatalogAccount) async throws -> SyncSnapshot {
+        try await server.snapshot(for: account)
+    }
+
+    func changes(after cursor: Int64, limit: Int, for account: CatalogAccount) async throws -> SyncChangesPage {
+        try await server.changes(after: cursor, limit: limit, for: account)
+    }
+
+    func acknowledge(cursor: Int64, for account: CatalogAccount, beforeSending: () -> Bool) async throws {
+        try await server.acknowledge(cursor: cursor, for: account, beforeSending: beforeSending)
+    }
+
+    func deliver(
+        _ write: PersonalWrite,
+        operationID: UUID,
+        for account: CatalogAccount,
+        beforeSending: () -> Bool,
+    ) async throws -> WriteDelivery {
+        try await server.deliver(write, operationID: operationID, for: account, beforeSending: beforeSending)
+    }
+}
+
 /// Modifier une playlist du serveur par le store (PL8 à PL16 d'Android) :
 /// l'écran change aussitôt, la file remet, la relève ramène, et aucun geste ne
 /// touche un autre titre que celui que l'écran montrait.
@@ -215,6 +271,45 @@ struct ServerPlaylistEditingTests {
         #expect(try titles(store) == ["B"])
     }
 
+    /// Au dixième échec aussi : le titre ajouté quitte l'écran, et la playlist
+    /// se relit, sans attendre que le journal en parle.
+    @Test(arguments: [ServerError.unexpected(status: 500, code: nil), .operationConflict])
+    func editAbandonedAfterTenTriesRereadsItsPlaylist(error: ServerError) async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = await opened([a, b], source, repository)
+        source.hiddenTrackIDs = [a.id]
+        for _ in 0..<WriteQueue.maxAttempts { source.fail(.deliver, with: error) }
+
+        store.addSong(c, toPlaylist: summer, as: first)
+        await settle(store)
+        for _ in 1..<WriteQueue.maxAttempts {
+            #expect(try titles(store) == ["A", "B", "C"])
+            store.flushWrites()
+            await settle(store)
+        }
+
+        #expect(pending(repository) == 0)
+        #expect(try titles(store) == ["B"])
+    }
+
+    /// Le serveur refuse d'ajouter une piste qu'il ne montre plus.
+    @Test func addedSongTheServerLostIsDropped() async throws {
+        let source = InMemoryPersonalDataSource(holder: first)
+        let repository = InMemoryPersonalDataRepository()
+        let store = await opened([a], source, repository)
+        source.hiddenTrackIDs = [c.id]
+
+        store.addSong(c, toPlaylist: summer, as: first)
+        #expect(try titles(store) == ["A", "C"])
+        await settle(store)
+        #expect(pending(repository) == 0)
+        #expect(try titles(store) == ["A"])
+        // Refusée, et non gardée puis masquée : revenue, elle n'y est pas.
+        source.hiddenTrackIDs = []
+        #expect(try await served(source) == ["A"])
+    }
+
     /// PL11 : seuls un retrait et un déplacement se lisent ainsi ; un autre
     /// `409` garde D20, l'écriture reste.
     @Test func conflictOfAnotherWriteKeepsIt() async throws {
@@ -256,6 +351,37 @@ struct ServerPlaylistEditingTests {
         #expect(source.calls.contains(.playlist(id: summer)))
         #expect(try titles(store) == ["A", "B"])
         #expect(store.state.view?.playlists?.map(\.songCount) == [2])
+    }
+
+    /// Un geste remis pendant que la playlist se relit n'est pas dans la
+    /// réponse déjà partie : il reste posé jusqu'à la relève suivante, au lieu
+    /// de disparaître de l'écran entre les deux.
+    @Test func editDeliveredDuringTheRereadStaysShown() async throws {
+        let server = InMemoryPersonalDataSource(holder: first)
+        let source = LatePlaylistSource(server)
+        server.setPlaylist(id: summer, name: "Été", songs: [a], by: first)
+        let store = PersonalDataStore(source: source, repository: InMemoryPersonalDataRepository())
+        store.update(account: first)
+        await settle(store)
+        server.setPlaylist(id: summer, name: "Été", songs: [a, c], by: first)
+
+        source.holdsAnswers = true
+        store.refresh()
+        await source.answerHeld()
+        store.addSong(b, toPlaylist: summer, as: first)
+        await store.flushTask?.value
+        #expect(try await served(server) == ["A", "C", "B"])
+
+        // La page s'écrit ; son accusé, retenu, arrête la relève juste après.
+        let calls = server.calls.count
+        server.hold()
+        source.release()
+        await server.callsReceived(calls + 1)
+        #expect(try titles(store) == ["A", "C", "B"])
+
+        server.releaseHeld()
+        await settle(store)
+        #expect(try titles(store) == ["A", "C", "B"])
     }
 
     /// Un ajout encore en attente reste posé sur une playlist changée ailleurs.

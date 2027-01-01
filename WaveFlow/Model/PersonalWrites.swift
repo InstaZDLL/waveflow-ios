@@ -63,7 +63,7 @@ nonisolated enum PersonalWrite: Codable, Hashable, Sendable {
     static let maxStars = 5
 
     /// Ce que vise l'écriture : deux écritures de même cible se remplacent
-    /// (D17). `favorite:track:<id>`, `rating:album:<id>`, `bookmark:<id>`,
+    /// (D17), si [replacesEarlier]. `favorite:track:<id>`, `rating:album:<id>`, `bookmark:<id>`,
     /// comme les cibles d'Android.
     var target: String {
         switch self {
@@ -201,7 +201,7 @@ nonisolated struct WriteQueue: Codable, Equatable, Sendable {
     /// Met `write` en file avec un identifiant d'opération neuf (D15).
     ///
     /// Une écriture de même cible qui attend sans avoir jamais été essayée
-    /// sort de la file : toucher dix fois le cœur hors ligne laisse une
+    /// sort de la file, si `write` [replacesEarlier] : toucher dix fois le cœur hors ligne laisse une
     /// écriture, pas dix. Une écriture déjà essayée reste — le serveur a pu
     /// l'appliquer —, et la nouvelle la suit (D17).
     ///

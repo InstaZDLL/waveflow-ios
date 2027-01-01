@@ -137,6 +137,12 @@ instantané.
   gardé, `422`, dixième essai) rend donc la playlist **due** : la relève
   suivante la demande, journal ou pas. En mémoire seulement : l'app relancée
   l'oublie, et un refus de plus la fait relire.
+- **Limite : une réponse perdue peut montrer un geste deux fois.** Un geste
+  que le serveur a appliqué, mais dont la réponse n'est pas arrivée, reste en
+  file ; si une relève ramène la playlist avant son renvoi (30 s à 30 min),
+  la page le rejoue par-dessus : un titre ajouté y paraît deux fois. Le renvoi
+  porte le même identifiant d'opération, le serveur ne le refait pas, et la
+  liste redevient juste. PL13 ne parle que des écritures remises.
 - **Rien ne part sur un autre titre que celui de l'écran.** La liste peut
   changer pendant qu'une confirmation est ouverte : le store compare la piste
   à la place dite avant d'écrire, et l'écran dit que la playlist vient de

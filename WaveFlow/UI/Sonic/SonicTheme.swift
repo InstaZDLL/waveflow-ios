@@ -33,6 +33,10 @@ nonisolated extension Color {
     /// n'y donnerait que 1,9:1.
     static let sonicAccentUnderWhite = Color(uiColor: SonicPalette.light.accent.uiColor)
 
+    /// Le rouge du système, celui de `role: .destructive`, pour une action qui
+    /// retire sans pouvoir porter ce rôle.
+    static let sonicDestructive = Color.red
+
     /// Un jeton, résolu à l'apparence du moment.
     ///
     /// `UIColor(dynamicProvider:)` plutôt qu'un `Color` par apparence : la

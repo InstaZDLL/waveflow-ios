@@ -306,7 +306,7 @@ private struct PlaylistSongsPage: View {
                             // Sans le rôle destructif : il ferait partir la
                             // ligne avant la confirmation.
                             Button("Retirer", systemImage: "minus") { editing.remove(entry) }
-                                .tint(.red)
+                                .tint(.sonicDestructive)
                         }
                     }
                     .sonicListRow(gutter: gutter)

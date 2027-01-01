@@ -505,7 +505,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
     /// Applique un geste sur une playlist, et rend son identifiant.
     private func apply(_ edit: PlaylistWrite, for account: CatalogAccount) throws -> String {
         if case .create(let name, let song) = edit {
-            if let song { try ensureKnown(song.id) }
+            if let song { try ensureVisible(song.id) }
             let id = UUID().uuidString.lowercased()
             setPlaylist(id: id, name: name, songs: [song].compactMap(\.self), by: account)
             return id
@@ -523,7 +523,7 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
         case .rename(_, let newName):
             name = newName
         case .add(_, let song):
-            try ensureKnown(song.id)
+            try ensureVisible(song.id)
             songs.append(song)
         case .remove(_, let position, let trackID):
             guard shown.indices.contains(position) else { throw ServerError.validation(message: nil) }
@@ -553,6 +553,12 @@ final class InMemoryPersonalDataSource: PersonalDataSource {
 
     private func ensureKnown(_ id: String) throws {
         if let knownIDs, !knownIDs.contains(id) { throw ServerError.notFound }
+    }
+
+    /// Le serveur n'ajoute à une playlist qu'une piste qu'il montre.
+    private func ensureVisible(_ id: String) throws {
+        try ensureKnown(id)
+        if hiddenTrackIDs.contains(id) { throw ServerError.notFound }
     }
 
     private func record(

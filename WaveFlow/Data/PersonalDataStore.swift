@@ -592,6 +592,14 @@ final class PersonalDataStore {
         var wakesRefresh = false
         defer { if wakesRefresh { refresh() } }
 
+        // Une playlist dont un geste est abandonné n'est plus celle que
+        // l'écran montre : elle se relit, quelle qu'en soit la raison.
+        func owePlaylist(of write: PersonalWrite, for key: String) {
+            guard let id = write.playlistWrite?.playlistID else { return }
+            owedPlaylists[key, default: []].insert(id)
+            wakesRefresh = true
+        }
+
         while true {
             // Une écriture ne part que vers le compte qui l'a faite (D18) :
             // celles des autres comptes attendent leur session.
@@ -634,20 +642,18 @@ final class PersonalDataStore {
                     // L'écriture quitte la file, et l'affichage revient à la
                     // projection.
                     guard (try? modify(key, { $0.writes.remove(pending.id) })) != nil else { return .failed }
-                    // Une playlist où un geste est refusé n'est plus celle que
-                    // l'écran montre : elle se relit, quelle qu'en soit la
-                    // raison.
-                    if let id = pending.write.playlistWrite?.playlistID {
-                        owedPlaylists[key, default: []].insert(id)
-                        wakesRefresh = true
-                    }
+                    owePlaylist(of: pending.write, for: key)
                     retryDelay = Self.minRetryDelay
                     continue
                 case .conflict:
-                    _ = try? modify(key) { $0.writes.renewOperation(pending.id) }
+                    if (try? modify(key, { $0.writes.renewOperation(pending.id) })) == true {
+                        owePlaylist(of: pending.write, for: key)
+                    }
                     return .failed
                 case .counted:
-                    _ = try? modify(key) { $0.writes.countFailure(pending.id) }
+                    if (try? modify(key, { $0.writes.countFailure(pending.id) })) == true {
+                        owePlaylist(of: pending.write, for: key)
+                    }
                     return .failed
                 }
             }
@@ -715,7 +721,7 @@ final class PersonalDataStore {
         // n'est pas partie, et le 404 ou le 500 du renouvellement n'est pas
         // une réponse de sa route (D17, D20).
         case is SessionUnavailable: .stays
-        // Un 2xx qui n'est pas le 204 attendu, un 3xx rendu tel quel : rien ne
+        // Un 2xx qui n'est pas la réponse attendue, un 3xx rendu tel quel : rien ne
         // dit que la route l'a reçue.
         case ServerError.unexpected(let status, _) where (200..<400).contains(status): .stays
         case is URLError: .stays

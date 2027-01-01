@@ -47,6 +47,9 @@ private struct ServerPlaylistHost: ViewModifier {
     @Environment(PersonalDataStore.self) private var personalData
 
     @State private var target: PlaylistPickTarget?
+    @State private var isCreating = false
+    /// Le compte de la création, à part de la présentation : rien ne dit si
+    /// l'alerte se ferme avant ou après l'action de son bouton.
     @State private var creatingUnder: CatalogAccount?
     @State private var newName = ""
     @State private var failure: String?
@@ -59,12 +62,13 @@ private struct ServerPlaylistHost: ViewModifier {
             .environment(\.createServerPlaylist, RouteAction {
                 newName = ""
                 creatingUnder = $0
+                isCreating = true
             })
             .environment(\.playlistEditFailed, RouteAction { failure = ServerPlaylistRules.message(for: $0) })
             .playlistNameAlert(
                 "Nouvelle playlist",
                 confirmLabel: "Créer",
-                isPresented: Binding(get: { creatingUnder != nil }, set: { if !$0 { creatingUnder = nil } }),
+                isPresented: $isCreating,
                 name: $newName,
                 onConfirm: { name in
                     guard let account = creatingUnder else { return }
