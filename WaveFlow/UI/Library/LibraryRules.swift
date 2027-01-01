@@ -76,116 +76,34 @@ nonisolated struct LibrarySortChoices: Equatable, Sendable {
 
 // MARK: - Tris
 
-/// Le dernier tri d'une catégorie, rendu tel quel tant que ni ses éléments ni
-/// l'ordre ne changent.
-///
-/// Le corps de la bibliothèque se relit plus souvent que la bibliothèque ne
-/// change : `RootView` suit le morceau courant pour poser le mini-lecteur, et
-/// ses liaisons neuves font relire l'écran à chaque morceau qui passe.
-/// Retrier des milliers de titres à chaque fois n'apprendrait rien. La
-/// comparaison, elle, s'arrête au premier pas quand le tableau est le même
-/// (`==` sur `Array` compare d'abord le stockage).
-final class SortMemo<Element: Equatable> {
-
-    private var last: (elements: [Element], order: LibrarySortOrder, sorted: [Element])?
-
-    func sorted(
-        _ elements: [Element],
-        by order: LibrarySortOrder,
-        using sort: ([Element], LibrarySortOrder) -> [Element],
-    ) -> [Element] {
-        if let last, last.order == order, last.elements == elements {
-            return last.sorted
-        }
-        let sorted = sort(elements, order)
-        last = (elements, order, sorted)
-        return sorted
-    }
-}
-
-/// Deux chaînes dans l'ordre de la bibliothèque : insensible à la casse,
-/// comme le regroupement (`Grouping.swift`).
-private nonisolated func ascending(_ lhs: String, _ rhs: String) -> ComparisonResult {
-    lhs.localizedCaseInsensitiveCompare(rhs)
-}
-
-nonisolated extension Array where Element == Album {
-
-    /// Les albums dans l'ordre [order]. Par titre, l'ordre de la bibliothèque,
-    /// rendu tel quel ; par artiste, les albums d'un même artiste par titre ;
-    /// par ajout, le plus récent d'abord, celui de son dernier titre ajouté
-    /// (`Grouping`), comme le `addedAtMs` d'un album Android.
-    func sorted(by order: LibrarySortOrder) -> [Album] {
-        switch order {
-        case .artist:
-            sorted {
-                let byArtist = ascending($0.displayArtist, $1.displayArtist)
-                return byArtist == .orderedSame
-                    ? ascending($0.title, $1.title) == .orderedAscending
-                    : byArtist == .orderedAscending
-            }
-        case .recentlyAdded:
-            sortedByRecentlyAdded()
-        case .title, .name, .trackCount:
-            self
-        }
-    }
-}
-
-nonisolated extension Array where Element == Song {
-
-    /// Les titres dans l'ordre [order] ; par titre, celui de la bibliothèque ;
-    /// par ajout, le plus récent d'abord.
-    func sorted(by order: LibrarySortOrder) -> [Song] {
-        switch order {
-        case .artist:
-            sorted {
-                let byArtist = ascending($0.displayArtist, $1.displayArtist)
-                return byArtist == .orderedSame
-                    ? ascending($0.title, $1.title) == .orderedAscending
-                    : byArtist == .orderedAscending
-            }
-        case .recentlyAdded:
-            sortedByRecentlyAdded()
-        case .title, .name, .trackCount:
-            self
-        }
-    }
-}
-
-nonisolated extension Array where Element == Artist {
-
-    /// Les artistes dans l'ordre [order] ; par nom, celui de la bibliothèque.
-    /// Par nombre de titres, les plus fournis d'abord, et à égalité par nom :
-    /// le tri de Swift n'est pas garanti stable, l'ordre ne doit pas dépendre
-    /// de lui.
-    func sorted(by order: LibrarySortOrder) -> [Artist] {
-        switch order {
-        case .trackCount:
-            sorted {
-                $0.trackCount == $1.trackCount
-                    ? ascending($0.name, $1.name) == .orderedAscending
-                    : $0.trackCount > $1.trackCount
-            }
-        case .title, .artist, .recentlyAdded, .name:
-            self
-        }
-    }
-}
-
 nonisolated extension Library {
 
-    /// Les albums de la bibliothèque dans l'ordre [order]. « Ajout récent »
-    /// reprend l'ordre que `Library` tient déjà pour l'accueil, calculé une
-    /// fois à son `init`, plutôt que de retrier.
+    // `Library` tient déjà chaque ordre, calculé à son `init` : l'écran se relit
+    // à chaque morceau qui passe, et n'a rien à retrier. Un ordre étranger à la
+    // catégorie, que `LibrarySortChoices` ne retient jamais, rend l'ordre par
+    // défaut.
+
+    /// Les albums dans l'ordre [order].
     func albums(sortedBy order: LibrarySortOrder) -> [Album] {
-        order == .recentlyAdded ? albumsByRecentlyAdded : albums.sorted(by: order)
+        switch order {
+        case .artist: albumsByArtist
+        case .recentlyAdded: albumsByRecentlyAdded
+        case .title, .name, .trackCount: albums
+        }
     }
 
-    /// Les titres de la bibliothèque dans l'ordre [order], « ajout récent »
-    /// repris de `Library` comme pour les albums.
+    /// Les titres dans l'ordre [order].
     func songs(sortedBy order: LibrarySortOrder) -> [Song] {
-        order == .recentlyAdded ? songsByRecentlyAdded : songs.sorted(by: order)
+        switch order {
+        case .artist: songsByArtist
+        case .recentlyAdded: songsByRecentlyAdded
+        case .title, .name, .trackCount: songs
+        }
+    }
+
+    /// Les artistes dans l'ordre [order].
+    func artists(sortedBy order: LibrarySortOrder) -> [Artist] {
+        order == .trackCount ? artistsByTrackCount : artists
     }
 }
 

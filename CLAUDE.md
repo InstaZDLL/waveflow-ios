@@ -22,7 +22,7 @@ Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `Pla
 la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), la place de la pastille
 sous le sillage (`UI/Components/SillageRules.swift`), les libellés de la file
 (`UI/Player/QueueText.swift`), les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
-`UI/Browse/CollectionRules.swift` : tris, comptes, repli de l'en-tête) et celles de l'accueil
+`UI/Browse/CollectionRules.swift` : ordres proposés, comptes, repli de l'en-tête) et celles de l'accueil
 (`UI/Home/HomeRules.swift` : salutation, blocs montrés, étagères ; `UI/Settings/ThemeChoice.swift`),
 le faux catalogue distant (`InMemoryCatalogSource`) et la lecture des réponses du catalogue
 (`Server/CatalogPayload.swift`, avec `ServerError` dont il dépend), le store de l'écran du
@@ -183,10 +183,11 @@ Documents/ ──DispatchSource(600 ms debounce)──▶ DocumentsMusicReposito
 - **DI manuelle** : `WaveFlowApp` détient les deux seuls objets long-vivants (`LibraryStore`,
   `PlaybackController`) et les injecte via `.environment(...)`. Un nouvel écran **lit** ces deux-là ;
   il ne crée jamais son propre flux — ce serait un second scan complet du dossier.
-- **`Library` est immuable et recalculée à chaque émission** : `albums`, `artists`, `songsByID` sont
-  dérivés dans `init` (pas de `lazy` : une `struct` `Sendable` n'a pas de mémoïsation sûre). Toute
-  propriété dérivée coûteuse doit donc être calculée là, pas dans une propriété calculée lue à chaque
-  tic du lecteur.
+- **`Library` est immuable et recalculée à chaque émission** : `albums`, `artists`, `songsByID` et
+  chaque ordre que propose la bibliothèque sont dérivés dans `init` (pas de `lazy` : une `struct`
+  `Sendable` n'a pas de mémoïsation sûre), que `LibraryStore` lance hors du fil principal
+  (`Library.loaded`). Toute propriété dérivée coûteuse doit donc être calculée là, pas dans une
+  propriété calculée lue à chaque tic du lecteur.
 - **`MusicRepository` reste storage-agnostique** : la sync serveur WaveFlow arrivera comme une
   seconde implémentation. Rien de spécifique au dossier `Documents` ne doit fuiter hors de
   `DocumentsMusicRepository` / `LibraryScanner`.
@@ -210,6 +211,12 @@ jamais ce réglage du `.pbxproj`, tout le code en dépend.
   `&` ni `/` : Simon & Garfunkel, AC/DC) pour éviter qu'un EP avec deux featurings n'éclate en trois
   albums. Tout tag manquant doit avoir un repli explicite ; un fichier illisible est ignoré, jamais
   remonté en erreur pour toute la bibliothèque.
+- *Tri commun* — titres, albums et artistes se rangent par `SharedSort.swift`, la règle du bureau et
+  d'Android (`bibliotheque-unifiee.md`, U8 à U10) : ni casse ni accents, l'article d'un album ou
+  d'un artiste écarté (« The Beatles » à B, « A-ha » après « Abba »), une valeur absente en dernier,
+  l'identifiant à égalité. Jamais `localizedCaseInsensitiveCompare` pour ces listes : celles du
+  serveur s'y mêleront, et l'ordre ne doit pas dépendre de la langue de l'appareil. Les playlists,
+  que l'utilisateur nomme, gardent le tri de sa langue.
 - *Scan borné* — `LibraryScanner` maintient une fenêtre de 6 `AVURLAsset` ouverts au plus (les
   descripteurs de fichiers sont finis). `DocumentsMusicRepository` sérialise les scans sous `NSLock`
   et rejoue un scan différé plutôt que d'en lancer deux en parallèle (résultats dans le désordre).
@@ -700,7 +707,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-huit suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-neuf suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -714,7 +721,8 @@ file est allée au bout d'elle-même, ce qui la pose et ce qui l'efface), `InMem
 (la nappe du lecteur, lisible pour toute teinte), `QueueTextTests` (ce que le lecteur dit de
 la file, VoiceOver compris), `LibraryRulesTests`
 (tris permis par catégorie, « ajout récent » compris, choix gardé par catégorie, comptes,
-état de la pastille Playlists, grille d'albums, tri mémorisé tant que rien ne change),
+état de la pastille Playlists, grille d'albums), `SharedSortTests` (le tri commun, sur les cas du
+bureau : accents, articles, clé canonique, absence en dernier),
 `CollectionRulesTests` (la ligne « Album · 9 titres · 42 min », la pochette et le repli de l'en-tête),
 et celles des données de l'accueil : `RecentlyAddedTests`, `ListeningTallyTests` (ce qu'est une
 écoute, et les sauts que le lecteur signale), `ResumeTests` (« Reprendre » et « Écoutés récemment »),

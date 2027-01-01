@@ -27,8 +27,8 @@ final class PlayHistoryStore {
     /// Posé avec [entries] ([show(_:)]), et non recalculé à chaque lecture :
     /// jusqu'à [DailySuggestion.historyLimit] entrées à parcourir, pour un
     /// écran qui se relit plus souvent que l'historique ne change — à chaque
-    /// morceau qui passe, comme le note `SortMemo`. Même règle que les
-    /// dérivés de `Library`, calculés dans son `init`.
+    /// morceau qui passe, par `RootView` qui pose le mini-lecteur. Même règle
+    /// que les dérivés de `Library`, calculés dans son `init`.
     private(set) var playedSongIDs: Set<String> = []
 
     private(set) var isLoading = true

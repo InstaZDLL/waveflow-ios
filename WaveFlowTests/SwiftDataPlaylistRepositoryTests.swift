@@ -53,8 +53,7 @@ struct SwiftDataPlaylistRepositoryTests {
         #expect(try await emissions.next()?.map(\.name) == ["Hiver"])
     }
 
-    /// Même tri que le dépôt en mémoire, et que les albums et artistes : il est
-    /// fait en Swift, pas par le `FetchDescriptor`, pour que la comparaison
+    /// Même tri que le dépôt en mémoire : il est fait en Swift, pas par le `FetchDescriptor`, pour que la comparaison
     /// reste `localizedCaseInsensitiveCompare` et non celle du stockage.
     @Test func emitsPlaylistsSortedByNameIgnoringCase() async throws {
         let repository = makeRepository()
