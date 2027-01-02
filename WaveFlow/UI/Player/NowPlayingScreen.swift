@@ -254,10 +254,10 @@ private struct NowPlayingTopBar: View {
 
             VStack(spacing: 2) {
                 HStack(spacing: 6) {
-                    // L'onde marque ce qui joue : l'accent en lecture, l'encre
-                    // au repos. Elle ne bouge pas — rien ne redessine
+                    // Le W de la marque : l'accent en lecture, l'encre au
+                    // repos. Il ne respire pas ici — rien ne redessine
                     // l'en-tête pendant l'écoute.
-                    WaveMark(color: player.isPlaying ? .sonicAccent : .sonicInk3, width: 16)
+                    WaveFlowSymbol(size: 16, color: player.isPlaying ? .sonicAccent : .sonicInk3)
                     Text(player.isPlaying ? "En lecture" : "En pause")
                         .sonicFont(.label)
                         .foregroundStyle(Color.sonicInk3)

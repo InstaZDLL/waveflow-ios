@@ -20,7 +20,8 @@ Concrètement : tout `WaveFlow/Model/`, plus `AppPaths`, `MusicRepository`, `Pla
 `InMemoryPlayHistoryRepository`, `PlayHistoryStore`), la suggestion du jour (`DailyDrawStorage`,
 `DailySuggestionStore`), `DurationFormat`, `Labels`, les jetons de Sonic (`UI/Sonic/SonicPalette.swift`),
 la recette de la nappe du lecteur (`UI/Player/Atmosphere.swift`), la place de la pastille
-sous le sillage (`UI/Components/SillageRules.swift`), les libellés de la file
+sous le sillage (`UI/Components/SillageRules.swift`), la respiration du symbole
+(`UI/Components/SymbolBreath.swift`), les libellés de la file
 (`UI/Player/QueueText.swift`), les règles des écrans de parcours (`UI/Library/LibraryRules.swift`,
 `UI/Browse/CollectionRules.swift` : ordres proposés, comptes, repli de l'en-tête) et celles de l'accueil
 (`UI/Home/HomeRules.swift` : salutation, blocs montrés, étagères ; `UI/Settings/ThemeChoice.swift`),
@@ -93,7 +94,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/LyricsRepository.swift WaveFlow/Data/SidecarLyrics.swift \
   WaveFlow/Server/LyricsPayload.swift WaveFlow/UI/Player/LyricsRules.swift \
   WaveFlow/UI/Player/LyricsFeed.swift WaveFlow/Playback/SleepTimer.swift \
-  WaveFlow/UI/Components/SillageRules.swift
+  WaveFlow/UI/Components/SillageRules.swift WaveFlow/UI/Components/SymbolBreath.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -670,6 +671,9 @@ ressource : le groupe le copie à la racine du bundle, où Apple le cherche. Il 
 `UserDefaults` (`CA92.1`) et aucune donnée collectée. Employer une autre API de la liste d'Apple —
 une date de création ou de modification de fichier, l'espace libre, `systemUptime` — oblige à l'y
 déclarer ; `addedToDirectoryDateKey` n'y figure pas.
+La marque (icône, logo, écran de lancement) vient du kit du logo, à plat :
+`docs/design/sonic-editorial-ios.md`, § 4. Le W (`WaveFlowSymbol`) désigne le produit, la petite
+onde (`WaveMark`) orne.
 Les polices (`Resources/Fonts/`) sont copiées à la racine du bundle et déclarées dans
 `UIAppFonts` d'`Info.plist`, qu'aucune clé `INFOPLIST_KEY_*` ne couvre.
 
@@ -707,7 +711,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-neuf suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-dix suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -800,7 +804,8 @@ redemandée à l'affichage suivant, rien pour une file orpheline) et
 minuterie : `SleepTimerTests` (échéance sur horloge réglable — `ManualTime`, partagée avec
 la suite Mac, dont l'attente écoute la limite de la suite —, remplacement, annulation, réveil
 tardif qui met en pause, échéance lue dès qu'elle est atteinte, attente annulée avec la
-minuterie, textes), et `SillageRulesTests` (la pastille entre les durées ou dessous, selon le
+minuterie, textes), `SymbolBreathTests` (la respiration du W de la marque) et
+`SillageRulesTests` (la pastille entre les durées ou dessous, selon le
 morceau et la taille de texte).
 
 Vingt-six exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
@@ -808,7 +813,7 @@ Vingt-six exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/Linux
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
 `PKCETests` (CryptoKit), `SonicTypographyTests` (CoreText et les polices de l'app hôte),
-`SonicThemeTests` (`AccentColor`, lue dans le catalogue compilé de l'app hôte),
+`SonicThemeTests` (`AccentColor` et `LaunchCanvas`, lues dans le catalogue compilé de l'app hôte),
 `ArtworkAccentTests` (UIKit, la couleur d'une pochette et son cache),
 `PlaybackStatusTests` (AVFoundation, ce que l'interface appelle « en lecture »),
 `PlaybackEndTests` (AVFoundation, la fin d'un morceau signalée au lecteur, celle d'un autre
@@ -837,7 +842,8 @@ geste, « précédent » qui rembobine et garde l'échéance, échéance tombée
 `SillageStatusTests` (SwiftUI, la hauteur du sillage du lecteur, la même avec et sans minuterie),
 `AppBundleTests` (les réglages relus dans l'app compilée : manifeste de confidentialité à la racine,
 exception d'ATS limitée au réseau local et `http` vers Internet refusé par le système, texte de la
-demande d'accès au réseau local, déclaration de chiffrement, iPhone seul),
+demande d'accès au réseau local, déclaration de chiffrement, iPhone seul, icône principale et
+ressources de l'écran de lancement présentes),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).

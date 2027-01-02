@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Une ligne de titre compacte : vignette au besoin, titre, seconde ligne,
-/// durée — ou l'onde pour le morceau courant —, et un menu.
+/// durée — ou l'onde pour le morceau courant, hors de la file —, et un menu.
 ///
 /// 56 pt au moins, la vignette à 44 : assez pour une cible et une pochette
 /// lisible, serré pour qu'une grande collection se parcoure. Le texte tient
@@ -12,7 +12,8 @@ import SwiftUI
 /// (vu au simulateur, en `accessibility-extra-extra-extra-large`).
 ///
 /// Le morceau courant — qu'il joue ou soit en pause — prend l'accent et
-/// l'onde à la place de sa durée ; VoiceOver l'annonce « Morceau courant ».
+/// l'onde à la place de sa durée, ou, dans la file, le W sur sa vignette
+/// ([symbolOnArtwork]) ; VoiceOver l'annonce « Morceau courant ».
 ///
 /// La ligne porte son geste principal ([action] : lire, ouvrir), sur tout
 /// sauf le menu « ⋯ » ([menu]), qui reste à côté. Posée entière dans un
@@ -28,6 +29,9 @@ struct TrackRow<MenuItems: View>: View {
     var subtitle: String?
     var duration: TimeInterval = 0
     var isCurrent = false
+    /// Le W de la marque posé sur la vignette : le morceau en cours de la file,
+    /// comme sur Android. L'onde de droite cède alors sa place à la durée.
+    var symbolOnArtwork = false
     /// La vignette ; `nil` sur la page d'un album, où la pochette ne se
     /// répète pas à chaque ligne.
     var artwork: (url: URL?, seed: String)?
@@ -36,6 +40,7 @@ struct TrackRow<MenuItems: View>: View {
     @ViewBuilder var menu: () -> MenuItems
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         HStack(spacing: 4) {
@@ -77,6 +82,17 @@ struct TrackRow<MenuItems: View>: View {
             if let artwork {
                 Artwork(url: artwork.url, seed: artwork.seed)
                     .frame(width: SonicSpacing.rowThumbnail, height: SonicSpacing.rowThumbnail)
+                    .overlay {
+                        if symbolOnArtwork {
+                            // Le guide de la marque ne pose pas le symbole sur
+                            // une pochette sans fond neutre : la toile, presque
+                            // opaque, le lui donne — et tout à fait sous « Réduire
+                            // la transparence ».
+                            RoundedRectangle(cornerRadius: SonicRadius.thumbnail)
+                                .fill(Color.sonicCanvas.opacity(reduceTransparency ? 1 : SonicPalette.artworkVeil))
+                            WaveFlowSymbol(size: 20)
+                        }
+                    }
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -104,10 +120,10 @@ struct TrackRow<MenuItems: View>: View {
         }
     }
 
-    /// La durée, ou l'onde du morceau courant.
+    /// La durée, ou l'onde du morceau courant s'il ne porte pas le W.
     @ViewBuilder
     private var trailing: some View {
-        if isCurrent {
+        if isCurrent && !symbolOnArtwork {
             WaveMark(width: 24)
         } else if duration > 0 {
             // À chasse fixe : les durées d'une liste s'alignent à droite
@@ -128,6 +144,7 @@ extension TrackRow where MenuItems == EmptyView {
         subtitle: String? = nil,
         duration: TimeInterval = 0,
         isCurrent: Bool = false,
+        symbolOnArtwork: Bool = false,
         artwork: (url: URL?, seed: String)? = nil,
         action: (() -> Void)? = nil,
     ) {
@@ -136,6 +153,7 @@ extension TrackRow where MenuItems == EmptyView {
             subtitle: subtitle,
             duration: duration,
             isCurrent: isCurrent,
+            symbolOnArtwork: symbolOnArtwork,
             artwork: artwork,
             action: action,
             menu: { EmptyView() },

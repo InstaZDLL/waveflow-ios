@@ -19,13 +19,24 @@ struct SonicThemeTests {
     /// restait alors suspendu à une invite que personne ne voyait.
     @Test(arguments: [UIUserInterfaceStyle.light, .dark])
     func assetCatalogAccentMatchesTheTokens(style: UIUserInterfaceStyle) throws {
-        let accent = try #require(UIColor(named: "AccentColor", in: .main, compatibleWith: nil))
-        let resolved = accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-        let expected = SonicPalette.of(dark: style == .dark).accent
+        try expectCatalog("AccentColor", matches: .accent, style: style)
+    }
+
+    /// Le fond de l'écran de lancement est la toile de Sonic : sinon la couleur
+    /// sauterait à l'ouverture de l'app.
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func launchCanvasMatchesTheTokens(style: UIUserInterfaceStyle) throws {
+        try expectCatalog("LaunchCanvas", matches: .canvas, style: style)
+    }
+
+    private func expectCatalog(_ name: String, matches token: SonicToken, style: UIUserInterfaceStyle) throws {
+        let color = try #require(UIColor(named: name, in: .main, compatibleWith: nil))
+        let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+        let expected = SonicPalette.of(dark: style == .dark)[token]
         let measured = try #require(rgba(resolved))
         let appearance = style == .dark ? "sombre" : "clair"
         #expect(measured.hex == expected.hex, "\(appearance)")
-        // L'opacité aussi : un accent du catalogue à moitié transparent
+        // L'opacité aussi : une couleur du catalogue à moitié transparent
         // aurait la bonne teinte et ne serait plus le jeton.
         #expect(abs(measured.alpha - expected.alpha) < 0.5 / 255, "\(appearance)")
     }

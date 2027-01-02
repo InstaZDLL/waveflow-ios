@@ -331,8 +331,7 @@ private struct LyricsNote: View {
 
     private var note: some View {
         VStack(spacing: 0) {
-            WaveMark(color: waiting ? .sonicAccent : .sonicInk3, width: 28)
-                .accessibilityHidden(true)
+            WaveFlowSymbol(size: 28, color: waiting ? .sonicAccent : .sonicInk3, breathes: waiting)
             Text(title)
                 .sonicFont(.section)
                 .foregroundStyle(Color.sonicInk)

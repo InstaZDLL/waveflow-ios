@@ -14,10 +14,11 @@ import Foundation
 // catalog : la valeur n'existe qu'à un endroit, lisible ici, et le test de
 // contraste lit celle que l'app affiche. Avec un asset catalog, les tests
 // devraient recopier les valeurs — ou parser le JSON d'Xcode — et rien
-// n'empêcherait les deux de diverger. Seule exception, `AccentColor` : iOS la
-// lit lui-même pour ce qu'il dessine sans nous (alertes, sélecteur de
-// fichiers), elle reste donc dans le catalog et un test (`SonicThemeTests`,
-// sur le catalogue compilé) vérifie qu'elle égale l'accent d'ici.
+// n'empêcherait les deux de diverger. Deux exceptions, ce qu'iOS dessine sans
+// nous : `AccentColor` (alertes, sélecteur de fichiers) et `LaunchCanvas`, le
+// fond de l'écran de lancement. Elles restent dans le catalog, et un test
+// (`SonicThemeTests`, sur le catalogue compilé) vérifie qu'elles égalent
+// l'accent et la toile d'ici.
 
 /// Une couleur sRGB, canaux entre 0 et 1.
 nonisolated struct SonicRGB: Hashable, Sendable {
@@ -134,6 +135,11 @@ nonisolated struct SonicPalette: Sendable {
     /// qu'iOS lui impose dans les deux apparences. Hors des jetons : la spec
     /// d'Android n'a pas de rouge.
     static let destructiveUnderWhite = SonicRGB(hex: 0xC62828)
+
+    /// L'opacité de la toile posée sur une pochette sous le W de la marque. Le
+    /// W y garde 3:1 quelle que soit l'image ; les 45 % d'Android le laissent
+    /// disparaître sur une pochette noire en clair, blanche en sombre.
+    static let artworkVeil = 0.85
 
     subscript(token: SonicToken) -> SonicRGB {
         switch token {

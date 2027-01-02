@@ -31,6 +31,18 @@
 		<string>PlayfairDisplay-Italic.ttf</string>
 	</array>
 
+	<!-- L'écran de lancement : le W de la marque sur la toile de Sonic, clairs
+	     ou sombres selon l'apparence du système. Le thème choisi dans l'app ne
+	     peut pas y compter : iOS le dessine avant qu'elle démarre. Aucune clé
+	     INFOPLIST_KEY_* ne couvre le contenu de ce dictionnaire. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchCanvas</string>
+		<key>UIImageName</key>
+		<string>LaunchSymbol</string>
+	</dict>
+
 	<!-- « http » n'est permis que sur le réseau local ; une adresse Internet
 	     exige « https ». Cette clé seule, jamais NSAllowsArbitraryLoads ni
 	     une exception de domaine : un jeton partirait en clair sur Internet.
