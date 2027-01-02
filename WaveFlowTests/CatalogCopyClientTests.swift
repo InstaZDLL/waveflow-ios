@@ -22,7 +22,7 @@ struct CatalogCopyClientTests {
             [{"id": "\(library)", "name": "Musique", "events_cursor": 12}]
             """.utf8))
 
-        let libraries = try await make(stub).libraries(for: account)
+        let libraries = try await make(stub).libraries(for: account, metering: nil)
 
         #expect(libraries == [RemoteLibrary(id: library, name: "Musique", head: 12)])
         let request = try #require(stub.served.first)
@@ -38,7 +38,7 @@ struct CatalogCopyClientTests {
         let stub = StubServer()
         stub.respond(status: 200, body: Data("[]".utf8))
 
-        let page = try await make(stub).page(of: list, inLibrary: library, offset: 500, limit: 500, for: account)
+        let page = try await make(stub).page(of: list, inLibrary: library, offset: 500, limit: 500, for: account, metering: nil)
 
         #expect(page.count == 0)
         let request = try #require(stub.served.first)
@@ -46,6 +46,99 @@ struct CatalogCopyClientTests {
         #expect(request.url?.path() == "/api/v2/\(path)")
         #expect(request.url?.query() == "library_id=\(library)&offset=500&limit=500")
         #expect(!request.allowsMeteredNetworks)
+    }
+
+    /// Sous un accord, la page accepte le forfait (Q10).
+    @Test func agreedPageAcceptsMeteredNetworks() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("[]".utf8))
+
+        _ = try await make(stub).page(
+            of: .songs, inLibrary: library, offset: 0, limit: 12, for: account, metering: CatalogTransfer(),
+        )
+
+        #expect(try #require(stub.served.first).allowsMeteredNetworks)
+    }
+
+    /// L'échantillon de l'estimation porte sur tout ce que le compte voit.
+    @Test func sampleNamesNoLibrary() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("[]".utf8))
+
+        _ = try await make(stub).page(
+            of: .songs, inLibrary: nil, offset: 0, limit: 20, for: account, metering: CatalogTransfer(budget: 100),
+        )
+
+        #expect(stub.served.first?.url?.query() == "offset=0&limit=20")
+    }
+
+    @Test func countsTheSongsOfALibrary() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data(#"{"folders": [{"track_count": 4}], "unfiled_track_count": 3}"#.utf8))
+
+        let count = try await make(stub).songCount(inLibrary: library, for: account, metering: CatalogTransfer())
+
+        #expect(count == 7)
+        #expect(stub.served.first?.url?.path() == "/api/v2/libraries/\(library)/folders")
+    }
+
+    // MARK: - Ce qui passe sur le réseau
+
+    /// Le forfait paie des octets compressés : ce sont eux qui se comptent, et
+    /// qui pèsent chaque ligne. Avec un budget, celui de l'estimation, la
+    /// réponse se lit par un autre chemin (`bytes(for:)`), et se compte pareil.
+    @Test(arguments: [nil, 1_000_000] as [Int64?])
+    func transferCountsCompressedBytes(budget: Int64?) async throws {
+        let body = Self.artists(400)
+        let server = try await LoopbackServer(body: body)
+        let transfer = CatalogTransfer(budget: budget)
+
+        let page = try await make(server).page(
+            of: .artists, inLibrary: nil, offset: 0, limit: 500, for: server.account, metering: transfer,
+        )
+
+        #expect(page.count == 400)
+        #expect(transfer.received == Int64(server.sentBytes))
+        #expect(server.sentBytes < body.count / 2)
+        let rows = CatalogListPayload.rowSizes(in: body)
+        let expected = Double(rows.reduce(0, +)) * Double(server.sentBytes) / Double(body.count)
+        #expect(abs(page.weight.total - expected) < 0.001)
+    }
+
+    /// Une réponse coupée par le réseau a tout de même été payée.
+    @Test func cutResponseIsCounted() async throws {
+        let server = try await LoopbackServer(body: Self.artists(400), isCutHalfway: true)
+        let transfer = CatalogTransfer()
+
+        await #expect(throws: URLError.self) {
+            try await make(server).page(
+                of: .artists, inLibrary: nil, offset: 0, limit: 500, for: server.account, metering: transfer,
+            )
+        }
+
+        #expect(transfer.received == Int64(server.sentBytes))
+        #expect(transfer.received > 0)
+    }
+
+    /// Le budget agit pendant la réception : la réponse ne finit jamais, et une
+    /// erreur trop lourde l'épuise comme une autre (Q14).
+    @Test(arguments: [200, 500])
+    func budgetStopsTheResponseOnItsWay(_ status: Int) async throws {
+        let stub = StubServer()
+        stub.respondWithoutEnding(status: status, body: Data(repeating: UInt8(ascii: " "), count: 200))
+
+        await #expect(throws: CatalogTransfer.Exceeded.self) {
+            try await make(stub).songCount(inLibrary: library, for: account, metering: CatalogTransfer(budget: 100))
+        }
+    }
+
+    private static func artists(_ count: Int) -> Data {
+        let rows = (0..<count).map { #"{"id": "a\#($0)", "library_id": "lib", "name": "Artiste \#($0)"}"# }
+        return Data("[\(rows.joined(separator: ","))]".utf8)
+    }
+
+    private func make(_ server: LoopbackServer) -> CatalogClient {
+        make(server.address, URLSession(configuration: .ephemeral))
     }
 
     @Test func readsTheEventsAfterTheCursor() async throws {
@@ -94,14 +187,27 @@ struct CatalogCopyClientTests {
         let stub = StubServer()
         stub.respond(status: 302, body: Data("[]".utf8))
 
-        await #expect(throws: ServerError.redirected) { try await make(stub).libraries(for: account) }
+        await #expect(throws: ServerError.redirected) { try await make(stub).libraries(for: account, metering: nil) }
+    }
+
+    /// La tâche a le compteur pour seul délégué : c'est à lui de refuser.
+    @Test func redirectIsNotFollowed() async throws {
+        let stub = StubServer()
+        stub.respond(status: 200, body: Data("[]".utf8))
+        stub.redirect(path: "/api/v2/libraries", to: URL(string: "https://relay.example.com/login")!)
+
+        await #expect(throws: ServerError.redirected) {
+            try await make(stub).libraries(for: account, metering: nil)
+        }
+
+        #expect(stub.served.isEmpty)
     }
 
     @Test func anotherAccountAsksNothing() async throws {
         let stub = StubServer()
         let other = CatalogAccount(server: address.origin, username: "mina")
 
-        await #expect(throws: CancellationError.self) { try await make(stub).libraries(for: other) }
+        await #expect(throws: CancellationError.self) { try await make(stub).libraries(for: other, metering: nil) }
         #expect(stub.served.isEmpty)
     }
 
@@ -119,8 +225,9 @@ struct CatalogCopyClientTests {
         }
     }
 
-    private func make(_ stub: StubServer) -> CatalogClient {
-        let session = stub.session
+    private func make(_ stub: StubServer) -> CatalogClient { make(address, stub.session) }
+
+    private func make(_ address: ServerAddress, _ session: URLSession) -> CatalogClient {
         let now = Date(timeIntervalSince1970: 0)
         let connection = ServerConnection(
             storage: InMemorySessionStorage(StoredConnection(

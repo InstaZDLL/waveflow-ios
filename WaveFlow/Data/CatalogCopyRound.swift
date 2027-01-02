@@ -23,6 +23,12 @@ final class CatalogSurveyAttempts {
         paused.insert(id)
     }
 
+    /// Un accord les relance : leurs essais repartent de zéro.
+    func allow(_ ids: Set<String>) {
+        for id in ids { counts[id] = nil }
+        paused.subtract(ids)
+    }
+
     func reset() {
         counts = [:]
         paused = []
@@ -30,7 +36,8 @@ final class CatalogSurveyAttempts {
 }
 
 /// Une tournée de relève d'un compte : le flux d'événements de ses
-/// bibliothèques, puis les relevés complets que le réseau permet.
+/// bibliothèques, puis les relevés complets que le réseau ou un accord permet,
+/// ou l'estimation qui précède cet accord.
 ///
 /// Les requêtes partent du main actor, où vit la session ; la base travaille
 /// hors de lui. Chaque étape s'arrête en levant : [CatalogCopyStop] n'est pas
@@ -43,6 +50,7 @@ final class CatalogCopyRound {
     private let source: any CatalogCopySource
     private let repository: any CatalogCopyRepository
     private let attempts: CatalogSurveyAttempts
+    private let consent: CatalogSurveyConsent
     private let occasion: () -> CatalogCopyOccasion
     private let isCurrent: () -> Bool
     private let onLibraries: ([CopiedLibrary]) -> Void
@@ -64,6 +72,7 @@ final class CatalogCopyRound {
         source: any CatalogCopySource,
         repository: any CatalogCopyRepository,
         attempts: CatalogSurveyAttempts,
+        consent: CatalogSurveyConsent,
         occasion: @escaping () -> CatalogCopyOccasion,
         isCurrent: @escaping () -> Bool,
         onLibraries: @escaping ([CopiedLibrary]) -> Void,
@@ -72,6 +81,7 @@ final class CatalogCopyRound {
         self.source = source
         self.repository = repository
         self.attempts = attempts
+        self.consent = consent
         self.occasion = occasion
         self.isCurrent = isCurrent
         self.onLibraries = onLibraries
@@ -80,14 +90,27 @@ final class CatalogCopyRound {
 
     // MARK: - Ce qui est à faire
 
+    /// Retire au passage de l'accord et de la demande les relevés qui n'ont plus
+    /// lieu d'être : l'un a pu aboutir à l'instant où l'utilisateur répondait.
     func hasSurveyToRun() async throws -> Bool {
-        try await libraries().contains(where: canSurvey)
+        try await librariesLimitingConsent().contains(where: canSurvey)
+    }
+
+    private func librariesLimitingConsent() async throws -> [CopiedLibrary] {
+        let libraries = try await libraries()
+        consent.limit(to: libraries.filter(\.needsSurvey))
+        return libraries
     }
 
     /// Vrai si le relevé complet de `library` peut partir ou continuer sur le
     /// réseau du moment (U14).
     private func canSurvey(_ library: CopiedLibrary) -> Bool {
-        library.needsSurvey && !attempts.paused.contains(library.id) && occasion().link.link == .free
+        guard library.needsSurvey, !attempts.paused.contains(library.id) else { return false }
+        return switch occasion().link.link {
+        case .free: true
+        case .metered: consent.covers(library.id)
+        case .absent: false
+        }
     }
 
     // MARK: - Flux d'événements
@@ -191,6 +214,65 @@ final class CatalogCopyRound {
         return records
     }
 
+    // MARK: - Estimation
+
+    /// La demande à montrer avant de relever sur un réseau facturé ; `nil` si
+    /// aucun relevé complet n'attend (U14, Q14).
+    ///
+    /// Elle n'écrit aucune ligne, et ce qui ne tient pas dans son budget manque
+    /// à la demande plutôt que de l'empêcher.
+    func estimate() async throws -> CatalogSurveyRequest? {
+        let transfer = CatalogTransfer(budget: CatalogSurveyVolume.estimateBudget)
+        let heads = try await withinBudget { try await readHeads(metering: transfer) }
+        let due = try await libraries().filter(\.needsSurvey).map { $0.resumed(under: heads ?? [:]) }
+        guard !due.isEmpty else { return nil }
+
+        var measures = CatalogMeasures()
+        guard heads != nil, let songs = try await withinBudget({ try await countSongs(of: due, metering: transfer) })
+        else { return CatalogSurveyRequest(for: due, measures: measures) }
+        measures.songs = songs
+        // Une liste dont l'échantillon n'a pas tenu reste sans poids, et le
+        // volume inconnu.
+        _ = try await withinBudget {
+            for list in CatalogList.allCases {
+                let page = try await ask {
+                    try await source.page(
+                        of: list,
+                        inLibrary: nil,
+                        offset: 0,
+                        limit: CatalogSurveyVolume.sampleSize,
+                        for: account,
+                        metering: transfer,
+                    )
+                }
+                measures.weights.sample(page.weight, of: list)
+            }
+        }
+        return CatalogSurveyRequest(for: due, measures: measures)
+    }
+
+    private func countSongs(
+        of libraries: [CopiedLibrary],
+        metering transfer: CatalogTransfer,
+    ) async throws -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for library in libraries {
+            counts[library.id] = try await ask {
+                try await source.songCount(inLibrary: library.id, for: account, metering: transfer)
+            }
+        }
+        return counts
+    }
+
+    /// `nil` si le budget a coupé `read`.
+    private func withinBudget<Answer>(_ read: () async throws -> Answer) async throws -> Answer? {
+        do {
+            return try await read()
+        } catch is CatalogTransfer.Exceeded {
+            return nil
+        }
+    }
+
     // MARK: - Relevé complet
 
     /// Relève chaque bibliothèque qui l'attend, tant que le réseau le permet.
@@ -204,19 +286,27 @@ final class CatalogCopyRound {
     /// Relève `id` jusqu'à ce que sa tête n'ait pas bougé pendant la lecture,
     /// en trois essais au plus (U15).
     private func survey(_ id: String) async throws {
-        var head = try await readHeads()[id]
+        var head = try await readHeads(metering: agreedTransfer)[id]
         while let current = head {
             guard var read = try await readAll(id, head: current) else { return }
-            head = try await readHeads()[id]
+            head = try await readHeads(metering: agreedTransfer)[id]
             guard head == current else { continue }
             // Renommée pendant le relevé, sans que sa tête bouge : la ligne lue
             // au départ remettrait l'ancien nom.
             if let name = try await libraries().first(where: { $0.id == id })?.name { read.name = name }
             try await store { [read] in try $0.publish(read, lease: $1) }
             attempts.succeed(id)
-            _ = try await libraries()
+            // La demande aussi : elle ne propose plus que ce qui reste dû.
+            _ = try await librariesLimitingConsent()
             return
         }
+    }
+
+    /// Ce qui compte une requête sous l'accord : sur un réseau facturé
+    /// seulement. Une requête partie sur lui compte en entier, même s'il change
+    /// avant la fin de sa réponse.
+    private var agreedTransfer: CatalogTransfer? {
+        occasion().link.link == .metered ? consent.agreement?.transfer : nil
     }
 
     /// Un essai sur `head` ; `nil` s'il s'arrête avant sa dernière ligne.
@@ -227,10 +317,8 @@ final class CatalogCopyRound {
         else { return nil }
         for list in CatalogList.allCases {
             while !library[list].isDone {
-                // Le réseau est devenu facturé entre deux pages : le relevé
-                // attend, et reprendra à cette ligne.
-                if occasion().link.link == .metered { return nil }
-                library = try await readPage(of: list, in: library)
+                guard let advanced = try await readPage(of: list, in: library) else { return nil }
+                library = advanced
             }
         }
         return library
@@ -249,6 +337,7 @@ final class CatalogCopyRound {
         guard attempts.counts[library.id, default: 0] < Self.maxAttempts else {
             try await store { try $0.abandonSurvey(of: library, lease: $1) }
             attempts.pause(library.id)
+            consent.end(for: library.id)
             _ = try await libraries()
             return nil
         }
@@ -256,33 +345,73 @@ final class CatalogCopyRound {
         return try await store { try $0.beginSurvey(of: library, head: head, lease: $1) }
     }
 
-    private func readPage(of list: CatalogList, in library: CopiedLibrary) async throws -> CopiedLibrary {
+    /// Lit et écrit une page, à la taille que le réseau du moment permet (Q13).
+    ///
+    /// - Returns: `nil` si le relevé s'arrête ici, pour reprendre à cette ligne :
+    ///   le réseau est devenu facturé sans accord, ou le plafond est atteint.
+    private func readPage(of list: CatalogList, in library: CopiedLibrary) async throws -> CopiedLibrary? {
         let offset = library[list].read
-        let page = try await ask {
+        var limit = Self.pageSize
+        // Sans lui, la page refuse elle-même un réseau facturé : une page de 500
+        // n'a pas été taillée pour le forfait, même sous un accord.
+        var transfer: CatalogTransfer?
+        if occasion().link.link == .metered {
+            guard let agreement = consent.agreement, agreement.libraries.contains(library.id) else { return nil }
+            guard agreement.remaining > 0 else {
+                try await askAgain(after: agreement)
+                return nil
+            }
+            limit = CatalogSurveyVolume.pageSize(
+                remaining: agreement.remaining,
+                reference: agreement.measures.weights.reference(of: list),
+            )
+            transfer = agreement.transfer
+        }
+        let page = try await ask { [limit, transfer] in
             try await source.page(
                 of: list,
                 inLibrary: library.id,
                 offset: offset,
-                limit: Self.pageSize,
+                limit: limit,
                 for: account,
+                metering: transfer,
             )
         }
+        consent.observe(page.weight, of: list)
         var advanced = library
-        advanced[list] = CopiedLibrary.Progress(read: offset + page.count, isDone: page.count < Self.pageSize)
+        advanced[list] = CopiedLibrary.Progress(read: offset + page.count, isDone: page.count < limit)
         let records = page.records.inLibrary(library.id)
         try await store { [advanced] in try $0.writePage(records, advancing: advanced, lease: $1) }
         return advanced
+    }
+
+    /// Le plafond est atteint : l'accord prend fin, et un nouveau se demande sur
+    /// ce qui reste (Q10). Tout reste si la tête a bougé : elle se relit donc,
+    /// pour quelques centaines d'octets que le transfert compte.
+    private func askAgain(after agreement: CatalogSurveyConsent.Agreement) async throws {
+        let heads = try await readHeads(metering: agreement.transfer)
+        let left = try await libraries()
+            .filter { agreement.libraries.contains($0.id) }
+            .map { $0.resumed(under: heads) }
+        // Le compte a pu quitter ses bibliothèques : plus rien à redemander.
+        consent.ask(left.isEmpty ? nil : CatalogSurveyRequest(
+            for: left,
+            measures: agreement.measures,
+            alreadyReceived: agreement.alreadyReceived + agreement.transfer.received,
+        ))
     }
 
     // MARK: - Requêtes et base
 
     /// La tête du flux de chaque bibliothèque du compte ; la copie s'aligne sur
     /// leur liste.
-    private func readHeads() async throws -> [String: Int64] {
-        let present = try await ask { try await source.libraries(for: account) }
+    private func readHeads(metering transfer: CatalogTransfer? = nil) async throws -> [String: Int64] {
+        let present = try await ask { try await source.libraries(for: account, metering: transfer) }
         try await store { try $0.align(present, lease: $1) }
         _ = try await libraries()
-        return Dictionary(present.map { ($0.id, $0.head) }, uniquingKeysWith: { first, _ in first })
+        let heads = Dictionary(present.map { ($0.id, $0.head) }, uniquingKeysWith: { first, _ in first })
+        consent.heads = heads
+        return heads
     }
 
     /// Les bibliothèques telles que la base les garde, montrées au passage.

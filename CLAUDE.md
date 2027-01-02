@@ -54,8 +54,8 @@ et la minuterie hors AVFoundation (`Data/LyricsRepository.swift`, `Data/SidecarL
 sont dans `Model/`), et la copie du catalogue hors de sa vraie base
 (`Data/CatalogCopyRepository.swift`, `Data/InMemoryCatalogCopyRepository.swift`,
 `Data/CatalogCopyStore.swift`, qui importe `Observation` lui-même, `Data/CatalogCopyRound.swift`,
-`Data/NetworkLink.swift`, `Server/CatalogCopyPayload.swift` ; ses types dans
-`Model/CatalogCopy.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+`Data/CatalogSurveyConsent.swift`, `Data/NetworkLink.swift`, `Server/CatalogCopyPayload.swift` ; ses
+types dans `Model/CatalogCopy.swift` et `Model/CatalogSurveyVolume.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -101,6 +101,7 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/UI/Components/SillageRules.swift WaveFlow/UI/Components/SymbolBreath.swift \
   WaveFlow/Data/CatalogCopyRepository.swift WaveFlow/Data/InMemoryCatalogCopyRepository.swift \
   WaveFlow/Data/CatalogCopyStore.swift WaveFlow/Data/CatalogCopyRound.swift \
+  WaveFlow/Data/CatalogSurveyConsent.swift \
   WaveFlow/Data/NetworkLink.swift WaveFlow/Server/CatalogCopyPayload.swift
 ```
 
@@ -603,7 +604,7 @@ fois par `WaveFlowApp`, la tient à jour par tournées (`CatalogCopyRound`), une
 d'événements** de chaque bibliothèque, sur tout réseau, à l'ouverture du compte et à celle de la
 Bibliothèque si la dernière relève a plus de quinze minutes ; un **relevé complet**, par pages de
 500, sur un réseau ni cher ni en données réduites **seulement** — la requête d'une page le refuse
-elle-même (`OutgoingRequest.refusesMeteredNetworks`). La tête du flux se lit avant et après le
+elle-même (`OutgoingRequest.refusesMeteredNetworks`) —, hors de l'accord décrit plus bas. La tête du flux se lit avant et après le
 relevé : si elle a bougé, il se refait, trois essais au plus. Un relevé s'écrit dans un **brouillon**
 que rien ne lit et que `publish` échange d'un bloc avec la copie : une bibliothèque ne montre jamais
 un relevé partiel, et un échec ne vide rien. Une panne ne se retente que sous une autre **occasion**
@@ -614,6 +615,14 @@ pas mot pour mot celles du code se recréent vides, donc changer une table coût
 chaque installation. Rien de l'utilisateur ne s'y range jamais. Une déconnexion la garde ;
 l'effacement du compte l'emporte (`PersonalDataStore.eraseData`), et toute écriture porte un
 `CatalogCopyLease` que l'effacement périme.
+**Relever sur un réseau facturé** se demande (`surveyNow()`) : une estimation, bornée à 1 Mo, pose une
+demande dans l'état ; `accept(_:)` lui donne un **accord** (`CatalogSurveyConsent`), en mémoire
+seulement, qui vaut pour ses relevés jusqu'à ce qu'ils aboutissent, pannes et reprises comprises, et
+s'arrête entre deux pages au **plafond** (1,5 fois l'estimation, 5 Mo au moins) pour redemander sur
+ce qui reste. Une lecture à qui l'on passe un `CatalogTransfer` accepte le forfait et y compte ses
+octets **compressés**, lus dans les métriques de la tâche (`ResponseMeter`) : ce que `URLSession`
+livre, `countOfBytesReceived` compris, est déjà décompressé. Sous l'accord, la page se taille sur ce
+qui reste, et la fin d'une liste est une page plus courte que le `limit` **demandé**, pas que 500.
 
 ## Paroles et minuterie de veille
 
@@ -738,7 +747,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-quatorze suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-seize suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -839,7 +848,9 @@ flux rattrapé, trop ancien ou derrière la copie, compte changé ou effacé pen
 serveur est `CatalogCopyServer`), `CatalogCopyPayloadTests` (les corps du serveur, champ pour champ),
 `NetworkLinkRuleTests` (ce qu'est un réseau facturé, et un autre réseau) et
 `InMemoryCatalogCopyRepositoryTests`, qui tient `CatalogCopyContract`, le contrat commun aux deux
-bases.
+bases, puis `CatalogSurveyVolumeTests` (plafond, taille de page, poids des lignes, ce qui reste) et
+`CatalogSurveyConsentTests` (estimation et son budget, demande remplacée ou périmée, accord qui survit
+à une panne et finit avec ses relevés, plafond entre deux pages, rien de compté sur un réseau libre).
 
 Vingt-huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
@@ -881,7 +892,8 @@ demande d'accès au réseau local, déclaration de chiffrement, iPhone seul, ic�
 ressources de l'écran de lancement présentes),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
 `SyncClientTests`, `AccountErasureTests`, `ScrobbleClientTests` et `CatalogCopyClientTests` (interception par `URLProtocol`, via le helper commun
-`StubServer` — lui aussi exclu, c'est un outil et non une suite).
+`StubServer` — lui aussi exclu, c'est un outil et non une suite ; `LoopbackServer`, exclu de même, est
+un vrai serveur gzip sur la boucle locale, pour ce que `URLProtocol` ne mesure pas : les octets reçus).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests
 réseau tournent donc en parallèle sans se voir. Ne pas revenir à un emplacement statique partagé,

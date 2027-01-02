@@ -8,7 +8,7 @@ import Testing
 struct CatalogCopyPayloadTests {
 
     @Test func readsASongWithAllItsCredits() throws {
-        let page = try CatalogListPayload.page(of: .songs, in: Data("[\(song())]".utf8))
+        let page = try page(of: .songs, in: Data("[\(song())]".utf8))
 
         let copied = try #require(page.records.songs.first)
         #expect(page.count == 1)
@@ -27,14 +27,54 @@ struct CatalogCopyPayloadTests {
     /// Un autre fichier d'un titre : compté, pour que l'`offset` avance, mais
     /// pas gardé (C2).
     @Test func anotherVersionIsCountedButNotKept() throws {
-        let page = try CatalogListPayload.page(of: .songs, in: Data("[\(song("s1-bis", versionOf: "\"s1\"")), \(song())]".utf8))
+        let page = try page(of: .songs, in: Data("[\(song("s1-bis", versionOf: "\"s1\"")), \(song())]".utf8))
 
         #expect(page.count == 2)
         #expect(page.records.songs.map(\.id) == ["s1"])
     }
 
+    /// Chaque ligne pèse sa taille, au taux de compression de la page : ni
+    /// virgule, ni blanc entre deux lignes, ni accolade d'une chaîne n'y
+    /// changent rien.
+    @Test func weighsEachRowAtThePagesRate() throws {
+        let rows = [
+            #"{"id": "a1", "library_id": "lib", "name": "A }],[ \"\\"}"#,
+            #"{"id":"a2","library_id":"lib","name":"É","roles":["x","y"]}"#,
+        ]
+        let body = Data("[ \(rows[0]) ,\n\(rows[1])]".utf8)
+        #expect(CatalogListPayload.rowSizes(in: body) == rows.map(\.utf8.count))
+        #expect(CatalogListPayload.rowSizes(in: Data("[ ]".utf8)).isEmpty)
+
+        let page = try CatalogListPayload.page(of: .artists, in: body, received: Int64(body.count) / 2)
+
+        let rate = Double(body.count / 2) / Double(body.count)
+        #expect(page.weight.rows == 2)
+        #expect(page.weight.total == Double(rows[0].utf8.count + rows[1].utf8.count) * rate)
+        #expect(page.weight.heaviest == Double(rows.map(\.utf8.count).max()!) * rate)
+    }
+
+    @Test func countsTheSongsOfTheFolders() throws {
+        func count(_ json: String) throws -> Int {
+            try JSONDecoder().decode(LibraryFoldersPayload.self, from: Data(json.utf8)).songCount
+        }
+        #expect(try count(#"{"folders": [{"id": "f", "track_count": 4}, {"track_count": 5}], "unfiled_track_count": 3}"#) == 12)
+        // Un compte manquant ou absurde n'est pas une petite bibliothèque.
+        for json in [
+            #"{"folders": []}"#,
+            #"{"unfiled_track_count": 3}"#,
+            #"{"folders": [{"track_count": -4}], "unfiled_track_count": 9}"#,
+            #"{"folders": [{"track_count": 9223372036854775807}], "unfiled_track_count": 9}"#,
+        ] {
+            #expect(throws: DecodingError.self, "\(json)") { try count(json) }
+        }
+    }
+
+    private func page(of list: CatalogList, in body: Data) throws -> CatalogRecordsPage {
+        try CatalogListPayload.page(of: list, in: body, received: Int64(body.count))
+    }
+
     @Test func readsAlbumsAndArtists() throws {
-        let albums = try CatalogListPayload.page(of: .albums, in: Data("""
+        let albums = try page(of: .albums, in: Data("""
             [{"id": "al1", "library_id": "lib", "title": "IM NAYEON", "artist": "NAYEON", "artist_id": "a1",
               "artists": [{"id": "a1", "name": "NAYEON"}, {"id": "a2", "name": "Felix"}], "year": 2022,
               "song_count": 7, "duration_ms": 1, "release_group": "ep", "created_at": 5, "artwork_hash": "h"}]
@@ -45,7 +85,7 @@ struct CatalogCopyPayloadTests {
         #expect(album.addedAtMs == 5)
         #expect(album.libraryID == "lib")
 
-        let artists = try CatalogListPayload.page(of: .artists, in: Data("""
+        let artists = try page(of: .artists, in: Data("""
             [{"id": "a1", "library_id": "lib", "name": "NAYEON", "artwork_hash": null, "album_count": 1}]
             """.utf8))
         #expect(artists.records.artists == [CopiedArtist(id: "a1", libraryID: "lib", name: "NAYEON", artworkHash: nil)])

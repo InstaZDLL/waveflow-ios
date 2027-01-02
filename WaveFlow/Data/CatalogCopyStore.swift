@@ -15,7 +15,12 @@ nonisolated struct CatalogCopyState: Equatable, Sendable {
         let isPaused: Bool
     }
 
-    enum Activity: Equatable, Sendable { case idle, events, survey }
+    enum Activity: Equatable, Sendable {
+        case idle, events, survey
+
+        /// Ce qui précède une confirmation.
+        case estimate
+    }
 
     enum Failure: Equatable, Sendable {
         /// Le serveur ne se joint pas, ou a répondu ce qu'on ne sait pas lire.
@@ -33,6 +38,22 @@ nonisolated struct CatalogCopyState: Equatable, Sendable {
     var link = NetworkLink.absent
     var activity = Activity.idle
     var failure: Failure?
+
+    /// La confirmation qui attend une réponse.
+    var surveyRequest: CatalogSurveyRequest?
+
+    /// Vrai tant qu'un relevé accepté n'a pas abouti.
+    var isUnderAgreement = false
+
+    /// Vrai si « Relever maintenant » a de quoi servir (Q8, Q11) : un relevé
+    /// complet attend un réseau non facturé, et l'appareil en a un, facturé.
+    var canSurveyNow: Bool {
+        link == .metered
+            && libraries?.contains(where: \.needsSurvey) == true
+            && surveyRequest == nil
+            && !isUnderAgreement
+            && activity != .estimate
+    }
 }
 
 /// Le moment où une requête part : le réseau, et le nombre de retours de
@@ -61,7 +82,8 @@ nonisolated struct CatalogCopyUnavailable: Error {
 
 /// La copie du catalogue du compte ouvert, tenue à jour : par le flux
 /// d'événements sur tout réseau, par des relevés complets sur un réseau non
-/// facturé seulement.
+/// facturé, ou facturé si l'utilisateur l'a accepté après une estimation
+/// ([surveyNow()]).
 ///
 /// Les règles sont U13 à U15 et C1 à C7 d'Android
 /// (`../waveflow-android/docs/bibliotheque-unifiee.md`) ; ce qu'iOS adapte est
@@ -90,9 +112,15 @@ final class CatalogCopyStore {
             let occasion: CatalogCopyOccasion
             /// Vrai si la relève par le flux reste à refaire.
             let wantsEvents: Bool
+            /// Vrai si c'est une estimation qui a échoué : seul « Réessayer » la
+            /// relance.
+            var wantsEstimate = false
         }
 
         var wantsEvents = false
+
+        /// « Relever maintenant » attend son estimation, ou elle est en cours.
+        var wantsEstimate = false
 
         /// Le début de la dernière relève par le flux, au sens du seuil de U14.
         var lastEvents: Duration?
@@ -110,6 +138,7 @@ final class CatalogCopyStore {
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var memory = Memory()
     @ObservationIgnored private var attempts = CatalogSurveyAttempts()
+    @ObservationIgnored private var consent = CatalogSurveyConsent()
     @ObservationIgnored private var occasion = CatalogCopyOccasion()
     @ObservationIgnored private var isWatchingNetwork = false
     @ObservationIgnored private var isInBackground = false
@@ -152,6 +181,7 @@ final class CatalogCopyStore {
         memory = Memory()
         memory.wantsEvents = next != nil
         attempts = CatalogSurveyAttempts()
+        consent = CatalogSurveyConsent { [weak self] in self?.show($0) }
         state = CatalogCopyState(account: next, link: occasion.link.link)
         watchNetwork(next != nil)
         wake()
@@ -180,13 +210,63 @@ final class CatalogCopyStore {
         wake()
     }
 
-    /// « Réessayer » : relance ce qui a échoué, et la relève par le flux avec.
+    /// « Réessayer » : relance ce qui a échoué. C'est l'estimation seule quand
+    /// c'est elle ; sinon la relève par le flux part avec.
     func retry() {
         guard state.account != nil else { return }
-        memory.wantsEvents = true
+        let failure = memory.failure
+        let isEstimate = failure?.wantsEstimate == true
+        memory.wantsEstimate = memory.wantsEstimate || isEstimate
+        memory.wantsEvents = memory.wantsEvents || !isEstimate || failure?.wantsEvents == true
         forgetFailure()
         wake()
     }
+
+    // MARK: - Relever sur un réseau facturé
+
+    /// « Relever maintenant » : estime le volume, puis pose une demande dans
+    /// l'état (U14). Rien ne se relève avant [accept(_:)], sauf si le réseau
+    /// n'est plus facturé quand vient le tour de l'estimation : le relevé part
+    /// alors sans elle. Un second appui n'en lance pas une deuxième.
+    func surveyNow() {
+        guard state.account != nil, consent.agreement == nil, consent.request == nil else { return }
+        dropFailure()
+        memory.wantsEstimate = true
+        wake()
+    }
+
+    /// Donne l'accord que `request` propose. Une demande remplacée, déjà
+    /// répondue ou d'une session fermée ne donne rien.
+    @discardableResult
+    func accept(_ request: CatalogSurveyRequest) -> Bool {
+        guard consent.accept(request) else { return false }
+        attempts.allow(request.libraries)
+        dropFailure()
+        wake()
+        return true
+    }
+
+    /// Referme `request` : les relevés attendent toujours un réseau non facturé.
+    func decline(_ request: CatalogSurveyRequest) { consent.decline(request) }
+
+    /// Oublie la panne sans refaire la relève par le flux qu'elle a pu
+    /// emporter : l'utilisateur a demandé autre chose, qu'un flux en panne ne
+    /// doit pas bloquer. La prochaine ouverture de la Bibliothèque la refera.
+    private func dropFailure() {
+        if memory.failure?.wantsEvents == true { memory.lastEvents = nil }
+        forgetFailure()
+    }
+
+    private func show(_ consent: CatalogSurveyConsent) {
+        // Celui d'une session d'avant, que sa tournée finit de tenir. Garde non
+        // éprouvée : cette tournée s'arrête avant d'y toucher.
+        guard consent === self.consent else { return }
+        if state.surveyRequest != consent.request { state.surveyRequest = consent.request }
+        let isUnderAgreement = consent.agreement != nil
+        if state.isUnderAgreement != isUnderAgreement { state.isUnderAgreement = isUnderAgreement }
+    }
+
+    // MARK: - Réseau
 
     /// Sans session, rien n'attend le réseau : il ne se suit pas.
     private func watchNetwork(_ isNeeded: Bool) {
@@ -231,27 +311,35 @@ final class CatalogCopyStore {
         let session = session
         let start = occasion
         // Une panne d'une autre occasion se retente ; celle de celle-ci tient.
+        var isHeldByFailure = memory.failure != nil
         if let failure = memory.failure, failure.occasion != start {
             memory.wantsEvents = memory.wantsEvents || failure.wantsEvents
-            forgetFailure()
+            isHeldByFailure = false
+            // Celle d'une estimation reste dite, elle que rien ne relance :
+            // la confirmation s'ouvrirait longtemps après l'appui.
+            if !failure.wantsEstimate { forgetFailure() }
         }
         // Prise en une fois : une demande reçue pendant la tournée en vaut une
         // autre.
         var wantsEvents = memory.wantsEvents
         memory.wantsEvents = false
+        // Celle-ci reste voulue jusqu'à son issue : un second appui n'en lance
+        // pas une autre.
+        var wantsEstimate = memory.wantsEstimate
 
         let round = CatalogCopyRound(
             account: account,
             source: source,
             repository: repository,
             attempts: attempts,
+            consent: consent,
             occasion: { [self] in occasion },
             isCurrent: { [self] in self.session == session },
             onLibraries: { [self] in show($0) },
         )
         do {
             let hasSurvey = try await round.hasSurveyToRun()
-            if wantsEvents || (hasSurvey && memory.failure == nil) {
+            if wantsEvents || wantsEstimate || (hasSurvey && !isHeldByFailure) {
                 guard occasion.link.link != .absent else { throw CatalogCopyStop.network }
                 if wantsEvents {
                     memory.lastEvents = now()
@@ -260,11 +348,26 @@ final class CatalogCopyStore {
                     try await round.followEvents()
                     wantsEvents = false
                 }
-                try await round.runSurveys { [self] in state.activity = .survey }
+                // Le réseau a pu changer pendant le flux.
+                if wantsEstimate, occasion.link.link == .absent { throw CatalogCopyStop.network }
+                if wantsEstimate, occasion.link.link == .metered {
+                    state.activity = .estimate
+                    let request = try await round.estimate()
+                    guard self.session == session else { throw CatalogCopyStop.session }
+                    memory.wantsEstimate = false
+                    consent.ask(request)
+                } else {
+                    // Un appui reçu pendant ces relevés en demande une autre.
+                    if wantsEstimate { memory.wantsEstimate = false }
+                    wantsEstimate = false
+                    try await round.runSurveys { [self] in state.activity = .survey }
+                }
                 if self.session == session { forgetFailure() }
             }
         } catch {
-            if self.session == session { settle(error, of: round, from: start, wantsEvents: wantsEvents) }
+            if self.session == session {
+                settle(error, of: round, from: start, wantsEvents: wantsEvents, wantsEstimate: wantsEstimate)
+            }
         }
         if self.session == session, state.activity != .idle { state.activity = .idle }
     }
@@ -274,8 +377,15 @@ final class CatalogCopyStore {
         of round: CatalogCopyRound,
         from start: CatalogCopyOccasion,
         wantsEvents: Bool,
+        wantsEstimate: Bool,
     ) {
+        if wantsEstimate { memory.wantsEstimate = false }
         switch error {
+        case CatalogCopyStop.network where wantsEstimate:
+            // Le réseau a manqué à l'estimation : elle ne l'attend pas, et le
+            // dit.
+            memory.wantsEvents = memory.wantsEvents || wantsEvents
+            fail(.server, at: round.lastOccasion ?? start, wantsEvents: wantsEvents, wantsEstimate: true)
         case CatalogCopyStop.network, CatalogCopyStop.session, is CancellationError, is CatalogCopyErased:
             // Ce qui restait attend un réveil : le réseau qui revient, le
             // compte qui change. Aucun n'est demandé d'ici.
@@ -284,15 +394,30 @@ final class CatalogCopyStore {
             // L'occasion de la dernière requête, pas celle où sa réponse est
             // arrivée : elle a pu changer entre les deux (C7).
             let cause: CatalogCopyState.Failure = error is CatalogCopyUnavailable ? .device : .server
-            memory.failure = Memory.Failure(
-                cause: cause,
-                occasion: round.lastOccasion ?? start,
+            fail(
+                cause,
+                at: round.lastOccasion ?? start,
                 // Une base abîmée repart vide : seule la relève par le flux y
                 // remet les bibliothèques (C1).
                 wantsEvents: wantsEvents || cause == .device,
+                wantsEstimate: wantsEstimate,
             )
-            state.failure = cause
         }
+    }
+
+    private func fail(
+        _ cause: CatalogCopyState.Failure,
+        at occasion: CatalogCopyOccasion,
+        wantsEvents: Bool,
+        wantsEstimate: Bool,
+    ) {
+        memory.failure = Memory.Failure(
+            cause: cause,
+            occasion: occasion,
+            wantsEvents: wantsEvents,
+            wantsEstimate: wantsEstimate,
+        )
+        state.failure = cause
     }
 
     private func forgetFailure() {

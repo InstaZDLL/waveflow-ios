@@ -204,19 +204,97 @@ nonisolated struct LibraryEventsPayload: Decodable, Sendable {
 /// Une page d'une liste du catalogue, lue pour la copie.
 nonisolated enum CatalogListPayload {
 
-    static func page(of list: CatalogList, in body: Data) throws -> CatalogRecordsPage {
+    /// - Parameter received: ce que `body` a pesé sur le réseau, compressé.
+    static func page(of list: CatalogList, in body: Data, received: Int64) throws -> CatalogRecordsPage {
         let decoder = JSONDecoder()
+        func page(_ records: CatalogRecords, _ count: Int) -> CatalogRecordsPage {
+            let weight = CatalogPageWeight(sizes: rowSizes(in: body), body: body.count, received: received)
+            return CatalogRecordsPage(records: records, count: count, weight: weight)
+        }
         switch list {
         case .songs:
             let rows = try decoder.decode([CopiedSongPayload].self, from: body)
-            return CatalogRecordsPage(records: CatalogRecords(songs: rows.compactMap(\.copied)), count: rows.count)
+            return page(CatalogRecords(songs: rows.compactMap(\.copied)), rows.count)
         case .albums:
             let rows = try decoder.decode([CopiedAlbumPayload].self, from: body)
-            return CatalogRecordsPage(records: CatalogRecords(albums: rows.map(\.copied)), count: rows.count)
+            return page(CatalogRecords(albums: rows.map(\.copied)), rows.count)
         case .artists:
             let rows = try decoder.decode([CopiedArtistPayload].self, from: body)
-            return CatalogRecordsPage(records: CatalogRecords(artists: rows.map(\.copied)), count: rows.count)
+            return page(CatalogRecords(artists: rows.map(\.copied)), rows.count)
         }
+    }
+
+    /// La taille de chaque élément du tableau `body`, en octets. Le corps vient
+    /// d'être décodé, il est donc bien formé : suivre les chaînes et la
+    /// profondeur suffit, sans décoder chaque ligne une seconde fois.
+    static func rowSizes(in body: Data) -> [Int] {
+        var sizes: [Int] = []
+        var depth = 0, size = 0
+        var isInString = false, isEscaped = false
+        for byte in body {
+            if isInString {
+                size += 1
+                if isEscaped { isEscaped = false }
+                else if byte == UInt8(ascii: "\\") { isEscaped = true }
+                else if byte == UInt8(ascii: "\"") { isInString = false }
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "["), UInt8(ascii: "{"):
+                if depth > 0 { size += 1 }
+                depth += 1
+            case UInt8(ascii: "]"), UInt8(ascii: "}"):
+                depth -= 1
+                if depth > 0 { size += 1 }
+            case UInt8(ascii: ",") where depth == 1:
+                sizes.append(size)
+                size = 0
+            case UInt8(ascii: " "), UInt8(ascii: "\n"), UInt8(ascii: "\r"), UInt8(ascii: "\t"):
+                // Hors d'une chaîne, du blanc entre deux lignes n'est d'aucune.
+                if depth > 1 { size += 1 }
+            default:
+                size += 1
+                isInString = byte == UInt8(ascii: "\"")
+            }
+        }
+        if size > 0 { sizes.append(size) }
+        return sizes
+    }
+}
+
+/// `FiledTree`, dont seuls les comptes servent : leur somme est le nombre de
+/// titres de la bibliothèque.
+nonisolated struct LibraryFoldersPayload: Decodable, Sendable {
+
+    let songCount: Int
+
+    private struct Folder: Decodable {
+        let songCount: Int
+
+        enum CodingKeys: String, CodingKey { case songCount = "track_count" }
+    }
+
+    /// Les deux champs sont exigés : manquants, l'estimation annoncerait moins
+    /// que ce que le relevé coûtera.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let folders = try container.decode([Folder].self, forKey: .folders)
+        var total = try container.decode(Int.self, forKey: .unfiled)
+        var isReadable = total >= 0
+        for folder in folders {
+            let (sum, overflows) = total.addingReportingOverflow(folder.songCount)
+            isReadable = isReadable && folder.songCount >= 0 && !overflows
+            total = sum
+        }
+        guard isReadable else {
+            throw DecodingError.dataCorruptedError(forKey: .folders, in: container, debugDescription: "Comptes illisibles.")
+        }
+        songCount = total
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case folders
+        case unfiled = "unfiled_track_count"
     }
 }
 

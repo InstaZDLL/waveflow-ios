@@ -164,10 +164,11 @@ nonisolated struct RemoteLibrary: Hashable, Sendable {
 
 /// Une page d'une liste. `count` compte les lignes **reçues**, celles que la
 /// copie ne garde pas comprises : c'est lui qui avance l'`offset`, et qui dit
-/// la fin.
+/// la fin. `weight` les compte toutes aussi.
 nonisolated struct CatalogRecordsPage: Equatable, Sendable {
     let records: CatalogRecords
     let count: Int
+    let weight: CatalogPageWeight
 }
 
 /// Une page du flux d'événements d'une bibliothèque.
@@ -287,23 +288,39 @@ nonisolated struct CatalogCopy: Equatable, Sendable {
 /// panne de réseau reste une `URLError`, et une session qui n'est plus celle de
 /// `account` lève `CancellationError`, qu'elle ait changé avant ou pendant la
 /// requête.
+///
+/// Une lecture à qui l'on donne un `CatalogTransfer` y ajoute ce qu'elle reçoit,
+/// échec compris, et lève `CatalogTransfer.Exceeded` si sa réponse passe le
+/// budget.
 @MainActor
 protocol CatalogCopySource: AnyObject {
 
     /// `GET /api/v2/libraries` : les bibliothèques du compte et leur tête.
-    func libraries(for account: CatalogAccount) async throws -> [RemoteLibrary]
+    func libraries(for account: CatalogAccount, metering transfer: CatalogTransfer?) async throws -> [RemoteLibrary]
 
-    /// Une page d'une liste d'une bibliothèque, pour un relevé complet.
+    /// `GET /api/v2/libraries/{id}/folders` : le nombre exact de titres que
+    /// rendra la liste de cette bibliothèque. Aucune autre route ne le donne.
+    func songCount(
+        inLibrary id: String,
+        for account: CatalogAccount,
+        metering transfer: CatalogTransfer?,
+    ) async throws -> Int
+
+    /// Une page d'une liste d'une bibliothèque, ou de toutes celles du compte
+    /// si `id` est `nil` : l'échantillon de l'estimation.
     ///
-    /// - Throws: [MeteredNetworkRefused] si seul un réseau facturé la
-    ///   porterait (U14) : le système tient la règle au moment de l'envoi, pas
-    ///   seulement le dernier état vu du réseau.
+    /// - Parameter transfer: `nil`, la page refuse un réseau facturé. En donner
+    ///   un, c'est accepter de le payer.
+    /// - Throws: [MeteredNetworkRefused] si seul un réseau facturé porterait
+    ///   une page qui le refuse (U14) : le système tient la règle au moment de
+    ///   l'envoi, pas seulement le dernier état vu du réseau.
     func page(
         of list: CatalogList,
-        inLibrary id: String,
+        inLibrary id: String?,
         offset: Int,
         limit: Int,
         for account: CatalogAccount,
+        metering transfer: CatalogTransfer?,
     ) async throws -> CatalogRecordsPage
 
     /// `GET /api/v2/libraries/{id}/events`, après `cursor`.
