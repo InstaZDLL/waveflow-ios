@@ -77,6 +77,8 @@ let package = Package(
                 "RemoteBookmarkTests.swift",
                 "SyncClientTests.swift",
                 "SwiftDataPersonalDataRepositoryTests.swift",
+                "SQLiteCatalogCopyRepositoryTests.swift",
+                "CatalogCopyClientTests.swift",
                 "ScrobbleClientTests.swift",
                 "RemoteScrobbleTests.swift",
                 "RemoteQueueTests.swift",

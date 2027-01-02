@@ -7,8 +7,10 @@ import Foundation
 /// à chaque appel, pour ne jamais en présenter une que la connexion aurait
 /// remplacée.
 ///
-/// Aucun `library_id` n'est envoyé : le serveur rend alors tout ce que le
-/// compte peut voir, toutes bibliothèques confondues, comme Android.
+/// Les listes des écrans n'envoient aucun `library_id` : le serveur rend alors
+/// tout ce que le compte peut voir, toutes bibliothèques confondues, comme
+/// Android. La copie du catalogue, elle, se lit une bibliothèque à la fois
+/// (`CatalogCopyClient.swift`).
 final class CatalogClient: CatalogSource {
 
     private let connection: ServerConnection
@@ -323,6 +325,10 @@ final class CatalogClient: CatalogSource {
         request.httpMethod = method
         request.setValue("Bearer \(connection.session.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if outgoing.refusesMeteredNetworks {
+            request.allowsExpensiveNetworkAccess = false
+            request.allowsConstrainedNetworkAccess = false
+        }
         for (field, value) in outgoing.headers {
             request.setValue(value, forHTTPHeaderField: field)
         }
@@ -354,6 +360,8 @@ final class CatalogClient: CatalogSource {
             // Une tâche annulée — l'écran est parti — n'est pas une panne de
             // réseau, et ne doit pas s'afficher comme telle.
             throw CancellationError()
+        } catch let error as URLError where outgoing.refusesMeteredNetworks && Self.isMeteredRefusal(error) {
+            throw MeteredNetworkRefused()
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -389,7 +397,15 @@ final class CatalogClient: CatalogSource {
             guard status == 204 else { throw ServerError.unexpected(status: status, code: nil) }
             return none
         }
+        if let raw = RawBody(data: data) as? Payload { return raw }
         return try JSONDecoder().decode(Payload.self, from: data)
+    }
+
+    /// Vrai si le système a refusé la requête parce que seul un réseau facturé
+    /// l'aurait portée (`refusesMeteredNetworks`) : un réseau existe, le
+    /// serveur n'y est pour rien.
+    nonisolated static func isMeteredRefusal(_ error: URLError) -> Bool {
+        error.networkUnavailableReason == .expensive || error.networkUnavailableReason == .constrained
     }
 
     /// La réponse à `request`, son corps limité à `limit` octets : `nil` à sa

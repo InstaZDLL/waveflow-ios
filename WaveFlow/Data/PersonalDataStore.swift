@@ -54,6 +54,7 @@ final class PersonalDataStore {
 
     @ObservationIgnored private let source: any PersonalDataSource
     @ObservationIgnored private let repository: any PersonalDataRepository
+    @ObservationIgnored private let catalogCopies: (any CatalogCopyRepository)?
     @ObservationIgnored private let retryPause: (Duration) async throws -> Void
 
     /// Ce que garde le compte ouvert, tel qu'il est sur disque : l'écran le
@@ -114,16 +115,20 @@ final class PersonalDataStore {
     static let minRetryDelay = Duration.seconds(30)
     static let maxRetryDelay = Duration.seconds(30 * 60)
 
+    /// - Parameter catalogCopies: les copies du catalogue, qui ont leur propre
+    ///   base ; celle d'un compte part avec ses données ([eraseData(of:openings:)]).
     /// - Parameter retryPause: l'attente d'avant une nouvelle tournée de la
     ///   file, après un échec. Elle doit lever `CancellationError` quand sa
     ///   tâche est annulée, comme `Task.sleep` : un réveil l'interrompt.
     init(
         source: any PersonalDataSource,
         repository: any PersonalDataRepository,
+        catalogCopies: (any CatalogCopyRepository)? = nil,
         retryPause: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     ) {
         self.source = source
         self.repository = repository
+        self.catalogCopies = catalogCopies
         self.retryPause = retryPause
     }
 
@@ -840,8 +845,9 @@ final class PersonalDataStore {
         openingCounts[account.storageKey, default: 0]
     }
 
-    /// Efface tout ce que `account` garde sur l'appareil — curseur,
-    /// projection et écritures en attente —, et lui seul (D8 bis).
+    /// Efface tout ce que `account` garde sur l'appareil — la copie du
+    /// catalogue, puis curseur, projection et écritures en attente —, et lui
+    /// seul (D8 bis).
     ///
     /// La demande vaut pour la session fermée quand le compte avait été
     /// ouvert `openings` fois ([openings(of:)]). S'il est ouvert, ou s'est
@@ -851,12 +857,19 @@ final class PersonalDataStore {
     /// L'époque du compte avance d'abord, même si l'effacement échoue : une
     /// relève en vol jette ce qu'elle a lu, et un signet d'une lecture
     /// commencée avant n'entre plus en file.
+    ///
+    /// Deux bases, donc deux écritures, que l'application peut mourir entre :
+    /// l'effacement entier se reprend alors (D8 ter), et effacer deux fois ne
+    /// coûte rien. Si l'une refuse, l'autre s'efface quand même.
     func eraseData(of account: CatalogAccount, openings: Int) -> PersonalDataErasure {
         let key = account.storageKey
         guard account != self.account, openingCounts[key, default: 0] == openings else { return .abandoned }
         epochs[key, default: 0] += 1
+        let copy = Result { try catalogCopies?.erase(key) }
+        let data = Result { try repository.erase(key) }
         do {
-            try repository.erase(key)
+            try copy.get()
+            try data.get()
             return .erased
         } catch {
             return .failed

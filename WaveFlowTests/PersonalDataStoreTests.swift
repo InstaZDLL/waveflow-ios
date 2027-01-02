@@ -828,6 +828,48 @@ struct PersonalDataStoreTests {
         #expect(store.eraseData(of: first, openings: openings) == .failed)
         #expect(store.epoch(of: first) == 1)
     }
+
+    /// La copie du catalogue a sa base, et part avec les données du compte,
+    /// même si l'une des deux refuse : l'effacement entier est alors à
+    /// reprendre (D8 ter).
+    @Test func erasureTakesTheCatalogCopyAlong() throws {
+        let repository = InMemoryPersonalDataRepository()
+        let copies = InMemoryCatalogCopyRepository()
+        let store = PersonalDataStore(
+            source: InMemoryPersonalDataSource(holder: first),
+            repository: repository,
+            catalogCopies: copies,
+        )
+        func fill() throws {
+            try repository.save(PersonalAccountData(cursor: 4), playlistSongs: .none, for: first.storageKey)
+            let library = RemoteLibrary(id: "lib", name: "Musique", head: 1)
+            try copies.align([library], lease: copies.lease(for: first.storageKey))
+        }
+
+        // La copie refuse : le reste s'efface quand même.
+        try fill()
+        copies.failure = CocoaError(.fileWriteNoPermission)
+        #expect(store.eraseData(of: first, openings: 0) == .failed)
+        #expect(repository.stored(first.storageKey) == nil)
+        copies.failure = nil
+        #expect(try copies.libraries(of: first.storageKey).count == 1)
+
+        // Le reste refuse : la copie s'efface quand même.
+        try fill()
+        repository.writeFailure = CocoaError(.fileWriteNoPermission)
+        #expect(store.eraseData(of: first, openings: 0) == .failed)
+        #expect(try copies.libraries(of: first.storageKey).isEmpty)
+        repository.writeFailure = nil
+
+        // Abandonné, l'effacement ne touche ni l'un ni l'autre.
+        try fill()
+        #expect(store.eraseData(of: first, openings: 3) == .abandoned)
+        #expect(try copies.libraries(of: first.storageKey).count == 1)
+
+        #expect(store.eraseData(of: first, openings: 0) == .erased)
+        #expect(repository.stored(first.storageKey) == nil)
+        #expect(try copies.libraries(of: first.storageKey).isEmpty)
+    }
 }
 
 /// Retient le premier passage jusqu'à [open] ; les suivants passent.
