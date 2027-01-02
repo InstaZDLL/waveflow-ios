@@ -205,6 +205,12 @@ nonisolated struct OutgoingRequest {
     /// (U14).
     var refusesMeteredNetworks: Bool
 
+    /// Compte ce que les réponses pèsent sur le réseau. Une requête comptée ne
+    /// suit pas de redirection, et sa réponse trop grosse lève
+    /// [ResponseTooLarge] même quand son statut est une erreur : c'est son
+    /// budget qui est passé, quoi que le serveur ait eu à dire.
+    var meter: ResponseMeter?
+
     init(
         body: Data? = nil,
         headers: [String: String] = [:],
@@ -215,6 +221,7 @@ nonisolated struct OutgoingRequest {
         refusesRedirects: Bool = false,
         maxResponseBytes: Int? = nil,
         refusesMeteredNetworks: Bool = false,
+        meter: ResponseMeter? = nil,
     ) {
         self.body = body
         self.headers = headers
@@ -225,6 +232,7 @@ nonisolated struct OutgoingRequest {
         self.refusesRedirects = refusesRedirects
         self.maxResponseBytes = maxResponseBytes
         self.refusesMeteredNetworks = refusesMeteredNetworks
+        self.meter = meter
     }
 
     /// L'appelant a retiré la requête avant son envoi.

@@ -12,7 +12,7 @@ fait.
 |---|---|---|
 | L1, le tri commun | `SharedSort`, les ordres du bureau et d'Android | fait |
 | L2, la copie du catalogue et sa relève automatique, sans écran | U13 à U15, C1 à C7 | fait |
-| L3, le relevé sur le forfait : estimation, accord, plafond, sans écran | U14 | à faire |
+| L3, le relevé sur le forfait : estimation, accord, plafond, sans écran | U14, Q8 à Q14 | fait |
 | L4, le filtre et les listes mêlées | | à faire |
 | L5, la recherche | | à faire |
 | L6, l'écran Serveur disparaît | | à faire |
@@ -58,7 +58,7 @@ mots : « cher » (`isExpensive` : cellulaire, partage de connexion) et « mode
 données réduites » (`isConstrained`, que l'utilisateur pose sur un Wi-Fi). L'un
 ou l'autre suffit.
 
-Chaque page d'un relevé complet refuse en plus ces réseaux dans sa propre
+Hors d'un accord (L3, plus bas), chaque page d'un relevé complet refuse en plus ces réseaux dans sa propre
 requête (`allowsExpensiveNetworkAccess`, `allowsConstrainedNetworkAccess`) : le
 réseau peut changer entre le dernier regard et l'envoi. Ce refus
 (`MeteredNetworkRefused`) n'est pas une panne. Le flux d'événements et les
@@ -82,3 +82,45 @@ reprenant.
 
 Le ReplayGain, qu'iOS n'emploie pas encore. L'ajouter est une colonne de plus,
 donc une base recréée et un relevé complet.
+
+## Le relevé sur le forfait (L3)
+
+`CatalogCopyStore.surveyNow()` est « Relever maintenant » : il estime, puis pose
+une demande dans l'état (`surveyRequest`), que `accept(_:)` ou `decline(_:)`
+reçoivent telle quelle. L'estimation, l'accord, le plafond et la taille des pages
+sont ceux d'Android (Q8 à Q14) ; les calculs sont dans `CatalogSurveyVolume`,
+l'accord dans `CatalogSurveyConsent`. Aucun écran ne l'appelle encore : le bouton
+et la confirmation viennent avec L4.
+
+### Compter les octets du forfait
+
+Android compte les octets compressés un à un, pendant qu'ils arrivent.
+`URLSession` ne montre à l'app que des octets déjà décompressés,
+`countOfBytesReceived` compris ; seules les métriques de la tâche, livrées à sa
+fin, disent ce qui est passé sur le réseau (mesuré : 481 987 octets reçus pour
+2 688 890 montrés). Deux conséquences :
+
+- **Le transfert se compte requête par requête** (`ResponseMeter`), échec
+  compris. Une requête partie sur un réseau facturé compte en entier, même si le
+  réseau change avant la fin de sa réponse ; partie sur un réseau libre, elle ne
+  compte pas. Le plafond se vérifiant entre deux pages (Q12), il n'en demande pas
+  plus. L'estimation, elle, compte toutes ses requêtes : si un réseau libre
+  arrive pendant qu'elle court, le relevé part aussitôt après et sa demande se
+  retire.
+- **Le budget d'un Mo de l'estimation (Q14) borne des octets décompressés.** Rien
+  d'autre ne se voit en route, et ils sont toujours plus nombreux que ceux du
+  réseau : le budget n'est donc jamais dépassé, mais une réponse peut s'arrêter
+  plus tôt que sur Android. Il faudrait des milliers de dossiers dans une
+  bibliothèque pour que son nombre de titres manque à la demande.
+
+### Une page qui refuse le forfait, même sous un accord
+
+Partie sur un réseau libre, une page de 500 lignes n'a pas été taillée pour le
+forfait. Android la coupe si le réseau devient facturé en route ; sur iOS, la
+requête refuse elle-même ce réseau, et la page se redemande à la bonne taille.
+
+### Ce qu'un flux en panne ne bloque pas
+
+« Relever maintenant » oublie la panne affichée. Si elle emportait une relève par
+le flux, celle-ci revient à la prochaine ouverture de la Bibliothèque, sans
+attendre les quinze minutes ; Android attend le seuil.

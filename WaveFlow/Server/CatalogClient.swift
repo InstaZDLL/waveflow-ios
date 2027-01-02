@@ -339,9 +339,9 @@ final class CatalogClient: CatalogSource {
         // Juste avant l'envoi, la session obtenue : rien ne part si l'appelant
         // a changé d'avis — une écriture retirée de sa file entre-temps.
         guard outgoing.beforeSending() else { throw OutgoingRequest.Withdrawn() }
-        let refusesRedirects = method != "GET" || outgoing.refusesRedirects
+        let refusesRedirects = method != "GET" || outgoing.refusesRedirects || outgoing.meter != nil
 
-        let delegate = refusesRedirects ? RedirectRefusal.shared : nil
+        let delegate: (any URLSessionTaskDelegate)? = outgoing.meter ?? (refusesRedirects ? RedirectRefusal.shared : nil)
 
         // `nil` : le corps passe la limite de la requête, et n'a pas été gardé.
         let received: Data?
@@ -363,6 +363,8 @@ final class CatalogClient: CatalogSource {
         } catch let error as URLError where outgoing.refusesMeteredNetworks && Self.isMeteredRefusal(error) {
             throw MeteredNetworkRefused()
         }
+
+        if received == nil, outgoing.meter != nil { throw OutgoingRequest.ResponseTooLarge() }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // Un refus au corps trop gros reste ce refus : son statut suffit à le

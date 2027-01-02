@@ -810,10 +810,12 @@ struct CatalogCopyStoreTests {
         network: ManualNetworkLink? = nil,
         now: @escaping () -> Duration = { .zero },
     ) -> CatalogCopyStore {
-        CatalogCopyStore(
+        let network = network ?? ManualNetworkLink()
+        server.network = network
+        return CatalogCopyStore(
             source: server,
             repository: repository,
-            network: network ?? ManualNetworkLink(),
+            network: network,
             now: now,
         )
     }

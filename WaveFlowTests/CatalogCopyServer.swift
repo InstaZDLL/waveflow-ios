@@ -2,18 +2,21 @@ import Foundation
 @testable import WaveFlow
 
 /// Un serveur et ses bibliothèques, vus de la relève de la copie, pour
-/// `CatalogCopyStoreTests`.
+/// `CatalogCopyStoreTests` et `CatalogSurveyConsentTests`.
 ///
 /// Il se comporte comme le vrai là où la relève en dépend : listes triées et
 /// paginées sans total, `limit` refusé au-delà de 500, un flux par
 /// bibliothèque dont la tête survit à la purge, `409` sous elle, un album vide
 /// qui disparaît sans s'annoncer, une relecture qui tait ce que le compte ne
-/// voit pas.
+/// voit pas. Et comme le vrai client : une page qui refuse un réseau facturé, un
+/// transfert compté échec compris, une réponse trop lourde pour son budget.
 final class CatalogCopyServer: CatalogCopySource {
 
     enum Request: Equatable {
         case libraries
         case page(CatalogList, offset: Int, library: String)
+        case songCount(library: String)
+        case sample(CatalogList)
         case events(after: Int64, library: String)
         case records(CatalogRecordIDs)
     }
@@ -53,11 +56,30 @@ final class CatalogCopyServer: CatalogCopySource {
     /// Posé, le flux annonce toujours une suite et rend le curseur reçu.
     var isEventsCursorStuck = false
 
+    /// Le réseau du moment ; `nil`, un réseau libre.
+    var network: ManualNetworkLink?
+
+    /// Ce que pèse une ligne de chaque liste, compressée.
+    var rowWeights: [CatalogList: Int] = [.songs: 400, .albums: 200, .artists: 100]
+
+    /// Ce que pèsent la liste des bibliothèques et l'arbre des dossiers.
+    var librariesWeight: Int64 = 300
+    var foldersWeight: Int64 = 1_000
+
     private(set) var requests: [Request] = []
+
+    /// La taille de chaque page demandée à une bibliothèque, dans l'ordre.
+    private(set) var limits: [Int] = []
+
+    /// Ce que les pages de relevé comptées ont pesé.
+    private(set) var meteredPages: Int64 = 0
 
     init(holder: CatalogAccount) { self.holder = holder }
 
-    func clearRequests() { requests = [] }
+    func clearRequests() {
+        requests = []
+        limits = []
+    }
 
     // MARK: - Écritures d'un administrateur
 
@@ -124,23 +146,43 @@ final class CatalogCopyServer: CatalogCopySource {
 
     // MARK: - CatalogCopySource
 
-    func libraries(for account: CatalogAccount) async throws -> [RemoteLibrary] {
+    func libraries(for account: CatalogAccount, metering transfer: CatalogTransfer?) async throws -> [RemoteLibrary] {
         try await answer(.libraries, for: account)
+        try charge(librariesWeight, to: transfer)
         return libraries.map { RemoteLibrary(id: $0.id, name: $0.name, head: $0.head) }
+    }
+
+    func songCount(
+        inLibrary id: String,
+        for account: CatalogAccount,
+        metering transfer: CatalogTransfer?,
+    ) async throws -> Int {
+        try await answer(.songCount(library: id), for: account)
+        try charge(foldersWeight, to: transfer)
+        guard let library = libraries.first(where: { $0.id == id }) else { throw ServerError.notFound }
+        return library.songs.count
     }
 
     func page(
         of list: CatalogList,
-        inLibrary id: String,
+        inLibrary id: String?,
         offset: Int,
         limit: Int,
         for account: CatalogAccount,
+        metering transfer: CatalogTransfer?,
     ) async throws -> CatalogRecordsPage {
-        try await answer(.page(list, offset: offset, library: id), for: account)
-        guard limit <= 500 else { throw ServerError.validation(message: nil) }
-        guard let library = libraries.first(where: { $0.id == id }) else {
-            return CatalogRecordsPage(records: CatalogRecords(), count: 0)
-        }
+        if transfer == nil, network?.state.link == .metered { throw MeteredNetworkRefused() }
+        if id != nil { limits.append(limit) }
+        try await answer(id.map { .page(list, offset: offset, library: $0) } ?? .sample(list), for: account)
+        guard (1...500).contains(limit) else { throw ServerError.validation(message: nil) }
+        let asked = libraries.filter { id == nil || $0.id == id }
+        let library = Library(
+            id: "",
+            name: "",
+            songs: asked.flatMap(\.songs),
+            albums: asked.flatMap(\.albums),
+            artists: asked.flatMap(\.artists),
+        )
         // Le serveur ne liste que les albums qui ont un titre.
         let filled = Set(library.songs.compactMap(\.song.albumId))
         let records = switch list {
@@ -149,10 +191,15 @@ final class CatalogCopyServer: CatalogCopySource {
             CatalogRecords(albums: Self.slice(library.albums.filter { filled.contains($0.id) }, by: \.id, offset, limit))
         case .artists: CatalogRecords(artists: Self.slice(library.artists, by: \.id, offset, limit))
         }
-        return CatalogRecordsPage(
-            records: offset == 0 ? records + misfiled : records,
-            count: records.songs.count + records.albums.count + records.artists.count,
+        let count = records.songs.count + records.albums.count + records.artists.count
+        let weight = CatalogPageWeight(
+            sizes: Array(repeating: rowWeights[list, default: 0], count: count),
+            body: 1,
+            received: 1,
         )
+        try charge(Int64(weight.total), to: transfer)
+        if id != nil, transfer != nil { meteredPages += Int64(weight.total) }
+        return CatalogRecordsPage(records: offset == 0 ? records + misfiled : records, count: count, weight: weight)
     }
 
     func events(
@@ -183,6 +230,11 @@ final class CatalogCopyServer: CatalogCopySource {
             $0 + CatalogRecords(songs: $1.songs, albums: $1.albums, artists: $1.artists)
         }
         return all.named(in: ids) + intrusion
+    }
+
+    private func charge(_ bytes: Int64, to transfer: CatalogTransfer?) throws {
+        if let remaining = transfer?.remaining, bytes > remaining { throw CatalogTransfer.Exceeded() }
+        transfer?.add(bytes)
     }
 
     private func answer(_ request: Request, for account: CatalogAccount) async throws {
