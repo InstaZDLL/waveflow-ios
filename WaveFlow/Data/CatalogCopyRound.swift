@@ -227,13 +227,10 @@ final class CatalogCopyRound {
         else { return nil }
         for list in CatalogList.allCases {
             while !library[list].isDone {
-                // Le réseau a changé entre deux pages : le relevé attend, et
-                // reprendra à cette ligne.
-                switch occasion().link.link {
-                case .absent: throw CatalogCopyStop.network
-                case .metered: return nil
-                case .free: library = try await readPage(of: list, in: library)
-                }
+                // Le réseau est devenu facturé entre deux pages : le relevé
+                // attend, et reprendra à cette ligne.
+                if occasion().link.link == .metered { return nil }
+                library = try await readPage(of: list, in: library)
             }
         }
         return library
@@ -295,13 +292,16 @@ final class CatalogCopyRound {
         return libraries
     }
 
-    /// Une requête, tant que la session n'a pas changé. Un échec remonte tel
-    /// quel : [lastOccasion] dit sous quelle occasion elle est partie, et le
+    /// Une requête, tant que la session n'a pas changé. Sans réseau, elle ne
+    /// part pas : elle échouerait comme si le serveur ne répondait pas. Un échec
+    /// remonte tel quel : [lastOccasion] dit sous quelle occasion elle est partie, et le
     /// store retente aussitôt celle que le réseau perdu ou la suspension a
     /// coupée (C7).
     private func ask<Answer>(_ request: () async throws -> Answer) async throws -> Answer {
         guard isCurrent() else { throw CatalogCopyStop.session }
-        lastOccasion = occasion()
+        let start = occasion()
+        guard start.link.link != .absent else { throw CatalogCopyStop.network }
+        lastOccasion = start
         do {
             let answer = try await request()
             guard isCurrent() else { throw CatalogCopyStop.session }

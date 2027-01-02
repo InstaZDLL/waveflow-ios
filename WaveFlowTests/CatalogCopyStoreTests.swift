@@ -516,6 +516,54 @@ struct CatalogCopyStoreTests {
         #expect(try copy().records.songs.count == 1)
     }
 
+    /// Le réseau part pendant une page du flux que le serveur rend quand même :
+    /// elle reste, la suivante ne se demande pas, et rien n'est en panne.
+    @Test func eventsWaitForTheNetworkBetweenPages() async throws {
+        server.fill("lib", songs: 3)
+        await open(makeStore())
+        server.eventsPerPage = 1
+        server.removeSong("lib-s0", from: "lib")
+        server.removeSong("lib-s1", from: "lib")
+        let network = ManualNetworkLink(.metered)
+        server.onRequest = { request in
+            if network.state.link == .absent { throw URLError(.notConnectedToInternet) }
+            if request == .events(after: 0, library: "lib") { network.change(to: .absent) }
+        }
+        let store = makeStore(network: network)
+
+        await open(store)
+
+        #expect(store.state.failure == nil)
+        #expect(!server.requests.contains(.events(after: 1, library: "lib")))
+        #expect(try copy().records.songs.map(\.id) == ["lib-s1", "lib-s2"])
+
+        network.change(to: .metered)
+        await settle(store)
+        #expect(try copy().records.songs.map(\.id) == ["lib-s2"])
+    }
+
+    /// Le même à la fin d'un relevé, avant de relire la tête : tout est lu, il
+    /// ne reste qu'à publier au retour du réseau.
+    @Test func surveyWaitsForTheNetworkToReadTheHeadAgain() async throws {
+        server.fill("lib", songs: 3)
+        let network = ManualNetworkLink(.free)
+        server.onRequest = { request in
+            if network.state.link == .absent { throw URLError(.notConnectedToInternet) }
+            if case .page(.artists, _, _) = request { network.change(to: .absent) }
+        }
+        let store = makeStore(network: network)
+
+        await open(store)
+        #expect(store.state.failure == nil)
+        #expect(try copy().records == CatalogRecords())
+        server.clearRequests()
+
+        network.change(to: .free)
+        await settle(store)
+        #expect(server.requests == [.libraries, .libraries])
+        #expect(try copy().records.songs.count == 3)
+    }
+
     /// Annoncé, mais sa fiche ne revient pas : devenu un autre fichier d'un
     /// autre titre, ou hors de vue (C2).
     @Test func songWithoutARecordLeaves() async throws {
