@@ -198,6 +198,13 @@ nonisolated struct OutgoingRequest {
     /// mémoire.
     var maxResponseBytes: Int?
 
+    /// Vrai : la requête ne part que sur un réseau qu'iOS ne dit ni « cher »
+    /// ni en « mode données réduites » ; sinon elle lève
+    /// [MeteredNetworkRefused]. Pour une page d'un relevé complet du
+    /// catalogue, que le réseau ait changé ou non depuis qu'on l'a regardé
+    /// (U14).
+    var refusesMeteredNetworks: Bool
+
     init(
         body: Data? = nil,
         headers: [String: String] = [:],
@@ -207,6 +214,7 @@ nonisolated struct OutgoingRequest {
         requiresNamedNotFound: Bool = false,
         refusesRedirects: Bool = false,
         maxResponseBytes: Int? = nil,
+        refusesMeteredNetworks: Bool = false,
     ) {
         self.body = body
         self.headers = headers
@@ -216,6 +224,7 @@ nonisolated struct OutgoingRequest {
         self.requiresNamedNotFound = requiresNamedNotFound
         self.refusesRedirects = refusesRedirects
         self.maxResponseBytes = maxResponseBytes
+        self.refusesMeteredNetworks = refusesMeteredNetworks
     }
 
     /// L'appelant a retiré la requête avant son envoi.
@@ -235,4 +244,22 @@ nonisolated private struct WrittenPlaylist: Decodable {
 /// Une réponse sans corps, que rien ne décode : le 204 et lui seul.
 nonisolated struct NoContent: Decodable {
     init() {}
+}
+
+/// Le corps d'une réponse, tel qu'il est arrivé : pour qui le décode hors du
+/// fil principal, où une page de 500 titres se sentirait
+/// (`CatalogCopyClient`).
+nonisolated struct RawBody: Decodable, Sendable {
+
+    let data: Data
+
+    init(data: Data) { self.data = data }
+
+    /// Jamais appelé : `CatalogClient` rend le corps sans le décoder.
+    init(from decoder: any Decoder) throws {
+        throw DecodingError.dataCorrupted(DecodingError.Context(
+            codingPath: decoder.codingPath,
+            debugDescription: "Un corps brut ne se décode pas.",
+        ))
+    }
 }

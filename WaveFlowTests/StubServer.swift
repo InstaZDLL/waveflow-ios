@@ -242,6 +242,7 @@ nonisolated final class StubServer: @unchecked Sendable {
             body: body,
             timeout: request.timeoutInterval,
             cachePolicy: request.cachePolicy,
+            allowsMeteredNetworks: request.allowsExpensiveNetworkAccess || request.allowsConstrainedNetworkAccess,
         )
 
         // Enregistrée et signalée même sans réponse installée : sinon un test
@@ -315,6 +316,10 @@ nonisolated struct ServedRequest: Sendable {
     let body: Data?
     let timeout: TimeInterval
     let cachePolicy: URLRequest.CachePolicy
+
+    /// Vrai si la requête accepte un réseau facturé, ou en mode données
+    /// réduites.
+    let allowsMeteredNetworks: Bool
 }
 
 /// Un `Dictionary` ne sait pas tenir ses valeurs faiblement ; cette boîte, si.

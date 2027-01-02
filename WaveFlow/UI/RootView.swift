@@ -51,6 +51,7 @@ struct RootView: View {
     @Environment(ServerConnection.self) private var serverConnection
     @Environment(CatalogStore.self) private var catalog
     @Environment(PersonalDataStore.self) private var personalData
+    @Environment(CatalogCopyStore.self) private var catalogCopy
     @Environment(ScrobbleStore.self) private var scrobbles
     @Environment(\.scenePhase) private var scenePhase
 
@@ -213,6 +214,7 @@ struct RootView: View {
         // l'accueil : revenue sur un autre onglet, l'application montrerait
         // sinon la suggestion de la veille en rouvrant l'accueil.
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { catalogCopy.enteredBackground() }
             guard phase == .active else { return }
             suggestions.refresh()
             // Au retour au premier plan, une relève (D10) et une tournée de la
@@ -223,6 +225,13 @@ struct RootView: View {
             // Les écoutes aussi : iOS a pu suspendre l'application pendant
             // l'attente qui suit un échec (N12).
             scrobbles.flush()
+            // La copie du catalogue reprend ce que la suspension a coupé ; et
+            // revenir sur la Bibliothèque, c'est l'ouvrir (U14).
+            catalogCopy.returnedToForeground()
+            if showsLibrary { catalogCopy.libraryOpened() }
+        }
+        .onChange(of: showsLibrary) { _, shown in
+            if shown { catalogCopy.libraryOpened() }
         }
         // Le tirage se refait quand la bibliothèque ou l'historique changent —
         // une écoute notée peut changer ce qui se suggère (S9). Ici et non dans
@@ -249,11 +258,17 @@ struct RootView: View {
             // Les écoutes de ce compte partent à son ouverture (N12) ; celles
             // des autres attendent le leur (N3).
             scrobbles.update(account: account)
+            // La copie du catalogue aussi : son ouverture demande une relève
+            // (U14), sa fermeture garde la copie pour son retour (C1).
+            catalogCopy.update(account: account)
             if account == nil { serverPath = [] }
         }
         // Après `fullScreenCover` : le lecteur plein écran le reçoit aussi.
         .environment(\.catalogAccount, catalogAccount)
     }
+
+    /// La Bibliothèque est à l'écran.
+    private var showsLibrary: Bool { source == .local && selectedTab == .library }
 
     /// Le compte de la session : le serveur et l'utilisateur, sans le jeton,
     /// qu'un rafraîchissement change sans changer de compte.

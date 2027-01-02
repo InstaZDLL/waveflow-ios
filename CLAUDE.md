@@ -51,7 +51,11 @@ ses types dans `Model/Scrobbles.swift`), et les paroles
 et la minuterie hors AVFoundation (`Data/LyricsRepository.swift`, `Data/SidecarLyrics.swift`,
 `Server/LyricsPayload.swift`, `UI/Player/LyricsRules.swift`, `UI/Player/LyricsFeed.swift` et
 `Playback/SleepTimer.swift`, ces deux derniers important `Observation` eux-mêmes ; leurs types
-sont dans `Model/`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
+sont dans `Model/`), et la copie du catalogue hors de sa vraie base
+(`Data/CatalogCopyRepository.swift`, `Data/InMemoryCatalogCopyRepository.swift`,
+`Data/CatalogCopyStore.swift`, qui importe `Observation` lui-même, `Data/CatalogCopyRound.swift`,
+`Data/NetworkLink.swift`, `Server/CatalogCopyPayload.swift` ; ses types dans
+`Model/CatalogCopy.swift`), se typecheckent et **s'exécutent** ici. C'est exactement le périmètre des deux premiers
 tests prioritaires du README (`Grouping`, `DurationFormat`) — ils peuvent être écrits et vérifiés
 sans Mac.
 
@@ -94,7 +98,10 @@ swiftc -typecheck -swift-version 5 -default-isolation MainActor \
   WaveFlow/Data/LyricsRepository.swift WaveFlow/Data/SidecarLyrics.swift \
   WaveFlow/Server/LyricsPayload.swift WaveFlow/UI/Player/LyricsRules.swift \
   WaveFlow/UI/Player/LyricsFeed.swift WaveFlow/Playback/SleepTimer.swift \
-  WaveFlow/UI/Components/SillageRules.swift WaveFlow/UI/Components/SymbolBreath.swift
+  WaveFlow/UI/Components/SillageRules.swift WaveFlow/UI/Components/SymbolBreath.swift \
+  WaveFlow/Data/CatalogCopyRepository.swift WaveFlow/Data/InMemoryCatalogCopyRepository.swift \
+  WaveFlow/Data/CatalogCopyStore.swift WaveFlow/Data/CatalogCopyRound.swift \
+  WaveFlow/Data/NetworkLink.swift WaveFlow/Server/CatalogCopyPayload.swift
 ```
 
 Les deux drapeaux reproduisent les réglages du projet Xcode (`SWIFT_VERSION = 5.0`,
@@ -339,7 +346,8 @@ refusé fait oublier la connexion comme ailleurs. Il lit l'adresse et le jeton d
 lecture (`validConnection()`), et une requête dont le serveur ou le compte change pendant qu'elle
 court — déconnexion comprise — devient une annulation, quelle qu'en soit l'issue : ni la réponse,
 ni le refus, ni l'échec du renouvellement n'appartiennent au nouveau compte, et un refus tardif
-ne lance pas son rafraîchissement. Aucun `library_id` n'est envoyé : le serveur rend tout ce que le compte voit.
+ne lance pas son rafraîchissement. Les écrans n'envoient aucun `library_id` : le serveur rend tout
+ce que le compte voit ; seule la copie du catalogue lit une bibliothèque à la fois.
 
 **Les pochettes du serveur** passent par `ServerArtworkLoader`, construit une fois par
 `WaveFlowApp` sur la même `ServerConnection` et posé dans l'environnement (`\.serverArtwork`,
@@ -588,6 +596,25 @@ verrouillé, « précédent » qui rembobine ; en pause, il attend la reprise), 
 sur un saut en avant — le serveur fait expirer l'état à réception + durée + 60 s ; un seul en vol, sans file ni second essai, un `401` jamais rejoué
 (`OutgoingRequest.replaysAfterRefusal`), rien pour une file orpheline.
 
+**La copie du catalogue** est le socle de la bibliothèque unifiée (U13 à U15, C1 à C7 d'Android,
+`../waveflow-android/docs/bibliotheque-unifiee.md` ; `docs/bibliotheque-unifiee-ios.md` dit ce qu'iOS
+adapte et où en sont les lots). Aucun écran ne la montre encore. `CatalogCopyStore`, construit une
+fois par `WaveFlowApp`, la tient à jour par tournées (`CatalogCopyRound`), une à la fois : le **flux
+d'événements** de chaque bibliothèque, sur tout réseau, à l'ouverture du compte et à celle de la
+Bibliothèque si la dernière relève a plus de quinze minutes ; un **relevé complet**, par pages de
+500, sur un réseau ni cher ni en données réduites **seulement** — la requête d'une page le refuse
+elle-même (`OutgoingRequest.refusesMeteredNetworks`). La tête du flux se lit avant et après le
+relevé : si elle a bougé, il se refait, trois essais au plus. Un relevé s'écrit dans un **brouillon**
+que rien ne lit et que `publish` échange d'un bloc avec la copie : une bibliothèque ne montre jamais
+un relevé partiel, et un échec ne vide rien. Une panne ne se retente que sous une autre **occasion**
+(réseau, ou retour d'arrière-plan, iOS coupant les requêtes d'une app suspendue), par
+« Réessayer », ou à l'ouverture de la Bibliothèque passé ce seuil. La base est du SQLite du système (`SQLiteCatalogCopyRepository`,
+`Application Support/CatalogCopy/`), hors sauvegarde et **sans migration** : des tables qui ne sont
+pas mot pour mot celles du code se recréent vides, donc changer une table coûte un relevé complet à
+chaque installation. Rien de l'utilisateur ne s'y range jamais. Une déconnexion la garde ;
+l'effacement du compte l'emporte (`PersonalDataStore.eraseData`), et toute écriture porte un
+`CatalogCopyLease` que l'effacement périme.
+
 ## Paroles et minuterie de veille
 
 Les **paroles** suivent P1 à P19 d'Android (`../waveflow-android/docs/paroles.md`) ;
@@ -711,7 +738,7 @@ Cible de déploiement iOS 26.5 ; le code utilise des API iOS 26 (`tabViewBottomA
 
 ## Tests
 
-Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-dix suites tournent sous Linux :
+Swift Testing (`@Test` / `#expect`), dans `WaveFlowTests/`. Soixante-quatorze suites tournent sous Linux :
 `GroupingTests`, `DurationFormatTests`, `SearchTests`, `PlaylistTests`, `TagNormalizationTests`
 (les helpers de `Song.swift` sur lesquels reposent les identifiants de regroupement),
 `PlaybackQueueTests` (ordre de traversée, aléatoire, répétition), `QueueTrackTests` (un
@@ -806,9 +833,15 @@ la suite Mac, dont l'attente écoute la limite de la suite —, remplacement, an
 tardif qui met en pause, échéance lue dès qu'elle est atteinte, attente annulée avec la
 minuterie, textes), `SymbolBreathTests` (la respiration du W de la marque) et
 `SillageRulesTests` (la pastille entre les durées ou dessous, selon le
-morceau et la taille de texte).
+morceau et la taille de texte). Celles de la copie du catalogue : `CatalogCopyStoreTests` (relevé
+repris, refait quand la tête bouge, en pause après trois essais, réseau facturé, perdu ou en panne,
+flux rattrapé, trop ancien ou derrière la copie, compte changé ou effacé pendant une page ; son
+serveur est `CatalogCopyServer`), `CatalogCopyPayloadTests` (les corps du serveur, champ pour champ),
+`NetworkLinkRuleTests` (ce qu'est un réseau facturé, et un autre réseau) et
+`InMemoryCatalogCopyRepositoryTests`, qui tient `CatalogCopyContract`, le contrat commun aux deux
+bases.
 
-Vingt-six exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
+Vingt-huit exigent un Mac et sont donc listées dans l'`exclude:` de `Tools/LinuxHarness/Package.swift` :
 `SwiftDataPlaylistRepositoryTests`, `SwiftDataPlayHistoryRepositoryTests`,
 `PlaylistPersistenceTests` (dont la migration d'une base écrite avant l'historique),
 `LibraryScannerTests`,
@@ -833,7 +866,9 @@ orpheline sans signal même revenue à son compte et dont l'écoute reste au com
 `RemoteQueueTests` (AVFoundation, la file envoyée au changement de piste, à la pause, en quittant
 l'application et au bout, et celle d'un autre appareil reprise à sa position ou au signet),
 `SwiftDataPersonalDataRepositoryTests` (SwiftData, et l'exclusion des sauvegardes relue sur le
-dossier), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USLT`/`SYLT` en ID3
+dossier), `SQLiteCatalogCopyRepositoryTests` (SQLite, le même contrat que la base en mémoire, puis le
+fichier : relu champ pour champ, recréé s'il est illisible ou d'autres tables, hors sauvegarde,
+supprimé avec le dernier compte), `EmbeddedLyricsReaderTests` (AVFoundation, les paroles des tags : `USLT`/`SYLT` en ID3
 v2.2 à v2.4, `©lyr` en AAC et ALAC, commentaires Vorbis d'un FLAC, sur des fichiers fabriqués
 par le test), `SleepTimerPlaybackTests` (AVFoundation, la minuterie au lecteur : pause à
 l'échéance, échéance gardée au changement de morceau et à la pause, échéance en retard qui arrête le
@@ -845,7 +880,7 @@ exception d'ATS limitée au réseau local et `http` vers Internet refusé par le
 demande d'accès au réseau local, déclaration de chiffrement, iPhone seul, icône principale et
 ressources de l'écran de lancement présentes),
 `AuthClientTests`, `ServerConnectionTests`, `CatalogClientTests`, `ServerArtworkLoaderTests`,
-`SyncClientTests`, `AccountErasureTests` et `ScrobbleClientTests` (interception par `URLProtocol`, via le helper commun
+`SyncClientTests`, `AccountErasureTests`, `ScrobbleClientTests` et `CatalogCopyClientTests` (interception par `URLProtocol`, via le helper commun
 `StubServer` — lui aussi exclu, c'est un outil et non une suite).
 
 `StubServer` donne à chaque instance sa propre `URLSession` et sa propre identité : les tests

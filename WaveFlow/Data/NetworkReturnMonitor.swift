@@ -33,7 +33,7 @@ final class NetworkReturnMonitor: NetworkReturnWatch {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             // Lu sur la file du suivi — le main actor —, puis passé tel quel.
-            let seen = NetworkPathState(usable: path.status == .satisfied) { path.usesInterfaceType($0.type) }
+            let seen = NetworkPathState(path)
             MainActor.assumeIsolated { self?.received(seen, from: current) }
         }
         self.monitor = monitor
@@ -50,6 +50,13 @@ final class NetworkReturnMonitor: NetworkReturnWatch {
     private func received(_ path: NetworkPathState, from generation: Int) {
         guard generation == self.generation, monitor != nil else { return }
         if rule.receive(path) { onReturn?() }
+    }
+}
+
+nonisolated extension NetworkPathState {
+
+    init(_ path: NWPath) {
+        self.init(usable: path.status == .satisfied) { path.usesInterfaceType($0.type) }
     }
 }
 

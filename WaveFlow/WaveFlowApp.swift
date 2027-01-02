@@ -23,6 +23,7 @@ struct WaveFlowApp: App {
     @State private var catalogStore: CatalogStore
     @State private var serverArtwork: ServerArtworkLoader
     @State private var personalData: PersonalDataStore
+    @State private var catalogCopy: CatalogCopyStore
     @State private var scrobbles: ScrobbleStore
     @State private var lyrics: LyricsFeed
 
@@ -42,7 +43,15 @@ struct WaveFlowApp: App {
         let connection = ServerConnection()
         // Les données personnelles du compte, par le même client : mêmes
         // règles de session, même rafraîchissement de jeton.
-        let personalData = Self.makePersonalData(connection)
+        let copyRepository = Self.makeCatalogCopyRepository()
+        let personalData = Self.makePersonalData(connection, erasingCopiesIn: copyRepository)
+        // La copie du catalogue du compte, que rien ne montre encore : sa
+        // relève part à l'ouverture du compte, que `RootView` lui dit.
+        _catalogCopy = State(initialValue: CatalogCopyStore(
+            source: CatalogClient(connection: connection),
+            repository: copyRepository,
+            network: NetworkLinkMonitor(),
+        ))
         // Relue tout de suite : la relève des données personnelles part au
         // démarrage, une fois la session relue (D10), et pas seulement quand
         // un écran du serveur s'ouvre. Idempotent, comme les appels des
@@ -123,6 +132,7 @@ struct WaveFlowApp: App {
             .environment(catalogStore)
             .environment(\.serverArtwork, serverArtwork)
             .environment(personalData)
+            .environment(catalogCopy)
             .environment(scrobbles)
             .environment(lyrics)
     }
@@ -132,11 +142,27 @@ struct WaveFlowApp: App {
     /// elle n'en lit rien de vrai, et n'a pas à écrire sous un compte réel.
     /// Elle prend celles de son compte d'essai, que son écran serveur ouvre :
     /// le lecteur, qui les reçoit aussi, y trouve ses signets.
-    private static func makePersonalData(_ connection: ServerConnection) -> PersonalDataStore {
+    private static func makePersonalData(
+        _ connection: ServerConnection,
+        erasingCopiesIn copies: any CatalogCopyRepository,
+    ) -> PersonalDataStore {
         #if DEBUG
         if SonicGallery.isRequested { return ServerGalleryPage.personalData() }
         #endif
-        return PersonalDataStore(source: CatalogClient(connection: connection), repository: PersonalDatabase.open())
+        return PersonalDataStore(
+            source: CatalogClient(connection: connection),
+            repository: PersonalDatabase.open(),
+            catalogCopies: copies,
+        )
+    }
+
+    /// La base de la copie du catalogue, partagée par sa relève et par
+    /// l'effacement d'un compte. La galerie n'ouvre pas la vraie.
+    private static func makeCatalogCopyRepository() -> any CatalogCopyRepository {
+        #if DEBUG
+        if SonicGallery.isRequested { return InMemoryCatalogCopyRepository() }
+        #endif
+        return SQLiteCatalogCopyRepository()
     }
 
     /// Les écoutes envoyées au serveur, avec leur file sur disque
